@@ -13,6 +13,7 @@ const {
   checkDirectory,
 } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
+const { collectArtifacts } = require('./lib/artifacts.cjs');
 const envcheck = require('./lib/envcheck.cjs');
 const {
   buildMediaUrl,
@@ -357,6 +358,8 @@ const registerIpc = () => {
     getDefaultDirs: () => getStore().get().paths || {},
     workRoot: path.join(app.getPath('userData'), 'pipeline'),
     onProgress: (payload) => sendProgress(currentSender, payload),
+    // 产线结算落 config:剪辑页/理解页靠 lastWorkDir 找产物(media:// 白名单也读它)
+    persistState: (state) => getStore().patch({ pipeline: state }),
   });
 
   ipcMain.handle('desktop:pipeline-run', (event, spec) => {
@@ -365,6 +368,15 @@ const registerIpc = () => {
   });
 
   ipcMain.handle('desktop:pipeline-cancel', () => pipelineService.cancel());
+
+  // 产线产物汇总(T9):读 config.pipeline.lastWorkDir 下的 plan/offsets/subs/spec/result
+  ipcMain.handle('desktop:pipeline-artifacts', () => {
+    const lastWorkDir = getStore().get().pipeline?.lastWorkDir;
+    if (!lastWorkDir) {
+      return { ok: false, error: '尚未运行产线' };
+    }
+    return collectArtifacts(lastWorkDir);
+  });
 
   ipcMain.handle('desktop:env-check', (_event, opts) =>
     envcheck.checkEnvironment({

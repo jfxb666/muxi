@@ -58,6 +58,8 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
  * @param {() => {draftOutput: string, endingRoot: string}} opts.getDefaultDirs - 配置里的缺省目录
  * @param {string} opts.workRoot - 各任务 workDir 的父目录(如 userData/pipeline)
  * @param {(payload: object) => void} [opts.onProgress] - 进度回调(已映射 task=pipeline)
+ * @param {(state: {lastWorkDir: string, lastResult: object, finishedAt: string}) => void} [opts.persistState]
+ *   产线结算持久化注入点:凡 workDir 已建,成功/失败/取消结算前都会调;服务不碰 config 模块,由 main 接线
  */
 const createPipelineService = ({
   pythonPath,
@@ -66,6 +68,7 @@ const createPipelineService = ({
   getDefaultDirs,
   workRoot,
   onProgress,
+  persistState,
 } = {}) => {
   const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
     ? runPipelineScript
@@ -137,10 +140,25 @@ const createPipelineService = ({
         } catch (error) {
           return { ok: false, error: `建 workDir 失败: ${messageOf(error)}`, stage: 'prepare' };
         }
+        // ---- 从这里起 workDir 已建:之后无论成功/失败/取消,结算前都先经 persistState 落账 ----
+        const settle = (result) => {
+          if (typeof persistState === 'function') {
+            try {
+              persistState({
+                lastWorkDir: spec.workDir,
+                lastResult: result,
+                finishedAt: new Date().toISOString(),
+              });
+            } catch {
+              // 持久化是旁路:挂了也不能影响产线结果本身
+            }
+          }
+          return result;
+        };
         try {
           fs.writeFileSync(specPath, JSON.stringify(spec, null, 2), 'utf-8');
         } catch (error) {
-          return { ok: false, error: `写 spec.json 失败: ${messageOf(error)}`, stage: 'prepare' };
+          return settle({ ok: false, error: `写 spec.json 失败: ${messageOf(error)}`, stage: 'prepare' });
         }
 
         // ---- e. 跑产线子进程 ----
@@ -162,14 +180,14 @@ const createPipelineService = ({
 
         // ---- f. 读 result.json:取消优先,缺失/坏 JSON 按任务书折错 ----
         if (proc.canceled) {
-          return {
+          return settle({
             ok: false,
             canceled: true,
             error: '产线已被取消',
             stderrTail: proc.stderrTail || '',
             workDir: spec.workDir,
             specPath,
-          };
+          });
         }
         let result = null;
         try {
@@ -179,13 +197,13 @@ const createPipelineService = ({
         }
         if (!result || typeof result !== 'object' || Array.isArray(result)) {
           const spawnNote = proc.error ? `(${proc.error})` : '';
-          return {
+          return settle({
             ok: false,
             error: `产线未写出 result.json${spawnNote}`,
             stderrTail: proc.stderrTail || '',
             workDir: spec.workDir,
             specPath,
-          };
+          });
         }
 
         // ---- g. 原样返回(Python 是事实源),契约不过只加 warning ----
@@ -200,7 +218,7 @@ const createPipelineService = ({
             ...(Array.isArray(result.warnings) ? result.warnings : []),
           ];
         }
-        return finalResult;
+        return settle(finalResult);
       } finally {
         // ---- 释放单实例锁(成功/失败/异常都要释放) ----
         controller = null;

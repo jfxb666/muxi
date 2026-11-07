@@ -343,3 +343,100 @@ test('RUN_PIPELINE_SCRIPT: 从 lib 向上三级进 skills,文件真实存在', (
   assert.equal(RUN_PIPELINE_SCRIPT, expected);
   assert.ok(fs.existsSync(RUN_PIPELINE_SCRIPT), `产线脚本应存在: ${RUN_PIPELINE_SCRIPT}`);
 });
+
+// ---------------------------------------------------------------------------
+// persistState:产线结算持久化注入点(凡 workDir 已建,成功/失败/取消都交出状态;
+// 服务本身不碰 config 模块,由 main.cjs 接线)
+// ---------------------------------------------------------------------------
+
+describe('persistState(产线结果持久化注入点)', () => {
+  let tmpRoot;
+  let workRoot;
+  let fakeScript;
+
+  beforeEach(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'muxi-persist-'));
+    workRoot = path.join(tmpRoot, 'runs');
+    fs.mkdirSync(workRoot, { recursive: true });
+    fakeScript = '';
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  const writeScript = (content) => {
+    fakeScript = path.join(tmpRoot, 'fake-persist.cjs');
+    fs.writeFileSync(fakeScript, content, 'utf-8');
+    return fakeScript;
+  };
+
+  const makeService = (over = {}) =>
+    createPipelineService({
+      pythonPath: process.execPath,
+      runPipelineScript: fakeScript,
+      getFfmpegPaths: () => ({ ffmpegPath: 'E:/fake/ffmpeg.exe', ffprobePath: 'E:/fake/ffprobe.exe' }),
+      getDefaultDirs: () => ({ draftOutput: path.join(tmpRoot, 'drafts'), endingRoot: path.join(tmpRoot, 'endings') }),
+      workRoot,
+      ...over,
+    });
+
+  const validSpec = (over = {}) => ({
+    jobId: 'persist-1',
+    draftName: '测试草稿',
+    materialDir: 'E:/material',
+    ...over,
+  });
+
+  test('run 成功 → persistState 收到 lastWorkDir / ok:true 的 lastResult / ISO finishedAt', { timeout: 15000 }, async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const states = [];
+    const service = makeService({ persistState: (state) => states.push(state) });
+    const result = await service.run(validSpec());
+    assert.equal(result.ok, true);
+    assert.equal(states.length, 1);
+    assert.equal(states[0].lastWorkDir, result.workDir);
+    assert.equal(states[0].lastResult.ok, true);
+    assert.equal(states[0].lastResult.draftPath, 'X');
+    assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(states[0].finishedAt), `finishedAt 应是 ISO:${states[0].finishedAt}`);
+    assert.ok(!Number.isNaN(Date.parse(states[0].finishedAt)));
+  });
+
+  test('run 失败(fake 脚本没写 result.json)→ 同样落盘,lastResult.ok false', { timeout: 15000 }, async () => {
+    writeScript(TWO_EVENTS_SCRIPT);
+    const states = [];
+    const service = makeService({ persistState: (state) => states.push(state) });
+    const result = await service.run(validSpec());
+    assert.equal(result.ok, false);
+    assert.equal(states.length, 1);
+    assert.equal(states[0].lastWorkDir, result.workDir);
+    assert.equal(states[0].lastResult.ok, false);
+    assert.equal(states[0].lastResult.error, '产线未写出 result.json');
+  });
+
+  test('契约失败(workDir 未建)→ 不调 persistState', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const states = [];
+    const service = makeService({ persistState: (state) => states.push(state) });
+    const result = await service.run({ draftName: '缺 jobId' });
+    assert.equal(result.ok, false);
+    assert.equal(result.stage, 'contract');
+    assert.deepEqual(states, []);
+  });
+
+  test('没传 persistState → 照常跑完;persistState 抛异常 → 折掉,结果不受影响', { timeout: 15000 }, async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const service = makeService();
+    const result = await service.run(validSpec());
+    assert.equal(result.ok, true);
+
+    const throwing = makeService({
+      persistState: () => {
+        throw new Error('config 写盘炸了');
+      },
+    });
+    const result2 = await throwing.run(validSpec({ jobId: 'persist-2' }));
+    assert.equal(result2.ok, true);
+    assert.equal(result2.workDir, path.join(workRoot, 'pipeline-persist-2'));
+  });
+});

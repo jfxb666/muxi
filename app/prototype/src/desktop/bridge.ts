@@ -20,8 +20,13 @@ export interface DesktopConfig {
   schemaVersion: number;
   ffmpeg: { ffmpegPath: string; ffprobePath: string };
   paths: { materialRoot: string; endingRoot: string; draftOutput: string };
-  /** 产线配置(主进程启动时读一次选 Python 解释器) */
-  pipeline?: { pythonPath?: string };
+  /** 产线配置(主进程启动时读一次选 Python 解释器);run 结算后回填 lastWorkDir 等 */
+  pipeline?: {
+    pythonPath?: string;
+    lastWorkDir?: string;
+    lastResult?: DesktopPipelineResult;
+    finishedAt?: string;
+  };
   settings: Record<string, unknown>;
   state: Record<string, unknown>;
 }
@@ -133,6 +138,79 @@ export interface DesktopPipelineResult {
   [key: string]: unknown;
 }
 
+/** plan.tsv 一行切点:no 序号 / start·end 绝对秒 / tail 片尾段号 / title 标题 / open·endq 开头结尾句 */
+export interface PlanRow {
+  no: number;
+  start: number;
+  end: number;
+  tail: string;
+  title: string;
+  open: string;
+  endq: string;
+}
+
+/** offsets.json 里的单个素材文件;n 序号 / dur 时长 / start 累计起点秒 / w·h·fps 探测不到为 null */
+export interface OffsetsFile {
+  n: number | null;
+  dur: number | null;
+  start: number | null;
+  name: string | null;
+  w: number | null;
+  h: number | null;
+  fps: number | null;
+}
+
+export interface OffsetsInfo {
+  ok: boolean;
+  files: OffsetsFile[];
+  total: number | null;
+}
+
+/** subs_abs.tsv 一行台词:文件内 a–b / 绝对 aAbs–bAbs,均秒 */
+export interface SubsRow {
+  n: number;
+  a: number;
+  b: number;
+  aAbs: number;
+  bAbs: number;
+  text: string;
+}
+
+/** spec_draft.json 一行草稿切点:file 是集号,at_s 是文件内秒 */
+export interface SpecDraftRow {
+  idx: number;
+  start: { file: number; at_s: number };
+  end: { file: number; at_s: number };
+  ending: string;
+  expected_s: number;
+}
+
+/** spec_draft.json:multitimeline_builder 的草稿 spec(重点字段,其余走索引签名) */
+export interface SpecDraft {
+  draft_name?: string;
+  canvas?: { width: number; height: number };
+  fps?: number;
+  rows?: SpecDraftRow[];
+  [key: string]: unknown;
+}
+
+/**
+ * desktop:pipeline-artifacts 结果:上次产线 workDir 的产物汇总。
+ * 文件缺哪个对应字段就是 null 并记入 missing;没跑过产线 → {ok:false, error}。
+ */
+export interface PipelineArtifacts {
+  ok: boolean;
+  workDir: string;
+  plan: { ok: boolean; rows: PlanRow[]; skipped: number } | null;
+  offsets: OffsetsInfo | null;
+  subs: { ok: boolean; rows: SubsRow[]; skipped: number } | null;
+  specDraft: SpecDraft | null;
+  result: DesktopPipelineResult | null;
+  /** 缺失/解析失败的产物(文件名,或「xx 解析失败」类文案) */
+  missing: string[];
+  error?: string;
+}
+
 export interface DesktopEnvCheckItem {
   id: string;
   label: string;
@@ -201,6 +279,7 @@ export interface DesktopBridge {
   probeDirectory(dir: string): Promise<EpisodeListResult & { probes: MediaProbeResult[] }>;
   pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
   pipelineCancel(): Promise<boolean>;
+  pipelineArtifacts(): Promise<PipelineArtifacts>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
   mediaUrl(absPath: string): Promise<DesktopMediaUrlResult>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;

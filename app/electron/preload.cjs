@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('desktop', {
 
   pipelineRun: (spec) => ipcRenderer.invoke('desktop:pipeline-run', spec),
   pipelineCancel: () => ipcRenderer.invoke('desktop:pipeline-cancel'),
+  /** 上次产线 workDir 的产物汇总(plan/offsets/subs/spec_draft/result);没跑过 → {ok:false} */
+  pipelineArtifacts: () => ipcRenderer.invoke('desktop:pipeline-artifacts'),
   envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
 
   /** 绝对路径 → media:/// 播放 URL(主进程过白名单;拒绝时 {ok:false, reason}) */
