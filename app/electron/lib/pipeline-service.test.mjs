@@ -322,6 +322,35 @@ describe('createPipelineService(fake python = node)', () => {
     assert.equal(result.ok, false);
     assert.match(result.error, /boom/);
   });
+
+  // -- repoRoot 注入(T23 打包化:main.cjs 是唯一知道打包态的地方,工厂经 opts.repoRoot 收仓库根) --
+
+  test('repoRoot 注入 → 默认脚本路径取 <repoRoot>/skills/muxi-pipeline/run_pipeline.py', { timeout: 15000 }, async () => {
+    // 在 tmp 下搭出 extraResources 布局:skills/muxi-pipeline/run_pipeline.py。
+    // fake 脚本内容是 node 代码,pythonPath 注入 process.execPath 即可直接跑;
+    // result.draftPath 回填脚本自己的 argv[1] → 证明确实是从 repoRoot 布局里跑的脚本。
+    const scriptDir = path.join(tmpRoot, 'skills', 'muxi-pipeline');
+    fs.mkdirSync(scriptDir, { recursive: true });
+    const scriptPath = path.join(scriptDir, 'run_pipeline.py');
+    fs.writeFileSync(
+      scriptPath,
+      [
+        'const fs = require("node:fs");',
+        'const path = require("node:path");',
+        'const i = process.argv.indexOf("--work");',
+        'const work = process.argv[i + 1];',
+        'fs.writeFileSync(path.join(work, "result.json"),',
+        '  JSON.stringify({ ok: true, draftPath: process.argv[1], planTsv: "P", timelines: 2 }), "utf-8");',
+      ].join('\n'),
+      'utf-8',
+    );
+
+    // 不传 runPipelineScript(空串视为未注入)→ 走 repoRoot 推导
+    const { service } = makeService({ repoRoot: tmpRoot, runPipelineScript: '' });
+    const result = await service.run(validSpec({ jobId: 'repo-root' }));
+    assert.equal(result.ok, true);
+    assert.equal(result.draftPath, scriptPath);
+  });
 });
 
 // ---------------------------------------------------------------------------

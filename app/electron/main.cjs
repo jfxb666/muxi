@@ -29,8 +29,16 @@ const APP_NAME = '短剧切片工具';
 /** Windows 上 userData 目录按这个名字落盘：%APPDATA%/ShortDramaSlicer */
 app.setName('ShortDramaSlicer');
 
-/** 仓库根(放 skills/ 与 tools/)：app/electron 向上两级 */
-const REPO_ROOT = path.resolve(__dirname, '../..');
+/**
+ * 仓库根(放 skills/ 与 tools/)。
+ * T23 打包布局约定:main.cjs 是唯一知道打包态的地方(app.isPackaged)——
+ * electron-builder extraResources 把 skills/tools 落到 <resources>/app-root/(见 app/electron-builder.yml),
+ * 与仓库同构;打包后下游(pipeline-service / envcheck)一律吃这里的注入值,自身不感知 electron。
+ * dev 态:app/electron 向上两级。
+ */
+const REPO_ROOT = app.isPackaged
+  ? path.join(process.resourcesPath, 'app-root')
+  : path.resolve(__dirname, '../..');
 
 const PAGE_TITLES = {
   start: '开始',
@@ -375,6 +383,8 @@ const registerIpc = () => {
       configPythonPath: getStore().get().pipeline?.pythonPath,
       repoRoot: REPO_ROOT,
     }),
+    // 打包态:run_pipeline.py 在 <resources>/app-root/skills/muxi-pipeline(dev 态等于缺省推导,无行为变化)
+    repoRoot: REPO_ROOT,
     getFfmpegPaths: () => {
       const status = detectFfmpeg(getStore().get());
       return { ffmpegPath: status.ffmpeg.path || '', ffprobePath: status.ffprobe.path || '' };

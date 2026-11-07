@@ -10,6 +10,10 @@ app/prototype/dist/
 app/prototype/.temp-entries/
 app/prototype/.temp-entries-dev/
 
+# electron-builder 打包产物(T23);release-nsis 曾用于绕开 Windows Search 对 asar 的文件锁
+app/release/
+app/release-nsis/
+
 # 下载与工作产物
 tools/ffmpeg/download/
 *.zip

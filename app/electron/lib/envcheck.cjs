@@ -12,6 +12,10 @@ const { spawnSync } = require('node:child_process');
 
 const media = require('./media.cjs');
 
+// 默认仓库根只按 dev 布局推导(__dirname = <仓库根>/app/electron/lib 向上三级)。
+// T23 打包约定:本文件是库、不 import electron,「是否打包」的判断只放调用方——
+// main.cjs(app.isPackaged)总是显式传 opts.repoRoot(打包态 = <resources>/app-root,
+// extraResources 布局见 app/electron-builder.yml);不传 repoRoot 直调本模块时,默认值即 dev 推导。
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const RUN_TIMEOUT_MS = 15000;
 const EXPECTED_ONNXRUNTIME_VERSION = '1.20.1';

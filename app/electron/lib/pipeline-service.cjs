@@ -13,8 +13,22 @@ const { runPipelineProcess } = require('./pyrunner.cjs');
 const { validateSpec, validateResult } = require('./contract.cjs');
 
 // run_pipeline.py 全路径:__dirname = <仓库根>/app/electron/lib,
-// 向上三级 lib → electron → app → 仓库根,再进 skills/muxi-pipeline
-const RUN_PIPELINE_SCRIPT = path.resolve(__dirname, '..', '..', '..', 'skills', 'muxi-pipeline', 'run_pipeline.py');
+// 向上三级 lib → electron → app → 仓库根,再进 skills/muxi-pipeline。
+// 打包态(T23):extraResources 把 skills/ 落到 <resources>/app-root/(见 app/electron-builder.yml),
+// 由 main.cjs(唯一知道打包态的地方,app.isPackaged)经工厂 opts.repoRoot 注入;
+// 本文件不 import electron,缺省仍按 dev 布局推导(向后兼容)。
+const DEV_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+
+/** 产线脚本路径 = <repoRoot>/skills/muxi-pipeline/run_pipeline.py;repoRoot 缺省 → dev 布局上溯 */
+const resolveRunPipelineScript = (repoRoot) =>
+  path.resolve(
+    typeof repoRoot === 'string' && repoRoot.trim() ? repoRoot : DEV_REPO_ROOT,
+    'skills',
+    'muxi-pipeline',
+    'run_pipeline.py',
+  );
+
+const RUN_PIPELINE_SCRIPT = resolveRunPipelineScript();
 
 const isFile = (target) => {
   try {
@@ -53,7 +67,9 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
  * 创建产线服务单例。
  * @param {object} opts
  * @param {string} [opts.pythonPath] - python 可执行文件全路径(主进程用 resolvePythonPath 选好传入)
- * @param {string} [opts.runPipelineScript] - 产线脚本全路径,缺省为 skills/muxi-pipeline/run_pipeline.py(测试注入 fake)
+ * @param {string} [opts.repoRoot] - 仓库根(放 skills/ 与 tools/)。打包态由 main.cjs 传
+ *   <resources>/app-root;runPipelineScript 未注入时,产线脚本取 <repoRoot>/skills/muxi-pipeline/run_pipeline.py
+ * @param {string} [opts.runPipelineScript] - 产线脚本全路径,缺省按 opts.repoRoot(再缺省 dev 布局)推导(测试注入 fake)
  * @param {() => {ffmpegPath: string, ffprobePath: string}} opts.getFfmpegPaths - 主进程探测结果
  * @param {() => {draftOutput: string, endingRoot: string}} opts.getDefaultDirs - 配置里的缺省目录
  * @param {() => string} [opts.getTemplateVideo] - 配置里选定的模板视频(T20:渲染层只存 config,
@@ -65,6 +81,7 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
  */
 const createPipelineService = ({
   pythonPath,
+  repoRoot,
   runPipelineScript,
   getFfmpegPaths,
   getDefaultDirs,
@@ -75,7 +92,7 @@ const createPipelineService = ({
 } = {}) => {
   const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
     ? runPipelineScript
-    : RUN_PIPELINE_SCRIPT;
+    : resolveRunPipelineScript(repoRoot);
   const pyPath = nonEmptyString(pythonPath) ? pythonPath : 'python';
   /** 当前任务的 AbortController;非 null 即有任务在跑(单实例锁) */
   let controller = null;

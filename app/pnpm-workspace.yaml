@@ -6,4 +6,7 @@ packages:
 
 allowBuilds:
   electron: true
+  # electron-builder 依赖;仅 Squirrel.Windows 目标需要,dir/nsis 用不到,
+  # 其 postinstall 会连 github 下载 → 显式 false(pnpm 11 对未决构建脚本直接报错)
+  electron-winstaller: false
   esbuild: true
