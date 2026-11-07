@@ -16,7 +16,8 @@
 输入:<workDir>/offsets.json(01_timeline 产出)、<workDir>/subs_abs.tsv(03_merge_ocr 产出,
       列 n a b a_abs b_abs text,制表符分隔)。
 输出:<workDir>/plan.tsv(no/start/end/tail/title/open/endq,绝对秒 2 位小数)、
-      <workDir>/spec_draft.json(multitimeline_builder 的 spec);返回 {rows, warnings}。
+      <workDir>/spec_draft.json(multitimeline_builder 的 spec)、
+      <workDir>/coverage.json(每集人声占比+BGM 标记,M2 预检读);返回 {rows, warnings}。
 
 单测:tests/test_planner.py —— 全部注入合成 analyze_window,不碰真 ffmpeg/真音频。
 """
@@ -244,14 +245,17 @@ def plan_windows(files, subs, params, analyze_window):
 
     params: timeline_count / min_total / max_total / max_overlap_pct / end_pad /
             start_lead / tail_durations{tN:秒} / fps / draft_name / corrections(可选)。
-    返回 {rows, warnings};rows 元素含 no/start/end(绝对秒,2 位小数)/tail/title/
-    open/endq/start_file/start_at/end_file/end_at/ending/expected_s/main_s,
-    以及内部全精度 start_abs/end_abs。尽力而为,不抛。
+    返回 {rows, warnings, coverage, all_bgm};rows 元素含 no/start/end(绝对秒,2 位小数)/
+    tail/title/open/endq/start_file/start_at/end_file/end_at/ending/expected_s/main_s,
+    以及内部全精度 start_abs/end_abs;coverage=[{n, coverage, bgm}](占比即下方 BGM
+    判定已算值;分析失败的文件为 {n, coverage:None, bgm:True, error},与「按无人声
+    处理」分支一致),all_bgm=全部文件判 BGM。尽力而为,不抛。
     """
     warnings = []
     files_sorted = sorted(files, key=lambda f: float(f["start"]))
     if not files_sorted:
-        return {"rows": [], "warnings": ["offsets 无文件,无法排条"]}
+        return {"rows": [], "warnings": ["offsets 无文件,无法排条"],
+                "coverage": [], "all_bgm": False}
     tl = int(params.get("timeline_count", 20))
     min_total = float(params.get("min_total", 120.0))
     max_total = float(params.get("max_total", 300.0))
@@ -270,21 +274,31 @@ def plan_windows(files, subs, params, analyze_window):
 
     spans = sentence_spans(subs, files_sorted)
     if not spans:
-        return {"rows": [], "warnings": ["subs_abs 无字幕行,无法排条"]}
+        return {"rows": [], "warnings": ["subs_abs 无字幕行,无法排条"],
+                "coverage": [], "all_bgm": False}
     pos_by_n = {int(f["n"]): k for k, f in enumerate(files_sorted)}
 
     # ---- BGM 判定:该文件 runs 总长/文件时长 < 10% → 不做收尾(起点照常)----
+    # 同一批已算占比顺手收集为 coverage 条目(T11 落盘 coverage.json,不重算不注新阈值)
     bgm = {}
+    coverage = []
     for f in files_sorted:
         n = int(f["n"])
+        err = None
         try:
             data = analyze_window(n, 0.0, float(f["dur"])) or {}
         except Exception as exc:
             warnings.append("文件%d 音频分析失败(%s),按无人声处理" % (n, exc))
             data = {}
+            err = str(exc)
         runs = data.get("runs") or []
         cov = sum(float(b) - float(a) for a, b in runs) / max(float(f["dur"]), _EPS)
         bgm[n] = cov < BGM_COVERAGE_MAX
+        entry = {"n": n, "coverage": None if err is not None else round(cov, 2),
+                 "bgm": bool(bgm[n])}
+        if err is not None:
+            entry["error"] = err
+        coverage.append(entry)
     bgm_ns = sorted(n for n in bgm if bgm[n])
     all_bgm = len(bgm_ns) == len(bgm)
     if all_bgm:
@@ -427,7 +441,7 @@ def plan_windows(files, subs, params, analyze_window):
         r["title"] = "%s-%02d" % (draft_name, k + 1)
     if len(rows) < tl:
         warnings.append("实际排出 %d 条 < 目标 %d 条" % (len(rows), tl))
-    return {"rows": rows, "warnings": warnings}
+    return {"rows": rows, "warnings": warnings, "coverage": coverage, "all_bgm": all_bgm}
 
 
 # ---------------------------------------------------------------- 片尾时长探测(真实现)
@@ -534,7 +548,8 @@ def _sibling_ffprobe(ff):
 # ---------------------------------------------------------------- 入口
 
 def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail=None):
-    """读 offsets.json + subs_abs.tsv → 写 plan.tsv + spec_draft.json;返回 {rows, warnings}。
+    """读 offsets.json + subs_abs.tsv → 写 plan.tsv + spec_draft.json + coverage.json;
+    返回 {rows, warnings}(coverage.json 是新增落盘产物,不进返回值)。
 
     spec 关键字段:timelineCount/minTotal/maxTotal/maxOverlapPct/endPad/startLead/
     endingSegmentCount/draftName/materialDir/endingDir/draftOutputDir/ffmpegPath(可注入:
@@ -577,6 +592,7 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
                  for k in range(1, segments + 1)}
         warnings.append("片尾目录探测失败(%s),回退 04 默认片尾时长" % ending_dir)
 
+    coverage_files, all_bgm = [], False
     if not files:
         warnings.append("offsets 无文件,无法排条")
         rows = []
@@ -591,6 +607,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         res = plan_windows(files, subs, params, analyzer)
         rows = res["rows"]
         warnings.extend(res["warnings"])
+        coverage_files = res.get("coverage") or []
+        all_bgm = bool(res.get("all_bgm"))
 
     write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows)
 
@@ -613,4 +631,9 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     }
     with open(os.path.join(work_dir, "spec_draft.json"), "w", encoding="utf-8") as fp:
         json.dump(spec_draft, fp, ensure_ascii=False, indent=1)
+    # T11:coverage.json —— 每集人声占比 + BGM 标记(预检「BGM 集」项直读;
+    # 占比即 plan_windows BGM 判定已算值,此处仅落盘,不重算、不加新阈值)
+    with open(os.path.join(work_dir, "coverage.json"), "w", encoding="utf-8") as fp:
+        json.dump({"files": coverage_files, "all_bgm": bool(all_bgm)},
+                  fp, ensure_ascii=False, indent=1)
     return {"rows": rows, "warnings": warnings}

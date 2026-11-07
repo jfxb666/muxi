@@ -428,6 +428,126 @@ class TestBuildPlanEndToEnd(unittest.TestCase):
         self.assertEqual(len(lines), 5)
 
 
+# ---------------------------------------------------------------- T11: coverage.json 落盘
+
+class TestCoverageJson(TestPlanWindowsBase):
+    """T11:build_plan 落盘 coverage.json(每集人声占比 + BGM 标记,预检「BGM 集」项读)。
+
+    口径:n 与 offsets files[].n 一致;coverage=runs 总长/文件时长(2 位小数);
+    bgm 沿用 BGM_COVERAGE_MAX 现有阈值;分析失败按现有语义(按无人声处理→BGM 集)
+    如实记 coverage:null + error 字段;all_bgm 与「整剧无人声」warning 分支一致。
+    """
+
+    def _make_workdir(self):
+        tmp = tempfile.mkdtemp(prefix="muxi_cov_")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with open(os.path.join(tmp, "offsets.json"), "w", encoding="utf-8") as fp:
+            json.dump({"total": 360.0, "files": self.files}, fp, ensure_ascii=False)
+        with open(os.path.join(tmp, "subs_abs.tsv"), "w", encoding="utf-8") as fp:
+            fp.write("n\ta\tb\ta_abs\tb_abs\ttext\n")
+            for (n, a, b, aa, bb, text) in self.subs:
+                fp.write("%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\n" % (n, a, b, aa, bb, text))
+        return tmp
+
+    @staticmethod
+    def _spec():
+        return {"draftName": "测试剧", "materialDir": "M:\\mat", "endingDir": "E:\\end",
+                "draftOutputDir": "D:\\draft", "timelineCount": 4, "minTotal": 8,
+                "maxTotal": 20, "maxOverlapPct": 65, "endPad": 0.35, "startLead": 0.04,
+                "endingSegmentCount": 6, "ffmpegPath": "ffmpeg"}
+
+    @staticmethod
+    def _want_cov(runs_for_n, dur):
+        return round(sum(float(b) - float(a) for (a, b) in runs_for_n) / float(dur), 2)
+
+    def test_plan_windows_returns_coverage_entries(self):
+        # plan_windows 返回值新增 coverage/all_bgm:占比即 BGM 判定已算值
+        runs, sents = synth_audio(self.files, self.subs, bgm_ns=(3,))
+        res = auto_planner.plan_windows(self.files, self.subs, base_params(),
+                                        fake_analyze(runs, sents))
+        cov = res["coverage"]
+        self.assertEqual([e["n"] for e in cov], [1, 2, 3, 4])
+        dur_by = {int(f["n"]): float(f["dur"]) for f in self.files}
+        for e in cov:
+            self.assertNotIn("error", e)
+            self.assertAlmostEqual(e["coverage"],
+                                   self._want_cov(runs[e["n"]], dur_by[e["n"]]), places=2)
+        by_n = {e["n"]: e for e in cov}
+        self.assertTrue(by_n[3]["bgm"])            # 占比 0.05 < 10% → BGM 集
+        self.assertFalse(by_n[1]["bgm"])
+        self.assertFalse(res["all_bgm"])
+
+    def test_build_plan_writes_coverage_json(self):
+        # 正常路径:coverage.json 落盘,n 集合与 offsets 一致,值与注入 runs 吻合
+        runs, sents = synth_audio(self.files, self.subs, bgm_ns=(3,))
+        tmp = self._make_workdir()
+        with mock.patch.object(auto_planner, "probe_tail_durations", lambda d, f: dict(TAILS)), \
+             mock.patch.object(auto_planner, "make_analyze_window",
+                               lambda ff, src, fs: fake_analyze(runs, sents)):
+            ret = auto_planner.build_plan(tmp, self._spec())
+        # 返回值契约不变:仍只有 rows/warnings 两个键
+        self.assertEqual(sorted(ret.keys()), ["rows", "warnings"])
+        with open(os.path.join(tmp, "coverage.json"), encoding="utf-8") as fp:
+            cov = json.load(fp)
+        dur_by = {int(f["n"]): float(f["dur"]) for f in self.files}
+        self.assertEqual([e["n"] for e in cov["files"]], sorted(dur_by))
+        by_n = {e["n"]: e for e in cov["files"]}
+        for n, e in by_n.items():
+            self.assertNotIn("error", e)
+            self.assertAlmostEqual(e["coverage"],
+                                   self._want_cov(runs[n], dur_by[n]), places=2)
+        self.assertTrue(by_n[3]["bgm"])            # 夹具:文件3 人声占比低(0.05)
+        self.assertFalse(by_n[1]["bgm"])
+        self.assertFalse(by_n[2]["bgm"])
+        self.assertFalse(by_n[4]["bgm"])
+        self.assertFalse(cov["all_bgm"])
+
+    def test_build_plan_all_bgm_flag(self):
+        # 全 BGM 夹具:all_bgm true,与「整剧无人声」warning 分支一致
+        runs, sents = synth_audio(self.files, self.subs, bgm_ns=(1, 2, 3, 4))
+        tmp = self._make_workdir()
+        with mock.patch.object(auto_planner, "probe_tail_durations", lambda d, f: dict(TAILS)), \
+             mock.patch.object(auto_planner, "make_analyze_window",
+                               lambda ff, src, fs: fake_analyze(runs, sents)):
+            ret = auto_planner.build_plan(tmp, self._spec())
+        self.assertTrue(any("整剧无人声" in w for w in ret["warnings"]), ret["warnings"])
+        with open(os.path.join(tmp, "coverage.json"), encoding="utf-8") as fp:
+            cov = json.load(fp)
+        self.assertTrue(cov["all_bgm"])
+        self.assertTrue(all(e["bgm"] for e in cov["files"]))
+
+    def test_build_plan_analysis_failure_recorded(self):
+        # 注入文件3 分析抛异常:不崩、排条行为不变(按无人声→BGM 集,止点避让,4 条照出),
+        # coverage.json 如实记 coverage:null + bgm:true + error
+        runs, sents = synth_audio(self.files, self.subs)      # 文件3 本有正常数据
+        base = fake_analyze(runs, sents)
+
+        def raising_make(ff, src, fs):
+            def analyze(file_n, ss, dur):
+                if int(file_n) == 3:
+                    raise RuntimeError("注入:音频分析失败")
+                return base(file_n, ss, dur)
+            return analyze
+
+        tmp = self._make_workdir()
+        with mock.patch.object(auto_planner, "probe_tail_durations", lambda d, f: dict(TAILS)), \
+             mock.patch.object(auto_planner, "make_analyze_window", raising_make):
+            ret = auto_planner.build_plan(tmp, self._spec())
+        self.assertEqual(len(ret["rows"]), 4)
+        self.assertTrue(any("文件3 音频分析失败" in w for w in ret["warnings"]),
+                        ret["warnings"])
+        with open(os.path.join(tmp, "coverage.json"), encoding="utf-8") as fp:
+            cov = json.load(fp)
+        by_n = {e["n"]: e for e in cov["files"]}
+        self.assertIsNone(by_n[3]["coverage"])
+        self.assertTrue(by_n[3]["bgm"])            # 现有语义:失败按无人声处理 → BGM 集
+        self.assertIn("error", by_n[3])
+        self.assertIn("注入:音频分析失败", by_n[3]["error"])
+        self.assertNotIn("error", by_n[1])         # 其余文件照常
+        self.assertFalse(by_n[1]["bgm"])
+        self.assertFalse(cov["all_bgm"])
+
+
 # ---------------------------------------------------------------- h) adjust_after_report
 
 class TestAdjustAfterReport(unittest.TestCase):
