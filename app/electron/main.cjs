@@ -380,6 +380,9 @@ const registerIpc = () => {
       return { ffmpegPath: status.ffmpeg.path || '', ffprobePath: status.ffprobe.path || '' };
     },
     getDefaultDirs: () => getStore().get().paths || {},
+    // 模板视频(T20):渲染层只存 config.template.video,主进程在这里注入 spec;
+    // 渲染层显式给了 spec.templateVideo 时不覆盖(pipeline-service 内部处理)
+    getTemplateVideo: () => getStore().get().template?.video || '',
     workRoot: path.join(app.getPath('userData'), 'pipeline'),
     onProgress: (payload) => sendProgress(currentSender, payload),
     // 产线结算落 config:剪辑页/理解页靠 lastWorkDir 找产物(media:// 白名单也读它)
@@ -425,6 +428,16 @@ const registerIpc = () => {
 
     const ffStatus = detectFfmpeg(config);
 
+    // 模板视频(T20):config.template.video 选了模板且文件真实存在才传,
+    // 预检才输出第 11 项 template-video(探 pix_fmt 判 alpha);没选/文件没了 → 不出现该项
+    const configuredTemplate = config.template?.video;
+    const templateVideo =
+      typeof configuredTemplate === 'string' &&
+      configuredTemplate.trim() !== '' &&
+      fs.existsSync(configuredTemplate.trim())
+        ? configuredTemplate.trim()
+        : '';
+
     // 片尾探测:endingRoot 存在才探 1..12.mp4,断号即止(与产线 probe_tail_durations 同口径)
     const endingProbes = await probeEndings(paths.endingRoot || '', ffStatus.ffprobe.path || '');
 
@@ -458,6 +471,7 @@ const registerIpc = () => {
         disk,
       },
       ffprobePath: ffStatus.ffprobe.path || '',
+      templateVideo,
     });
   });
 

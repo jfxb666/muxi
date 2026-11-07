@@ -10,6 +10,9 @@
   f) 成功路径:result.json 字段齐全(min/maxSeconds 由 plan.tsv 实算)
   g) spec 缺 materialDir → ok=false 且零 runner 调用
   h) env 注入断言(OMP/KMP/PYTHONIOENCODING;draft/verify 带 JY_SKILL_ROOT)
+  i) T20 模板步:spec.templateVideo 非空 → verify 后 snapshot 前插 template 步
+     (template_extract.py 提取 → report.bandOk=false 硬拒 → inject_overlay.py 注入),
+     无 templateVideo 时零 template 调用、行为与现状完全一致
 """
 import json
 import os
@@ -363,6 +366,206 @@ class TestEnvInjection(RunStepsTestBase):
                 self.assertEqual(os.path.basename(os.path.dirname(jy)), "skills", argv)
         for argv, env in runner.calls_of("01_timeline.py"):
             self.assertNotIn("JY_SKILL_ROOT", env)
+
+
+class TestTemplateStep(RunStepsTestBase):
+    """T20:spec.templateVideo 非空 → verify 后 snapshot 前插 template 步(提取→硬校验→注入)。
+
+    模板两个子脚本由 behavior 替身模拟:按 argv 里的 --report/--json-out 落盘报告 JSON
+    (真 template_extract.py / inject_overlay.py 的产物契约),快照仍由 FakeRunner 建草稿。
+    """
+
+    def canvas_plan_builder(self, work_dir, spec, corrections=None):
+        """带画布的 plan 步替身:spec_draft.json 写出 canvas(真 builder 落盘同款结构)。"""
+        w = Path(work_dir)
+        (w / "plan.tsv").write_text(PLAN_TSV_3ROWS, encoding="utf-8")
+        (w / "spec_draft.json").write_text(
+            json.dumps({"jobId": spec.get("jobId"),
+                        "canvas": {"width": 1080, "height": 1920}}, ensure_ascii=False),
+            encoding="utf-8")
+        return ["planner 警告: 内容级判断未做"]
+
+    def make_template_spec(self, **over):
+        tpl = self.root / "template_src.mp4"
+        tpl.write_bytes(b"x")
+        return make_spec(self.root, templateVideo=str(tpl), **over)
+
+    def behavior_factory(self, *, extract_code=0, extract_report=None, inject_code=0,
+                         inject_report=None, band_ok=True, route="black-key"):
+        """template_extract.py / inject_overlay.py 的子进程替身,报告落盘可编程。"""
+        def behavior(script, argv, n):
+            if script == "template_extract.py":
+                rep_path = Path(argv[argv.index("--report") + 1])
+                if extract_code != 0:
+                    return extract_code, "", "extract 假失败\nffprobe: bad frame"
+                rep = extract_report
+                if rep is None:
+                    rep = {"ok": True,
+                           "pngPath": str(rep_path.parent / "overlay_1080x1920.png"),
+                           "route": route, "bandOk": band_ok,
+                           "alphaBBox": [8, 100, 1000, 1400], "warnings": []}
+                rep_path.parent.mkdir(parents=True, exist_ok=True)
+                rep_path.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
+                return 0, json.dumps(rep, ensure_ascii=False), ""
+            if script == "inject_overlay.py":
+                rep_path = Path(argv[argv.index("--json-out") + 1])
+                rep = inject_report
+                if rep is None:
+                    if inject_code == 2:
+                        rep = {"ok": False, "encrypted": True,
+                               "error": "密文草稿,无法注入(剪映已打开保存过);只能注入明文(主时间线)"}
+                    elif inject_code != 0:
+                        rep = {"ok": False, "error": "断言失败: track_count==2[主时间线]",
+                               "restored": True}
+                    else:
+                        rep = {"ok": True,
+                               "timelines": [{"name": "时间线%d" % k, "overlayDurUs": 1500000,
+                                              "tracks": 2} for k in range(3)],
+                               "assertions": "all-pass", "warnings": []}
+                rep_path.parent.mkdir(parents=True, exist_ok=True)
+                rep_path.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
+                return inject_code, "", ""
+            return default_behavior(script, argv, n)
+        return behavior
+
+    def test_weights_sum_100_and_monotonic_with_template(self):
+        """权重表:verify 匀出后总和仍 100,_BASE 沿步骤顺序单调不减。"""
+        self.assertEqual(sum(rp.WEIGHTS.values()), 100)
+        ordered = ["probe", "ocr", "merge", "plan", "validate", "draft",
+                   "verify", "template", "snapshot"]
+        self.assertEqual(sorted(rp.WEIGHTS), sorted(ordered))
+        bases = [rp._BASE[t] for t in ordered]
+        self.assertEqual(bases, sorted(bases))
+
+    def test_a1_template_step_inserted_between_verify_and_snapshot(self):
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(spec, behavior=self.behavior_factory(),
+                                     plan_builder=self.canvas_plan_builder)
+        self.assertTrue(result["ok"], result)
+        seq = [os.path.basename(c[0][1]) for c in runner.calls]
+        self.assertEqual(
+            seq,
+            ["01_timeline.py", "02_ocr_dir.py", "03_merge_ocr.py", "04_validate_plan.py",
+             "multitimeline_builder.py", "multitimeline_builder.py",
+             "template_extract.py", "inject_overlay.py"],
+        )
+        work = spec["workDir"]
+        extract = runner.argvs_of("template_extract.py")[0]
+        self.assertEqual(extract[extract.index("--template") + 1], spec["templateVideo"])
+        # --canvas 从 spec_draft.json 的 canvas 取(plan 步写出)
+        self.assertEqual(extract[extract.index("--canvas") + 1], "1080x1920")
+        self.assertEqual(extract[extract.index("--out") + 1], os.path.join(work, "template"))
+        self.assertEqual(extract[extract.index("--ffmpeg") + 1], spec["ffmpegPath"])
+        self.assertEqual(extract[extract.index("--ffprobe") + 1], spec["ffprobePath"])
+        self.assertEqual(extract[extract.index("--report") + 1],
+                         os.path.join(work, "template", "report.json"))
+        self.assertEqual(os.path.basename(sys.executable), os.path.basename(extract[0]))
+
+        inject = runner.argvs_of("inject_overlay.py")[0]
+        self.assertEqual(inject[inject.index("--draft") + 1],
+                         os.path.join(spec["draftOutputDir"], "测试草稿"))
+        # --png 来自提取报告的 pngPath
+        self.assertEqual(inject[inject.index("--png") + 1],
+                         os.path.join(work, "template", "overlay_1080x1920.png"))
+        self.assertEqual(inject[inject.index("--canvas") + 1], "1080x1920")
+        self.assertEqual(inject[inject.index("--json-out") + 1],
+                         os.path.join(work, "template", "inject_report.json"))
+
+    def test_success_progress_and_warning(self):
+        """⑤ 成功路径:PROGRESS start→run→run→done,percent 单调,终值 100;warnings 带「模板已注入」。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(spec, behavior=self.behavior_factory(),
+                                     plan_builder=self.canvas_plan_builder)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(any(w.startswith("模板已注入 3 条时间线(route=black-key)")
+                            for w in result["warnings"]),
+                        result["warnings"])
+        phases = self.task_phases()
+        order = ["probe", "ocr", "merge", "plan", "validate", "draft",
+                 "verify", "template", "snapshot"]
+        self.assertEqual([t for t, p in phases if p == "start"], order)
+        tpl = [(e["phase"], e["percent"]) for e in self.events if e["task"] == "template"]
+        self.assertEqual(tpl, [("start", 96), ("run", 97), ("run", 98), ("done", 98)])
+        percents = [e["percent"] for e in self.events]
+        self.assertEqual(percents, sorted(percents))
+        self.assertEqual(self.events[-1]["percent"], 100)
+
+    def test_band_conflict_rejected_before_inject(self):
+        """② report.bandOk=false → 短路失败,error 含「字幕区」,不注入、不快照。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(
+            spec,
+            behavior=self.behavior_factory(
+                extract_report={"ok": True, "pngPath": "X", "route": "black-key",
+                                "bandOk": False, "alphaBBox": [0, 1600, 1080, 1900],
+                                "warnings": []}),
+            plan_builder=self.canvas_plan_builder)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failedStep"], "template")
+        self.assertIn("字幕区", result["error"])
+        self.assertIn("已拒绝注入", result["error"])
+        self.assertEqual(runner.calls_of("inject_overlay.py"), [])  # 短路:后续零调用
+        tpl_tasks = [t for t, _ in self.task_phases()]
+        self.assertNotIn("snapshot", tpl_tasks)
+        on_disk = json.loads((Path(spec["workDir"]) / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["failedStep"], "template")
+
+    def test_extract_failure_includes_stderr_tail(self):
+        """③ extract exit 1 → failedStep=template,stderr 尾如实带出,不注入。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(spec, behavior=self.behavior_factory(extract_code=1),
+                                     plan_builder=self.canvas_plan_builder)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failedStep"], "template")
+        self.assertIn("模板提取失败", result["error"])
+        self.assertIn("exit 1", result["error"])
+        self.assertIn("ffprobe: bad frame", result["stderrTail"])
+        self.assertEqual(runner.calls_of("inject_overlay.py"), [])
+
+    def test_inject_encrypted_exit2(self):
+        """④ inject exit 2(草稿密文)→ error 含「密文」。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(spec, behavior=self.behavior_factory(inject_code=2),
+                                     plan_builder=self.canvas_plan_builder)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failedStep"], "template")
+        self.assertIn("密文", result["error"])
+
+    def test_inject_assertion_failure_includes_report(self):
+        """inject exit 1(断言败)→ error 带注入报告的 error 文本。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(
+            spec,
+            behavior=self.behavior_factory(
+                inject_code=1,
+                inject_report={"ok": False, "error": "断言失败: track_count==2[主时间线]",
+                               "restored": True}),
+            plan_builder=self.canvas_plan_builder)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failedStep"], "template")
+        self.assertIn("模板注入失败", result["error"])
+        self.assertIn("track_count==2", result["error"])
+
+    def test_missing_canvas_fails_template_step(self):
+        """spec_draft.json 缺 canvas(plan 步没写出)→ template 步失败,零子调用。"""
+        spec = self.make_template_spec()
+        runner, result = self.run_ok(spec, behavior=self.behavior_factory())
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["failedStep"], "template")
+        self.assertIn("canvas", result["error"])
+        self.assertEqual(runner.calls_of("template_extract.py"), [])
+        self.assertEqual(runner.calls_of("inject_overlay.py"), [])
+
+    def test_no_template_video_zero_template_calls(self):
+        """⑥ 无 templateVideo → 零 template 调用、PROGRESS 无 template 任务(现状不变)。"""
+        spec = make_spec(self.root)  # 不带 templateVideo
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(runner.calls_of("template_extract.py"), [])
+        self.assertEqual(runner.calls_of("inject_overlay.py"), [])
+        self.assertNotIn("template", [t for t, _ in self.task_phases()])
+        self.assertEqual([t for t, p in self.task_phases() if p == "start"],
+                         ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "snapshot"])
 
 
 if __name__ == "__main__":

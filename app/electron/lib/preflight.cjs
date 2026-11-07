@@ -4,8 +4,10 @@
  * 预检真算(M2 / T15):从产线产物 + coverage.json + 片尾探测 + 环境位实算 10 项预检。
  * 前 7 项素材/环境类(分辨率混档 / 片尾尺寸 / BGM 集 / 帧率 / 竖屏片尾 / 草稿可写 / 磁盘),
  * 后 3 项编排类(结尾句重复 / 相邻重叠 / 片尾复用率)——口径见 02-PRD.md §17。
+ * T20 增第 11 项 template-video(可选):仅 spec 选了模板视频(input.templateVideo 非空)才输出,
+ * 探 pix_fmt 判 alpha 三态(带 alpha 可直叠 / 无 alpha 走纯黑底抠图 / 不可探测)。
  *
- * 纯 node,不 import electron,除 probeEndings(可注入假探测)外不做 IO:
+ * 纯 node,不 import electron,除 probeEndings / probeTemplateVideo(均可注入假探测)外不做 IO:
  * - 数据齐不齐由调用方(main.cjs IPC)负责收集;
  * - 缺数据折成该项 warn/fail + detail「数据缺失」,绝不抛异常、绝不造 pass;
  * - 三态口径:pass 通过 / warn 警告(附兜底动作) / fail 阻断(02-PRD.md §17.1)。
@@ -13,6 +15,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const media = require('./media.cjs');
 
@@ -35,6 +38,12 @@ const DISK_WARN_GB = 10;
 const DISK_FAIL_GB = 1;
 /** 片尾段数探测上限:与 auto_planner.py MAX_TAIL_SEGMENTS=12 同口径(防瞎扫)。 */
 const MAX_TAIL_SEGMENTS = 12;
+/**
+ * 模板 pix_fmt 判「素材自带 alpha」的子串口径(T20 任务书定死:含 rgba|argb|yuva 即带 alpha)。
+ * 注意:这只是预检提示,硬门在产线 template 步;template_extract.py 的 ALPHA_PIX_FMTS 集合更全,
+ * 此处偏窄只会对 bgra/pal8 等罕见格式给出保守 warn,不会给出假 pass。
+ */
+const TEMPLATE_ALPHA_PIX_FMT_RE = /rgba|argb|yuva/;
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -191,6 +200,57 @@ const probeEndings = async (endingRoot, ffprobePath, probeVideoFn) => {
     });
   }
   return probes;
+};
+
+/**
+ * 探测模板视频 pix_fmt(T20,任务书定死的 argv,与 template_extract.py probe_video 同款 show_entries):
+ *   ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt,width,height -of csv=p=0 <file>
+ * csv=p=0 输出单行「pix_fmt,width,height」。默认 spawnSync(单文件 ffprobe 毫秒级,预检在
+ * main.cjs IPC handler 里同步跑);runFn 可注入便于测试。
+ * @param {string} videoPath - 模板视频绝对路径
+ * @param {string} ffprobePath - ffprobe 全路径
+ * @param {Function} [runFn] - 注入点:(argv) => {status, stdout, stderr}
+ * @returns {{ok:true, pixFmt:string, width:number|null, height:number|null}|{ok:false, error:string}}
+ */
+const probeTemplateVideo = (videoPath, ffprobePath, runFn) => {
+  const run =
+    runFn || ((argv) => spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', windowsHide: true }));
+  const argv = [
+    String(ffprobePath),
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=pix_fmt,width,height',
+    '-of',
+    'csv=p=0',
+    String(videoPath),
+  ];
+  let res;
+  try {
+    res = run(argv);
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error) };
+  }
+  if (!res || res.status !== 0) {
+    const spawnMsg = res && res.error ? String(res.error.message || res.error) : '';
+    const stderrMsg = res && typeof res.stderr === 'string' ? res.stderr.trim().slice(-200) : '';
+    const why = spawnMsg || stderrMsg || `ffprobe 退出码 ${res ? res.status : '无输出'}`;
+    return { ok: false, error: why };
+  }
+  const line = (String(res.stdout || '').trim().split(/\r?\n/)[0] || '').trim();
+  const parts = line.split(',');
+  const pixFmt = (parts[0] || '').trim();
+  if (!pixFmt) {
+    return { ok: false, error: 'ffprobe 输出缺 pix_fmt(无视频流或输出为空)' };
+  }
+  return {
+    ok: true,
+    pixFmt,
+    width: Number(parts[1]) || null,
+    height: Number(parts[2]) || null,
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -645,6 +705,54 @@ const checkTailReuse = (a) => {
 };
 
 // ---------------------------------------------------------------------------
+// 第 11 项(可选,T20)
+// ---------------------------------------------------------------------------
+
+/**
+ * 11. template-video 模板视频 alpha 预检:ffprobe 探 pix_fmt 三态。
+ * 仅 input.templateVideo 非空才输出该项(不选模板 = 该项不出现在 items 里,行为与 M2 完全一致):
+ * - pix_fmt 含 rgba|argb|yuva → pass「模板带 alpha,可直接叠加」;
+ * - 其他(yuv420p 等)→ warn「无 alpha:产线将按纯黑底抠图路线,字幕带冲突在 template 步硬校验」;
+ * - 探测失败/文件不存在/缺 ffprobe → warn「模板视频不可探测:…」。
+ * probe 注入点 input.templateProbeFn(测试);缺省用 probeTemplateVideo(spawnSync)。
+ */
+const checkTemplateVideo = (ctx) => {
+  const id = 'template-video';
+  const label = '模板视频可叠加';
+  const video = typeof ctx.templateVideo === 'string' ? ctx.templateVideo.trim() : '';
+  if (!video) return null; // 不选模板:不输出该项
+  if (!fs.existsSync(video)) {
+    return makeItem(id, label, 'warn', `模板视频不可探测: 文件不存在(${video})`);
+  }
+  const ffprobePath = typeof ctx.ffprobePath === 'string' ? ctx.ffprobePath.trim() : '';
+  if (!ffprobePath) {
+    return makeItem(id, label, 'warn', `模板视频不可探测: 缺 ffprobe,无法探 pix_fmt(${video})`);
+  }
+  const probeFn =
+    typeof ctx.templateProbeFn === 'function' ? ctx.templateProbeFn : probeTemplateVideo;
+  let probe = null;
+  try {
+    probe = probeFn(video, ffprobePath);
+  } catch (error) {
+    return makeItem(id, label, 'warn', `模板视频不可探测: ${String((error && error.message) || error)}`);
+  }
+  if (!isPlainObject(probe) || probe.ok !== true) {
+    const why = isPlainObject(probe) ? String(probe.error || 'ffprobe 探测失败') : '探测无结果';
+    return makeItem(id, label, 'warn', `模板视频不可探测: ${why}`);
+  }
+  const pixFmt = String(probe.pixFmt || '');
+  if (TEMPLATE_ALPHA_PIX_FMT_RE.test(pixFmt)) {
+    return makeItem(id, label, 'pass', `模板带 alpha(pix_fmt=${pixFmt}),可直接叠加`);
+  }
+  return makeItem(
+    id,
+    label,
+    'warn',
+    `无 alpha(pix_fmt=${pixFmt}):产线将按纯黑底抠图路线,字幕带冲突在 template 步硬校验`,
+  );
+};
+
+// ---------------------------------------------------------------------------
 // 总检
 // ---------------------------------------------------------------------------
 
@@ -655,7 +763,9 @@ const checkTailReuse = (a) => {
  * @param {object|null} input.coverage - workDir/coverage.json 解析结果 {files:[{n,coverage,bgm,error?}],all_bgm}
  * @param {Array|null} input.endingProbes - probeEndings() 的返回(未探测 → null)
  * @param {object|null} input.envBits - {draftWritable:{ok,error,dir?}|null, disk:{freeGb}|null}
- * @param {string} [input.ffprobePath] - 预留:片尾探测由调用方经 probeEndings 完成,此处仅供链路透传
+ * @param {string} [input.ffprobePath] - 预留:片尾探测由调用方经 probeEndings 完成;template-video 项用它探 pix_fmt
+ * @param {string} [input.templateVideo] - 模板视频路径(T20);非空才输出第 11 项 template-video
+ * @param {Function} [input.templateProbeFn] - template-video 探测注入点(测试用),缺省 probeTemplateVideo
  * @returns {{items:Array<{id,label,status,detail}>, summary:{pass,warn,fail,worst}}}
  */
 const computePreflight = (input) => {
@@ -679,20 +789,23 @@ const computePreflight = (input) => {
     () => checkDupEndings(a),
     () => checkOverlap(a),
     () => checkTailReuse(a),
+    () => checkTemplateVideo(ctx), // T20:可选第 11 项,不选模板返回 null(不出现在 items)
   ];
 
-  const items = builders.map((build, index) => {
-    try {
-      return build();
-    } catch (error) {
-      return makeItem(
-        `item-${index + 1}`,
-        `预检项 ${index + 1}`,
-        'fail',
-        `检测项内部异常: ${String((error && error.message) || error)}`,
-      );
-    }
-  });
+  const items = builders
+    .map((build, index) => {
+      try {
+        return build();
+      } catch (error) {
+        return makeItem(
+          `item-${index + 1}`,
+          `预检项 ${index + 1}`,
+          'fail',
+          `检测项内部异常: ${String((error && error.message) || error)}`,
+        );
+      }
+    })
+    .filter(Boolean); // 只有显式「不选模板」的 template-video 返回 null,其余项永不返回 null
 
   return { items, summary: summarizeItems(items) };
 };
@@ -706,9 +819,11 @@ module.exports = {
   DISK_WARN_GB,
   DISK_FAIL_GB,
   MAX_TAIL_SEGMENTS,
+  TEMPLATE_ALPHA_PIX_FMT_RE,
   whMode,
   fpsMode,
   resolveCanvas,
   probeEndings,
+  probeTemplateVideo,
   computePreflight,
 };

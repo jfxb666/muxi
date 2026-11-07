@@ -323,3 +323,25 @@ test('validateSpec: ffmpegPath/pythonPath 合法字符串或缺省 → 通过', 
   const minimal = validateSpec(minSpec());
   assert.equal(minimal.ok, true);
 });
+
+test('validateSpec: templateVideo 可选 —— 缺省/空串(不用模板)合法;非字符串报错', () => {
+  // 缺省:合法且 normalized 不补造该字段(与 Python 侧「缺省 = 无模板」同口径)
+  const absent = validateSpec(minSpec());
+  assert.equal(absent.ok, true);
+  assert.equal(absent.spec.templateVideo, undefined);
+
+  // 空串 = 不用模板,合法(run_pipeline 按「空 → 无模板」处理)
+  const empty = validateSpec({ ...baseSpec(), templateVideo: '' });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.spec.templateVideo, '');
+
+  // 给了非字符串 → 报错(坏值不许一路传到 spawn 才爆)
+  const bad = validateSpec({ ...baseSpec(), templateVideo: 42 });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.includes('templateVideo')), `errors: ${bad.errors.join('; ')}`);
+
+  // 合法路径原样保留
+  const ok = validateSpec({ ...baseSpec(), templateVideo: 'E:/素材/template.mp4' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.spec.templateVideo, 'E:/素材/template.mp4');
+});

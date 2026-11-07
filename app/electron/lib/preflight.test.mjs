@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,6 +22,7 @@ const {
   fpsMode,
   resolveCanvas,
   probeEndings,
+  probeTemplateVideo,
   computePreflight,
 } = preflight;
 
@@ -658,6 +659,156 @@ describe('tail-reuse 片尾复用率', () => {
     const noPlan = goodInput();
     noPlan.artifacts.plan = null;
     assert.equal(statusOf(computePreflight(noPlan), 'tail-reuse'), 'fail');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 第 11 项 template-video(T20):选了模板才出现,pix_fmt 三态 + 不选模板不输出
+// ---------------------------------------------------------------------------
+
+describe('template-video 模板视频 alpha 预检(第 11 项,选了模板才出现)', () => {
+  // 模板路径必须是真实存在的文件(existsSync 在 probe 之前短路),照 probeEndings 测试用 tmp 夹具
+  const tplDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muxi-tpl-'));
+  const templateFile = path.join(tplDir, 'template.mp4');
+  fs.writeFileSync(templateFile, 'x');
+  after(() => fs.rmSync(tplDir, { recursive: true, force: true }));
+
+  /** 基线 + 选了模板;probe 默认注入「yuv420p 无 alpha」假实现,单项测试可覆盖 */
+  const withTemplate = (over = {}) => ({
+    ...goodInput(),
+    templateVideo: templateFile,
+    templateProbeFn: () => ({ ok: true, pixFmt: 'yuv420p', width: 1080, height: 1920 }),
+    ...over,
+  });
+
+  it('不选模板:items 里没有 template-video,总数仍 10(与 M2 现状一致)', () => {
+    const report = computePreflight(goodInput());
+    assert.equal(itemOf(report, 'template-video'), undefined);
+    assert.equal(report.items.length, 10);
+    assert.equal(report.summary.pass, 10);
+  });
+
+  it('pass:pix_fmt 带 alpha(rgba)→ 模板带 alpha 可直接叠加,items 总数 11', () => {
+    const report = computePreflight(
+      withTemplate({ templateProbeFn: () => ({ ok: true, pixFmt: 'rgba', width: 1080, height: 1920 }) }),
+    );
+    assert.equal(report.items.length, 11);
+    const item = itemOf(report, 'template-video');
+    assert.equal(item.status, 'pass');
+    assert.ok(item.detail.includes('模板带 alpha'));
+    assert.ok(item.detail.includes('rgba'));
+    assert.ok(item.detail.includes('可直接叠加'));
+    assert.deepEqual(report.summary, { pass: 11, warn: 0, fail: 0, worst: 'pass' });
+  });
+
+  it('pass:yuva 也判带 alpha(rgba|argb|yuva 口径)', () => {
+    const report = computePreflight(
+      withTemplate({ templateProbeFn: () => ({ ok: true, pixFmt: 'yuva420p' }) }),
+    );
+    assert.equal(itemOf(report, 'template-video').status, 'pass');
+  });
+
+  it('warn:pix_fmt yuv420p 无 alpha → 纯黑底抠图路线提示 + template 步硬校验兜底', () => {
+    const report = computePreflight(withTemplate());
+    const item = itemOf(report, 'template-video');
+    assert.equal(item.status, 'warn');
+    assert.ok(item.detail.includes('无 alpha'));
+    assert.ok(item.detail.includes('yuv420p'));
+    assert.ok(item.detail.includes('纯黑底抠图'));
+    assert.ok(item.detail.includes('template 步硬校验'));
+    assert.equal(report.summary.worst, 'warn');
+  });
+
+  it('warn:探测失败(ok:false)→ 模板视频不可探测 + 原因', () => {
+    const report = computePreflight(
+      withTemplate({ templateProbeFn: () => ({ ok: false, error: 'ffprobe 退出码 1: Invalid data' }) }),
+    );
+    const item = itemOf(report, 'template-video');
+    assert.equal(item.status, 'warn');
+    assert.ok(item.detail.includes('模板视频不可探测'));
+    assert.ok(item.detail.includes('Invalid data'));
+  });
+
+  it('warn:probe 抛异常折 warn,总检不炸', () => {
+    const report = computePreflight(
+      withTemplate({
+        templateProbeFn: () => {
+          throw new Error('boom');
+        },
+      }),
+    );
+    const item = itemOf(report, 'template-video');
+    assert.equal(item.status, 'warn');
+    assert.ok(item.detail.includes('模板视频不可探测'));
+    assert.ok(item.detail.includes('boom'));
+  });
+
+  it('warn:文件不存在(直接调 computePreflight 才会遇到;main 只在文件存在时传),且不调 probe', () => {
+    let probeCalls = 0;
+    const report = computePreflight(
+      withTemplate({
+        templateVideo: 'Z:/不存在的盘/template.mp4',
+        templateProbeFn: () => {
+          probeCalls += 1;
+          return { ok: true, pixFmt: 'rgba' };
+        },
+      }),
+    );
+    const item = itemOf(report, 'template-video');
+    assert.equal(item.status, 'warn');
+    assert.ok(item.detail.includes('模板视频不可探测'));
+    assert.ok(item.detail.includes('文件不存在'));
+    assert.equal(probeCalls, 0);
+  });
+
+  it('warn:缺 ffprobe → 模板视频不可探测,不调 probe', () => {
+    let probeCalls = 0;
+    const report = computePreflight(
+      withTemplate({
+        ffprobePath: '',
+        templateProbeFn: () => {
+          probeCalls += 1;
+          return { ok: true, pixFmt: 'rgba' };
+        },
+      }),
+    );
+    assert.equal(itemOf(report, 'template-video').status, 'warn');
+    assert.equal(probeCalls, 0);
+  });
+
+  it('probeTemplateVideo:argv 逐字对齐任务书,解析 csv=p=0 单行(runFn 注入,不依赖真 ffprobe)', () => {
+    const okRes = probeTemplateVideo('X:/t.mp4', 'E:/ff/ffprobe.exe', (argv) => {
+      assert.deepEqual(argv, [
+        'E:/ff/ffprobe.exe',
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=pix_fmt,width,height',
+        '-of',
+        'csv=p=0',
+        'X:/t.mp4',
+      ]);
+      return { status: 0, stdout: 'yuv420p,1080,1920\n', stderr: '' };
+    });
+    assert.deepEqual(okRes, { ok: true, pixFmt: 'yuv420p', width: 1080, height: 1920 });
+
+    const failRes = probeTemplateVideo('X:/t.mp4', 'ffprobe', () => ({
+      status: 1,
+      stdout: '',
+      stderr: 'Invalid data\n',
+    }));
+    assert.equal(failRes.ok, false);
+    assert.ok(failRes.error.includes('Invalid data'));
+
+    // 输出缺 pix_fmt 也算探测失败,不造 pass
+    const emptyRes = probeTemplateVideo('X:/t.mp4', 'ffprobe', () => ({
+      status: 0,
+      stdout: '',
+      stderr: '',
+    }));
+    assert.equal(emptyRes.ok, false);
   });
 });
 

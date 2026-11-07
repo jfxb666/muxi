@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""幕析 M1 产线总控:spec.json → 探测→OCR→合并→排条→校验→建稿→快照 → result.json。
+"""幕析 M1 产线总控:spec.json → 探测→OCR→合并→排条→校验→建稿→[模板]→快照 → result.json。
 
 编排方案 A(单 Python 总控,见 docs/plans/2026-11-08-m1-design.md §1):
   probe    01_timeline.py   --dir --work --ffprobe          (子进程, sys.executable)
@@ -10,6 +10,11 @@
            退出码非 0 → auto_planner.adjust_after_report(report, 轮次) 重排再验,最多 3 轮
   draft    multitimeline_builder.py build --spec spec_draft.json --drafts-root ... (子进程, JY_SKILL_ROOT)
   verify   multitimeline_builder.py verify --spec ... --drafts-root ...       (子进程, JY_SKILL_ROOT)
+  template template_extract.py --template --canvas --out --ffmpeg --ffprobe --report
+           (子进程, 仅 spec.templateVideo 非空才跑;T20)
+           report.ok=false → 失败;bandOk=false → 字幕带 y78–95% 硬约束,拒绝注入
+           inject_overlay.py --draft --png --canvas --json-out
+           (子进程;exit 2 = 草稿已变密文;注入在 snapshot 前做,保证明文快照含模板轨)
   snapshot 复制 <draftOutputDir>/<draftName> → <workDir>/snapshot/<draftName> + plan.tsv(本进程 shutil)
 
 约定:
@@ -31,9 +36,12 @@ import traceback
 from pathlib import Path
 
 _SKILLS_DIR = Path(__file__).resolve().parent.parent
+_MUXI_SCRIPTS = Path(__file__).resolve().parent
 _DUANJU_SCRIPTS = _SKILLS_DIR / "duanju-cut-planning" / "scripts"
 _JY_SKILL_ROOT = _SKILLS_DIR / "jianying-editor"
 _BUILDER = _JY_SKILL_ROOT / "scripts" / "multitimeline_builder.py"
+_TEMPLATE_EXTRACT = _MUXI_SCRIPTS / "template_extract.py"
+_INJECT_OVERLAY = _MUXI_SCRIPTS / "inject_overlay.py"
 
 # spec 必填字段(缺一即失败启动)
 REQUIRED_FIELDS = ["jobId", "draftName", "materialDir", "endingDir", "draftOutputDir",
@@ -53,12 +61,13 @@ OCR_FPS = "2"
 MAX_VALIDATE_ROUNDS = 3
 STDERR_TAIL_LINES = 200
 
-# 全管线累计进度权重(总和 100)
+# 全管线累计进度权重(总和 100)。T20 新增 template 步:权重从 verify 匀出
+# (verify 3→1、template 2,其余不变)——保证无模板/有模板两条路径终值都恰为 100 且单调不减。
 WEIGHTS = {"probe": 5, "ocr": 45, "merge": 5, "plan": 10,
-           "validate": 15, "draft": 15, "verify": 3, "snapshot": 2}
+           "validate": 15, "draft": 15, "verify": 1, "template": 2, "snapshot": 2}
 _BASE = {}
 _acc = 0
-for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "snapshot"]:
+for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template", "snapshot"]:
     _BASE[_t] = _acc
     _acc += WEIGHTS[_t]
 
@@ -110,6 +119,39 @@ def resolve_ffprobe(spec):
         return "ffprobe"
     sib = "ffprobe.exe" if ff.lower().endswith(".exe") else "ffprobe"
     return str(Path(ff).parent / sib)
+
+
+def read_json_dict(path):
+    """读 JSON 文件为 dict;缺失/坏 JSON/非对象 → None(template 步报告读取用)。"""
+    try:
+        with open(path, encoding="utf-8-sig") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def canvas_of(spec_draft_path):
+    """从 spec_draft.json 读画布(builder/plan 步落盘 {canvas:{width,height}});缺/坏 → None。"""
+    data = read_json_dict(spec_draft_path)
+    if not data:
+        return None
+    canvas = data.get("canvas") or {}
+    try:
+        w, h = int(canvas["width"]), int(canvas["height"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0:
+        return None
+    return w, h
+
+
+def report_error_suffix(report_path):
+    """报告 JSON 里有 error 字段就拼成「: <error>」后缀;拿不到 → 空串。"""
+    rep = read_json_dict(report_path)
+    if rep and rep.get("error"):
+        return ": %s" % rep["error"]
+    return ""
 
 
 def _payload(task, phase, percent, current=0, total=0, file=""):
@@ -336,6 +378,72 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
                 warnings.extend(ln.strip() for ln in (out or "").splitlines()
                                 if ("⚠" in ln or "警告" in ln))
             emit(_payload(task, "done", _BASE[task] + WEIGHTS[task]))
+
+        # ---- template(T20,可选:spec.templateVideo 非空才做 提取→字幕带硬校验→注入)----
+        # 注入排在 snapshot 前:明文快照里必须已含 Overlay 模板轨
+        template_video = str(spec.get("templateVideo") or "").strip()
+        if template_video:
+            emit(_payload("template", "start", _BASE["template"]))
+            canvas = canvas_of(spec_draft)
+            if canvas is None:
+                raise StepFailure("template",
+                                  "spec_draft.json 缺有效 canvas(width/height),"
+                                  "无法确定模板画布尺寸", "")
+            cw, ch = canvas
+            tpl_dir = work / "template"
+            extract_report_path = tpl_dir / "report.json"
+            inject_report_path = tpl_dir / "inject_report.json"
+
+            # a) 提取(template_extract.py 黑盒子进程;exit 0 = 提取成功,含 bandOk=false)
+            extract_argv = [py, str(_TEMPLATE_EXTRACT),
+                            "--template", template_video,
+                            "--canvas", "%dx%d" % (cw, ch),
+                            "--out", str(tpl_dir),
+                            "--ffmpeg", str(spec["ffmpegPath"]),
+                            "--ffprobe", resolve_ffprobe(spec),
+                            "--report", str(extract_report_path)]
+            code, out, err = runner(extract_argv, dict(env_base))
+            if code != 0:
+                raise StepFailure("template",
+                                  "模板提取失败 (exit %d)%s" % (code, report_error_suffix(extract_report_path)),
+                                  err)
+            emit(_payload("template", "run", _BASE["template"] + 1))
+            extract_report = read_json_dict(extract_report_path)
+            if extract_report is None:
+                raise StepFailure("template",
+                                  "模板提取 report.json 缺失或不可读: %s" % extract_report_path, "")
+            if not extract_report.get("ok"):
+                raise StepFailure("template",
+                                  str(extract_report.get("error") or "模板提取失败(ok=false)"), "")
+            if extract_report.get("bandOk") is False:
+                raise StepFailure("template",
+                                  "模板元素侵入烧录字幕区 y78–95%%(硬约束),已拒绝注入:"
+                                  "alphaBBox=%s canvas=%dx%d"
+                                  % (extract_report.get("alphaBBox"), cw, ch), "")
+
+            # b) 注入(inject_overlay.py 黑盒子进程;exit 2 = 草稿已变密文)
+            inject_argv = [py, str(_INJECT_OVERLAY),
+                           "--draft", str(draft_src),
+                           "--png", str(extract_report.get("pngPath") or ""),
+                           "--canvas", "%dx%d" % (cw, ch),
+                           "--json-out", str(inject_report_path)]
+            code, out, err = runner(inject_argv, dict(env_base))
+            inject_report = read_json_dict(inject_report_path) or {}
+            if code == 2:
+                detail = str(inject_report.get("error") or "").strip()
+                raise StepFailure("template",
+                                  "草稿已变密文,无法注入" + (": %s" % detail if detail else ""),
+                                  err)
+            if code != 0:
+                detail = (str(inject_report.get("error") or "").strip()
+                          or tail_lines(out or err, 40))
+                raise StepFailure("template", "模板注入失败 (exit %d): %s" % (code, detail), err)
+            emit(_payload("template", "run", _BASE["template"] + WEIGHTS["template"]))
+
+            route = str(extract_report.get("route") or "")
+            n_timelines = len(inject_report.get("timelines") or [])
+            warnings.append("模板已注入 %d 条时间线(route=%s)" % (n_timelines, route))
+            emit(_payload("template", "done", _BASE["snapshot"]))
 
         # ---- snapshot(整份明文快照 + 切点表)----
         emit(_payload("snapshot", "start", _BASE["snapshot"]))

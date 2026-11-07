@@ -224,6 +224,30 @@ describe('createPipelineService(fake python = node)', () => {
     assert.equal(specOnDisk.ffprobePath, '');
   });
 
+  // -- templateVideo 缺省回填(T20:渲染层只存 config,主进程经 getTemplateVideo 注入 spec) --
+
+  test('run: spec.templateVideo 缺省 → 从 getTemplateVideo(fake config)回填进 spec.json', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service } = makeService({ getTemplateVideo: () => 'E:/fake/template.mp4' });
+    const result = await service.run(validSpec({ jobId: 'tv-backfill' }));
+    assert.equal(result.ok, true);
+    const specOnDisk = JSON.parse(fs.readFileSync(result.specPath, 'utf-8'));
+    assert.equal(specOnDisk.templateVideo, 'E:/fake/template.mp4');
+  });
+
+  test('run: spec 显式给了 templateVideo → 不被 config 覆盖;config 未选模板 → 回填空串', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service: explicit } = makeService({ getTemplateVideo: () => 'E:/fake/config-tpl.mp4' });
+    const r1 = await explicit.run(validSpec({ jobId: 'tv-explicit', templateVideo: 'E:/fake/explicit.mp4' }));
+    assert.equal(r1.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(r1.specPath, 'utf-8')).templateVideo, 'E:/fake/explicit.mp4');
+
+    const { service: none } = makeService({ getTemplateVideo: () => '' });
+    const r2 = await none.run(validSpec({ jobId: 'tv-none' }));
+    assert.equal(r2.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(r2.specPath, 'utf-8')).templateVideo, '');
+  });
+
   // -- 进度转发 ---------------------------------------------------------
 
   test('run: 两条 PROGRESS → onProgress 收到 2 个 task=pipeline 事件,pipelineTask 保留原 task', { timeout: 15000 }, async () => {

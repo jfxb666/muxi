@@ -56,6 +56,8 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
  * @param {string} [opts.runPipelineScript] - 产线脚本全路径,缺省为 skills/muxi-pipeline/run_pipeline.py(测试注入 fake)
  * @param {() => {ffmpegPath: string, ffprobePath: string}} opts.getFfmpegPaths - 主进程探测结果
  * @param {() => {draftOutput: string, endingRoot: string}} opts.getDefaultDirs - 配置里的缺省目录
+ * @param {() => string} [opts.getTemplateVideo] - 配置里选定的模板视频(T20:渲染层只存 config,
+ *   主进程注入 spec;spec.templateVideo 显式给了则不覆盖;未配置回填空串 = 无模板)
  * @param {string} opts.workRoot - 各任务 workDir 的父目录(如 userData/pipeline)
  * @param {(payload: object) => void} [opts.onProgress] - 进度回调(已映射 task=pipeline)
  * @param {(state: {lastWorkDir: string, lastResult: object, finishedAt: string}) => void} [opts.persistState]
@@ -66,6 +68,7 @@ const createPipelineService = ({
   runPipelineScript,
   getFfmpegPaths,
   getDefaultDirs,
+  getTemplateVideo,
   workRoot,
   onProgress,
   persistState,
@@ -105,8 +108,18 @@ const createPipelineService = ({
         const workDir = nonEmptyString(source.workDir)
           ? source.workDir
           : path.join(String(workRoot || ''), `pipeline-${sanitizeJobId(source.jobId)}`);
+        // templateVideo(T20):spec 缺省/空白才从 config 回填(空串 = 无模板);
+        // 显式给了坏值(如非字符串)原样保留,让 contract 校验报错,不静默吞掉
+        const configTemplateVideo =
+          typeof getTemplateVideo === 'function' ? String(getTemplateVideo() || '') : '';
+        const hasExplicitTemplate =
+          source.templateVideo !== undefined &&
+          source.templateVideo !== null &&
+          String(source.templateVideo).trim() !== '';
+        const templateVideo = hasExplicitTemplate ? source.templateVideo : configTemplateVideo;
         effective = {
           ...source,
+          templateVideo,
           ffmpegPath,
           ffprobePath,
           workDir,

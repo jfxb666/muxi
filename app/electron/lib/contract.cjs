@@ -78,6 +78,12 @@ const validateSpec = (spec) => {
     errors.push('spec.pythonPath 必须是字符串');
   }
 
+  // templateVideo 可选(T20 模板步):缺省/空串 = 不用模板,行为与无模板一致;
+  // 给了就必须是字符串,否则坏值会一路传进产线子进程 argv
+  if (!isMissing(spec.templateVideo) && typeof spec.templateVideo !== 'string') {
+    errors.push('spec.templateVideo 必须是字符串');
+  }
+
   // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,
   // 避免同字段连锁报错
   const numbers = {};
