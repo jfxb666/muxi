@@ -15,40 +15,6 @@
     { "id": "E07", "ep": "07", "duration": "01:02", "resolution": "854×480", "fps": "25fps", "needTranscode": false },
     { "id": "E08", "ep": "08", "duration": "01:18", "resolution": "1280×720", "fps": "24fps", "needTranscode": true }
   ],
-  "endingSlots": [
-    {
-      "id": "end-1",
-      "name": "片尾 1",
-      "subtitle": "反转留钩子",
-      "thumb": "https://images.unsplash.com/photo-1736262709302-63248af6b05e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80",
-      "assignedTimelineCount": 4,
-      "assignedNotice": "已用于第 1、2、3、4 条"
-    },
-    {
-      "id": "end-2",
-      "name": "片尾 2",
-      "subtitle": "热血打脸高燃",
-      "thumb": "https://images.unsplash.com/photo-1574027418597-ae941baf6b61?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80",
-      "assignedTimelineCount": 4,
-      "assignedNotice": "已用于第 5、6、7、8 条"
-    },
-    {
-      "id": "end-3",
-      "name": "片尾 3",
-      "subtitle": "虐心情感告白",
-      "thumb": "https://images.unsplash.com/photo-1622930416314-028272dc1650?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80",
-      "assignedTimelineCount": 4,
-      "assignedNotice": "已用于第 9、10、11、12 条"
-    },
-    {
-      "id": "end-4",
-      "name": "片尾 4",
-      "subtitle": "全剧完结高光",
-      "thumb": "https://images.unsplash.com/photo-1676427790486-9e27c941e94b?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80",
-      "assignedTimelineCount": 3,
-      "assignedNotice": "已用于第 13、14、15 条"
-    }
-  ],
   "subtitleLines": [
     { "id": "sub-1", "ep": "E12", "timecode": "F02 @ 04.2s", "text": "沈总，请自重，我们早就没有任何关系了。", "isHighlight": false },
     { "id": "sub-2", "ep": "E12", "timecode": "F05 @ 08.1s", "text": "当年若不是你弃我而去，又怎会有今天的局面？", "isHighlight": false },
