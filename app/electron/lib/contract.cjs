@@ -1,0 +1,189 @@
+'use strict';
+
+/**
+ * spec / result JSON 契约校验(照 01-启动说明 §3、m1-design §3)。
+ * 纯函数、不依赖 electron:主进程写 spec.json 前调 validateSpec,
+ * 读 result.json 后调 validateResult。
+ */
+
+/** spec 必填的字符串字段 */
+const REQUIRED_STRING_FIELDS = [
+  'jobId',
+  'draftName',
+  'materialDir',
+  'endingDir',
+  'draftOutputDir',
+];
+
+/** spec 数值字段的缺省默认值(设计口径:20 条 / 120–300s 含片尾) */
+const NUMERIC_DEFAULTS = {
+  timelineCount: 20,
+  minTotal: 120,
+  maxTotal: 300,
+  maxOverlapPct: 65,
+  endPad: 0.35,
+  startLead: 0.04,
+  endingSegmentCount: 6,
+};
+
+/** 片尾段数常用档(横屏 4 段 / 竖屏 6 段);档外给警告不挡流程 */
+const COMMON_ENDING_SEGMENT_COUNTS = new Set([2, 4, 6, 8]);
+
+/** endPad 硬约束下限:句尾至少 0.35s 静音 */
+const END_PAD_MIN = 0.35;
+
+/** startLead 硬约束区间:起点提前量 (0, 0.05] */
+const START_LEAD_MIN = 0;
+const START_LEAD_MAX = 0.05;
+
+const isMissing = (value) => value === undefined || value === null;
+
+/**
+ * 校验切片 spec 并补齐默认值。
+ * @param {object} spec - 主进程准备写入 spec.json 的对象
+ * @returns {{ok: boolean, errors: string[], warnings: string[], spec: object}}
+ *   ok=errors 为空;spec 为补完默认值的浅拷贝(入参不被修改)
+ */
+const validateSpec = (spec) => {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    return { ok: false, errors: ['spec 必须是对象'], warnings: [], spec: {} };
+  }
+
+  const errors = [];
+  const warnings = [];
+
+  // 必填字符串字段:缺 / 空 / 非字符串都算错
+  for (const field of REQUIRED_STRING_FIELDS) {
+    const value = spec[field];
+    if (isMissing(value)) {
+      errors.push(`spec.${field} 缺失`);
+    } else if (typeof value !== 'string') {
+      errors.push(`spec.${field} 必须是字符串`);
+    } else if (value.trim() === '') {
+      errors.push(`spec.${field} 不能为空字符串`);
+    }
+  }
+
+  // workDir 可选,给了就必须是字符串
+  if (!isMissing(spec.workDir) && typeof spec.workDir !== 'string') {
+    errors.push('spec.workDir 必须是字符串');
+  }
+
+  // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,
+  // 避免同字段连锁报错
+  const numbers = {};
+  for (const [field, defaultValue] of Object.entries(NUMERIC_DEFAULTS)) {
+    const value = spec[field];
+    if (isMissing(value)) {
+      numbers[field] = defaultValue;
+    } else if (typeof value !== 'number' || !Number.isFinite(value)) {
+      errors.push(`spec.${field} 必须是数字`);
+      numbers[field] = defaultValue;
+    } else {
+      numbers[field] = value;
+    }
+  }
+
+  const { timelineCount, minTotal, maxTotal, maxOverlapPct, endPad, startLead, endingSegmentCount } =
+    numbers;
+
+  if (!Number.isInteger(timelineCount) || timelineCount < 1 || timelineCount > 100) {
+    errors.push('spec.timelineCount 必须是 1–100 的整数');
+  }
+  if (minTotal <= 0) {
+    errors.push('spec.minTotal 必须大于 0');
+  }
+  if (maxTotal < minTotal) {
+    errors.push('spec.maxTotal 必须 ≥ minTotal(总时长上限不能小于下限)');
+  }
+  if (maxOverlapPct < 0 || maxOverlapPct >= 100) {
+    errors.push('spec.maxOverlapPct 必须满足 0 ≤ maxOverlapPct < 100');
+  }
+  if (endPad < END_PAD_MIN) {
+    errors.push(`spec.endPad 必须 ≥ ${END_PAD_MIN}(硬约束:句尾至少 0.35s 静音)`);
+  }
+  if (startLead <= START_LEAD_MIN || startLead > START_LEAD_MAX) {
+    errors.push(`spec.startLead 必须在 (${START_LEAD_MIN}, ${START_LEAD_MAX}] 区间(硬约束:起点偏差上限)`);
+  }
+  // 段数:非正整数是错误;正整数但不在常用档只警告
+  if (!Number.isInteger(endingSegmentCount) || endingSegmentCount < 1) {
+    errors.push('spec.endingSegmentCount 必须是正整数');
+  } else if (!COMMON_ENDING_SEGMENT_COUNTS.has(endingSegmentCount)) {
+    warnings.push(
+      `spec.endingSegmentCount=${endingSegmentCount} 不在常用档 {2, 4, 6, 8}(横屏 4 段 / 竖屏 6 段),请确认`,
+    );
+  }
+
+  // normalized = 入参浅拷贝 + 补完默认值;未知字段(ffmpegPath 等)原样保留
+  const normalized = { ...spec, ...numbers };
+
+  return { ok: errors.length === 0, errors, warnings, spec: normalized };
+};
+
+/**
+ * 校验 Python 产线写出的 result.json。
+ * @param {object} result - result.json 的解析结果
+ * @returns {{ok: boolean, errors: string[]}}
+ */
+const validateResult = (result) => {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    return { ok: false, errors: ['result 必须是对象'] };
+  }
+
+  const errors = [];
+
+  // ok 字段本身必须是布尔,否则只报这一条,不做后续字段检查
+  if (typeof result.ok !== 'boolean') {
+    errors.push('result.ok 必须是布尔');
+    return { ok: false, errors };
+  }
+
+  if (result.ok === true) {
+    // 成功形态:draftPath / planTsv 必须是非空字符串,timelines ≥ 0
+    for (const field of ['draftPath', 'planTsv']) {
+      const value = result[field];
+      if (isMissing(value)) {
+        errors.push(`result.${field} 缺失`);
+      } else if (typeof value !== 'string') {
+        errors.push(`result.${field} 必须是字符串`);
+      } else if (value.trim() === '') {
+        errors.push(`result.${field} 不能为空字符串`);
+      }
+    }
+    if (
+      typeof result.timelines !== 'number' ||
+      !Number.isFinite(result.timelines) ||
+      result.timelines < 0
+    ) {
+      errors.push('result.timelines 必须是 ≥ 0 的数字');
+    }
+  } else {
+    // 失败形态:error 必须是非空字符串(空串也算缺失)
+    const value = result.error;
+    if (isMissing(value)) {
+      errors.push('result.error 缺失(失败结果必须带错误说明)');
+    } else if (typeof value !== 'string') {
+      errors.push('result.error 必须是字符串');
+    } else if (value.trim() === '') {
+      errors.push('result.error 不能为空字符串');
+    }
+  }
+
+  // warnings 可选,但只要给了就必须是字符串数组(向前兼容,不要求其他字段)
+  if (!isMissing(result.warnings)) {
+    if (!Array.isArray(result.warnings)) {
+      errors.push('result.warnings 必须是数组');
+    } else if (result.warnings.some((item) => typeof item !== 'string')) {
+      errors.push('result.warnings 元素必须是字符串');
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+};
+
+module.exports = {
+  validateSpec,
+  validateResult,
+  NUMERIC_DEFAULTS,
+  COMMON_ENDING_SEGMENT_COUNTS,
+};

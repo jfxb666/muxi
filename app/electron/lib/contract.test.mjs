@@ -1,0 +1,311 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validateSpec, validateResult } from './contract.cjs';
+
+/** 合法 spec(全字段,照 01-启动说明 §3 样例缩写) */
+const baseSpec = () => ({
+  jobId: '1108-shenzong',
+  draftName: '1108-沈总的掌心宠-原创-达',
+  materialDir: 'D:/原素材/1108/沈总的掌心宠',
+  endingDir: 'D:/片尾/片尾',
+  draftOutputDir: 'D:/草稿/JianyingPro Drafts',
+  workDir: 'E:/work/1108-shenzong',
+  timelineCount: 20,
+  minTotal: 120,
+  maxTotal: 300,
+  maxOverlapPct: 65,
+  endPad: 0.35,
+  startLead: 0.04,
+  endingSegmentCount: 6,
+});
+
+/** 最小合法 spec(只带必填字符串字段) */
+const minSpec = () => ({
+  jobId: '1108-shenzong',
+  draftName: '1108-沈总的掌心宠-原创-达',
+  materialDir: 'D:/原素材/1108/沈总的掌心宠',
+  endingDir: 'D:/片尾/片尾',
+  draftOutputDir: 'D:/草稿/JianyingPro Drafts',
+});
+
+/** 合法 result(ok=true 形态,照 01-启动说明 §3 样例) */
+const okResult = () => ({
+  ok: true,
+  draftPath: 'D:/草稿/JianyingPro Drafts/1108-沈总的掌心宠-原创-达',
+  planTsv: 'E:/work/1108-shenzong/plan.tsv',
+  timelines: 20,
+  warnings: ['第3↔4条重叠 65.5%，已回退起点'],
+});
+
+// ---------- validateSpec ----------
+
+test('validateSpec: 合法 spec(全字段)→ ok true 且 normalized 数值原样', () => {
+  const spec = baseSpec();
+  const r = validateSpec(spec);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.spec.timelineCount, 20);
+  assert.equal(r.spec.minTotal, 120);
+  assert.equal(r.spec.maxTotal, 300);
+  assert.equal(r.spec.maxOverlapPct, 65);
+  assert.equal(r.spec.endPad, 0.35);
+  assert.equal(r.spec.startLead, 0.04);
+  assert.equal(r.spec.endingSegmentCount, 6);
+  assert.equal(r.spec.jobId, '1108-shenzong');
+  assert.equal(r.spec.workDir, 'E:/work/1108-shenzong');
+});
+
+test('validateSpec: 额外字段(ffmpegPath/pythonPath)原样保留', () => {
+  const spec = { ...baseSpec(), ffmpegPath: 'E:/tools/ffmpeg/bin/ffmpeg.exe', pythonPath: 'E:/tools/pyenv/.venv/Scripts/python.exe' };
+  const r = validateSpec(spec);
+  assert.equal(r.ok, true);
+  assert.equal(r.spec.ffmpegPath, 'E:/tools/ffmpeg/bin/ffmpeg.exe');
+  assert.equal(r.spec.pythonPath, 'E:/tools/pyenv/.venv/Scripts/python.exe');
+});
+
+test('validateSpec: 最小合法 spec → 默认值补齐(20/120/300/65/0.35/0.04/6)', () => {
+  const spec = minSpec();
+  const r = validateSpec(spec);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.spec.timelineCount, 20);
+  assert.equal(r.spec.minTotal, 120);
+  assert.equal(r.spec.maxTotal, 300);
+  assert.equal(r.spec.maxOverlapPct, 65);
+  assert.equal(r.spec.endPad, 0.35);
+  assert.equal(r.spec.startLead, 0.04);
+  assert.equal(r.spec.endingSegmentCount, 6);
+  // normalized 是浅拷贝,不污染入参
+  assert.equal(spec.timelineCount, undefined);
+  assert.equal(spec.endPad, undefined);
+});
+
+test('validateSpec: 缺 jobId → ok false,errors 含字段名', () => {
+  const spec = baseSpec();
+  delete spec.jobId;
+  const r = validateSpec(spec);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('jobId')), `errors 里应有 jobId: ${r.errors.join('; ')}`);
+});
+
+test('validateSpec: 缺 materialDir → ok false,errors 含字段名', () => {
+  const spec = baseSpec();
+  delete spec.materialDir;
+  const r = validateSpec(spec);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('materialDir')), `errors 里应有 materialDir: ${r.errors.join('; ')}`);
+});
+
+test('validateSpec: 必填字段空串 / 非字符串 → ok false 且 errors 含字段名', () => {
+  const empty = validateSpec({ ...baseSpec(), jobId: '   ' });
+  assert.equal(empty.ok, false);
+  assert.ok(empty.errors.some((e) => e.includes('jobId')));
+
+  const notString = validateSpec({ ...baseSpec(), draftName: 123 });
+  assert.equal(notString.ok, false);
+  assert.ok(notString.errors.some((e) => e.includes('draftName')));
+});
+
+test('validateSpec: workDir 缺省合法;非字符串报错', () => {
+  const without = validateSpec({ ...baseSpec(), workDir: undefined });
+  assert.equal(without.ok, true);
+  assert.equal(without.spec.workDir, undefined);
+
+  const bad = validateSpec({ ...baseSpec(), workDir: 42 });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.includes('workDir')));
+});
+
+test('validateSpec: endPad 0.2 → fail;0.35 → pass(硬约束边界)', () => {
+  const low = validateSpec({ ...baseSpec(), endPad: 0.2 });
+  assert.equal(low.ok, false);
+  assert.ok(low.errors.some((e) => e.includes('endPad')));
+
+  const edge = validateSpec({ ...baseSpec(), endPad: 0.35 });
+  assert.equal(edge.ok, true);
+  assert.equal(edge.spec.endPad, 0.35);
+});
+
+test('validateSpec: startLead 0.08 → fail;0.05 → pass;0 → fail(硬约束)', () => {
+  const high = validateSpec({ ...baseSpec(), startLead: 0.08 });
+  assert.equal(high.ok, false);
+  assert.ok(high.errors.some((e) => e.includes('startLead')));
+
+  const edge = validateSpec({ ...baseSpec(), startLead: 0.05 });
+  assert.equal(edge.ok, true);
+
+  const zero = validateSpec({ ...baseSpec(), startLead: 0 });
+  assert.equal(zero.ok, false);
+});
+
+test('validateSpec: minTotal 350 > maxTotal 300 → fail', () => {
+  const r = validateSpec({ ...baseSpec(), minTotal: 350, maxTotal: 300 });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.length > 0);
+});
+
+test('validateSpec: minTotal ≤ 0 → fail', () => {
+  const r = validateSpec({ ...baseSpec(), minTotal: 0 });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('minTotal')));
+});
+
+test('validateSpec: timelineCount 0 / 3.5 / 101 → fail;1 / 100 → pass', () => {
+  for (const bad of [0, 3.5, 101, -5]) {
+    const r = validateSpec({ ...baseSpec(), timelineCount: bad });
+    assert.equal(r.ok, false, `timelineCount=${bad} 应 fail`);
+    assert.ok(r.errors.some((e) => e.includes('timelineCount')));
+  }
+  assert.equal(validateSpec({ ...baseSpec(), timelineCount: 1 }).ok, true);
+  assert.equal(validateSpec({ ...baseSpec(), timelineCount: 100 }).ok, true);
+});
+
+test('validateSpec: maxOverlapPct 0 / 65 → pass;-1 / 100 → fail', () => {
+  assert.equal(validateSpec({ ...baseSpec(), maxOverlapPct: 0 }).ok, true);
+  assert.equal(validateSpec({ ...baseSpec(), maxOverlapPct: 65 }).ok, true);
+  const neg = validateSpec({ ...baseSpec(), maxOverlapPct: -1 });
+  assert.equal(neg.ok, false);
+  assert.ok(neg.errors.some((e) => e.includes('maxOverlapPct')));
+  const hundred = validateSpec({ ...baseSpec(), maxOverlapPct: 100 });
+  assert.equal(hundred.ok, false);
+});
+
+test('validateSpec: 数值字段传非数字(字符串/NaN)→ fail 且含字段名', () => {
+  const str = validateSpec({ ...baseSpec(), timelineCount: '20' });
+  assert.equal(str.ok, false);
+  assert.ok(str.errors.some((e) => e.includes('timelineCount')));
+
+  const nan = validateSpec({ ...baseSpec(), endPad: Number.NaN });
+  assert.equal(nan.ok, false);
+  assert.ok(nan.errors.some((e) => e.includes('endPad')));
+});
+
+test('validateSpec: endingSegmentCount 5 → ok true 但 warnings 非空', () => {
+  const r = validateSpec({ ...baseSpec(), endingSegmentCount: 5 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+  assert.ok(r.warnings.length > 0, '5 不在常用档 {2,4,6,8},应有警告');
+  assert.ok(r.warnings.some((w) => w.includes('endingSegmentCount')));
+});
+
+test('validateSpec: endingSegmentCount 4 / 6 / 2 / 8 → ok 且 warnings 空', () => {
+  for (const count of [2, 4, 6, 8]) {
+    const r = validateSpec({ ...baseSpec(), endingSegmentCount: count });
+    assert.equal(r.ok, true, `endingSegmentCount=${count} 应 pass`);
+    assert.deepEqual(r.warnings, []);
+    assert.equal(r.spec.endingSegmentCount, count);
+  }
+});
+
+test('validateSpec: endingSegmentCount 0 / 3.5 → fail(非法段数)', () => {
+  const zero = validateSpec({ ...baseSpec(), endingSegmentCount: 0 });
+  assert.equal(zero.ok, false);
+  assert.ok(zero.errors.some((e) => e.includes('endingSegmentCount')));
+
+  const frac = validateSpec({ ...baseSpec(), endingSegmentCount: 3.5 });
+  assert.equal(frac.ok, false);
+});
+
+test('validateSpec: 传 null / 非对象 → ok false', () => {
+  assert.equal(validateSpec(null).ok, false);
+  assert.equal(validateSpec('spec').ok, false);
+  assert.equal(validateSpec([1, 2]).ok, false);
+});
+
+// ---------- validateResult ----------
+
+test('validateResult: ok=true 全字段 → pass', () => {
+  const r = validateResult(okResult());
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+});
+
+test('validateResult: ok=true 无 warnings(可选)→ pass', () => {
+  const result = okResult();
+  delete result.warnings;
+  const r = validateResult(result);
+  assert.equal(r.ok, true);
+});
+
+test('validateResult: ok=true 额外字段缺失(snapshotPath 等)不报错 → pass', () => {
+  const r = validateResult(okResult());
+  assert.equal('snapshotPath' in okResult(), false);
+  assert.equal(r.ok, true);
+});
+
+test('validateResult: ok=true 缺 draftPath → fail,errors 含 draftPath', () => {
+  const result = okResult();
+  delete result.draftPath;
+  const r = validateResult(result);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('draftPath')));
+});
+
+test('validateResult: ok=true draftPath 空串 → fail', () => {
+  const r = validateResult({ ...okResult(), draftPath: '' });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('draftPath')));
+});
+
+test('validateResult: ok=true 缺 planTsv / timelines 非法 → fail', () => {
+  const noTsv = validateResult({ ...okResult(), planTsv: undefined });
+  assert.equal(noTsv.ok, false);
+  assert.ok(noTsv.errors.some((e) => e.includes('planTsv')));
+
+  const negTimelines = validateResult({ ...okResult(), timelines: -1 });
+  assert.equal(negTimelines.ok, false);
+  assert.ok(negTimelines.errors.some((e) => e.includes('timelines')));
+
+  const strTimelines = validateResult({ ...okResult(), timelines: '20' });
+  assert.equal(strTimelines.ok, false);
+});
+
+test('validateResult: ok=false 带 error → pass', () => {
+  const r = validateResult({ ok: false, error: '04_validate_plan 退出码 2\nstderr 尾部…' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+});
+
+test('validateResult: ok=false 缺 error → fail,errors 含 error', () => {
+  const r = validateResult({ ok: false });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('error')));
+});
+
+test('validateResult: ok=false error 空串 → fail(空串也算缺失)', () => {
+  const r = validateResult({ ok: false, error: '' });
+  assert.equal(r.ok, false);
+});
+
+test('validateResult: ok 非布尔 → fail 且提示 result.ok 必须是布尔', () => {
+  for (const bad of ['true', 1, null, undefined]) {
+    const r = validateResult({ ...okResult(), ok: bad });
+    assert.equal(r.ok, false, `ok=${String(bad)} 应 fail`);
+    assert.ok(r.errors.some((e) => e.includes('result.ok 必须是布尔')), `errors: ${r.errors.join('; ')}`);
+  }
+});
+
+test('validateResult: warnings 传字符串(非数组)→ fail', () => {
+  const r = validateResult({ ...okResult(), warnings: '第3↔4条重叠' });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('warnings')));
+});
+
+test('validateResult: warnings 元素非字符串 → fail', () => {
+  const r = validateResult({ ...okResult(), warnings: ['ok', 3] });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('warnings')));
+});
+
+test('validateResult: ok=false 时 warnings 非法同样报错', () => {
+  const r = validateResult({ ok: false, error: 'boom', warnings: 'not-array' });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('warnings')));
+});
+
+test('validateResult: 传 null / 非对象 → fail', () => {
+  assert.equal(validateResult(null).ok, false);
+  assert.equal(validateResult('result').ok, false);
+});
