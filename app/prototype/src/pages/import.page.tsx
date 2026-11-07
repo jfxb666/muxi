@@ -981,11 +981,10 @@ export default function ImportPage() {
               orientation={appliedTemplate?.orientation ?? 'landscape'}
               template={appliedTemplate}
               title={`${previewEp.ep} · 素材预览`}
-              autoLoadDemo
-              demoLabel="示例视频"
+              emptyHint="未接:该集无真实文件路径,无法预览片源"
               onMediaInfo={setPreviewMedia}
               showOverlayToggles
-              note="空格 播放/暂停 · ←/→ 逐帧 · J/L ±1 秒 · 载入本地文件后显示真实分辨率与时长"
+              note="空格 播放/暂停 · ←/→ 逐帧 · J/L ±1 秒 · 预览片源由桌面端 media:// 提供"
             />
 
             <div className="grid grid-cols-3 gap-snug shrink-0">
@@ -1008,7 +1007,7 @@ export default function ImportPage() {
             <p className="text-micro text-text-muted -mt-snug">
               {previewMedia?.width
                 ? '本地文件实测值；帧率仍取探测结果（浏览器不解码帧率）'
-                : '探测结果值；载入本地文件后分辨率与时长改为实测'}
+                : '探测结果值；接入真实片源后分辨率与时长改为实测'}
             </p>
 
             {previewEp.copy && (

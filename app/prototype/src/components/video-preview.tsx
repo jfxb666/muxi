@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -6,8 +6,6 @@ import {
   Minimize2,
   Pause,
   Play,
-  RotateCcw,
-  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -17,11 +15,6 @@ import { Toggle } from './ui/toggle';
 import { Tooltip } from './ui/tooltip';
 
 export const FRAME_SEC = 1 / 30;
-/** 内置示例源：主源挂了就退到备源，两个都是公开 CC 素材 */
-export const DEMO_SOURCES = [
-  'https://media.w3.org/2010/05/sintel/trailer.mp4',
-  'https://mdn.github.io/shared-assets/videos/flower.mp4',
-];
 
 export const fmtTime = (sec: number): string => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -41,53 +34,44 @@ export interface VideoPreviewProps {
   orientation: TemplateOrientation;
   template: TemplatePreset | null;
   title: string;
-  /** 外部定位请求：token 变化时跳到 sec */
+  /** 受控片源(media:// / http URL 等);不传即空态——组件不自带任何演示源 */
+  src?: string | null;
+  /** 片源展示名(当前集文件名等);空则显示「未载入片源」 */
+  sourceName?: string;
+  /** 外部定位请求:token 变化时跳到 sec;片源未就绪时在元数据加载后补跳 */
   seekRequest?: { sec: number; token: number } | null;
   autoPlayOnSeek?: boolean;
-  onTimeChange?: (current: number, duration: number) => void;
+  onTimeChange?: (current: number, duration: number, playing: boolean) => void;
   onMediaInfo?: (info: { width: number; height: number; duration: number }) => void;
-  onSourceChange?: (label: string) => void;
-  /** 自定义进度条（剪辑页用来画切点）；不传则渲染普通进度条 */
+  /** 片源自然播完(剪辑页跨文件续播用) */
+  onEnded?: () => void;
+  /** 自定义进度条(剪辑页用来画切点区间);不传则渲染普通进度条 */
   renderProgress?: (state: VideoPreviewState & { seekTo: (sec: number) => void }) => ReactNode;
-  /** 右上角角标（剪辑页「片尾段」） */
-  renderBadge?: (state: VideoPreviewState) => ReactNode;
-  /** 片尾段压制模板叠加层（剪辑页用） */
-  suppressOverlay?: boolean;
   emptyHint?: string;
   note?: string;
   showOverlayToggles?: boolean;
-  showSourceBar?: boolean;
-  demoLabel?: string;
-  autoLoadDemo?: boolean;
 }
 
 export function VideoPreview({
   orientation,
   template,
   title,
+  src,
+  sourceName,
   seekRequest,
   autoPlayOnSeek = true,
   onTimeChange,
   onMediaInfo,
-  onSourceChange,
+  onEnded,
   renderProgress,
-  renderBadge,
-  suppressOverlay = false,
   emptyHint,
   note,
   showOverlayToggles = true,
-  showSourceBar = true,
-  demoLabel = '示例视频',
-  autoLoadDemo = false,
 }: VideoPreviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
 
-  const [src, setSrc] = useState<string | null>(null);
-  const [sourceName, setSourceName] = useState('');
-  const [isDemo, setIsDemo] = useState(false);
-  const [demoIdx, setDemoIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -102,6 +86,10 @@ export function VideoPreview({
   const [showSubtitle, setShowSubtitle] = useState(true);
   const [showSafe, setShowSafe] = useState(false);
 
+  /** 片源未就绪时的补跳(换源后元数据加载完成再落地) */
+  const pendingSeekRef = useRef<number | null>(null);
+  const lastSrcRef = useRef<string | null>(null);
+
   const seekTo = useCallback(
     (sec: number) => {
       const video = videoRef.current;
@@ -112,11 +100,27 @@ export function VideoPreview({
     [],
   );
 
-  /** 外部定位（剪辑页点条目 / 验收定位） */
+  /** 片源切换:复位读数并丢弃旧源遗留的补跳(先于 seekRequest effect 声明,保证同批次先清后存) */
+  useEffect(() => {
+    if (lastSrcRef.current === (src ?? null)) return;
+    lastSrcRef.current = src ?? null;
+    pendingSeekRef.current = null;
+    setCurrent(0);
+    setDuration(0);
+    setErrorText(null);
+    setPlaying(false);
+  }, [src]);
+
+  /** 外部定位(剪辑页点条目 / 跨文件续播) */
   useEffect(() => {
     if (!seekRequest) return;
-    seekTo(seekRequest.sec);
-    if (autoPlayOnSeek) void videoRef.current?.play().catch(() => undefined);
+    const video = videoRef.current;
+    if (video && Number.isFinite(video.duration) && video.duration > 0) {
+      seekTo(seekRequest.sec);
+      if (autoPlayOnSeek) void video.play().catch(() => undefined);
+    } else {
+      pendingSeekRef.current = seekRequest.sec;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seekRequest?.token]);
 
@@ -126,47 +130,9 @@ export function VideoPreview({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  useEffect(
-    () => () => {
-      if (src && !isDemo) URL.revokeObjectURL(src);
-    },
-    [src, isDemo],
-  );
-
   useEffect(() => {
-    onTimeChange?.(current, duration);
-  }, [current, duration, onTimeChange]);
-
-  const loadDemo = useCallback(() => {
-    if (src && !isDemo) URL.revokeObjectURL(src);
-    setSrc(DEMO_SOURCES[0]);
-    setDemoIdx(0);
-    setIsDemo(true);
-    setSourceName('内置示例视频（公开 CC 素材）');
-    setErrorText(null);
-    setCurrent(0);
-    onSourceChange?.('内置示例视频（公开 CC 素材）');
-  }, [src, isDemo, onSourceChange]);
-
-  useEffect(() => {
-    if (autoLoadDemo && !src) loadDemo();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoadDemo, src]);
-
-  const loadFile = (file: File) => {
-    if (!file.type.startsWith('video/')) {
-      setErrorText('只支持视频文件（MP4 / MOV / WebM）');
-      return;
-    }
-    if (src && !isDemo) URL.revokeObjectURL(src);
-    const url = URL.createObjectURL(file);
-    setSrc(url);
-    setIsDemo(false);
-    setSourceName(file.name);
-    setErrorText(null);
-    setCurrent(0);
-    onSourceChange?.(file.name);
-  };
+    onTimeChange?.(current, duration, playing);
+  }, [current, duration, playing, onTimeChange]);
 
   const onLoadedMetadata = (video: HTMLVideoElement) => {
     const nextDuration = Number.isFinite(video.duration) ? video.duration : 0;
@@ -174,6 +140,12 @@ export function VideoPreview({
     video.volume = volume;
     video.playbackRate = rate;
     onMediaInfo?.({ width: video.videoWidth, height: video.videoHeight, duration: nextDuration });
+    const pending = pendingSeekRef.current;
+    if (pending !== null) {
+      pendingSeekRef.current = null;
+      seekTo(pending);
+      if (autoPlayOnSeek) void video.play().catch(() => undefined);
+    }
   };
 
   const stepFrame = (dir: 1 | -1) => {
@@ -196,7 +168,7 @@ export function VideoPreview({
     seekTo(video.currentTime + delta);
   };
 
-  /** 键盘：空格播放/暂停，←/→ 逐帧，J/L ±1s，K 暂停 */
+  /** 键盘:空格播放/暂停,←/→ 逐帧,J/L ±1s,K 暂停 */
   useEffect(() => {
     const onKeydown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -253,55 +225,23 @@ export function VideoPreview({
 
   return (
     <section className="flex flex-col gap-snug min-w-0">
-      {showSourceBar && (
-        <div className="flex items-center justify-between gap-snug">
-          <div className="flex items-center gap-tight min-w-0">
-            <span className="text-caption text-text-muted shrink-0">预览片源</span>
-            <span className="text-caption font-mono text-text-secondary truncate">
-              {sourceName || '未载入片源'}
+      <div className="flex items-center justify-between gap-snug">
+        <div className="flex items-center gap-tight min-w-0">
+          <span className="text-caption text-text-muted shrink-0">预览片源</span>
+          <span className="text-caption font-mono text-text-secondary truncate">
+            {sourceName || '未载入片源'}
+          </span>
+          {!src && (
+            <span className="text-micro px-micro py-micro rounded border border-border-subtle text-text-muted shrink-0">
+              未接
             </span>
-            {isDemo && (
-              <span className="text-micro px-micro py-micro rounded border border-border-subtle text-text-muted shrink-0">
-                示例
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-micro shrink-0">
-            <label className="ui-btn ui-btn--secondary cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              载入本地视频
-              <input
-                type="file"
-                accept="video/mp4,video/quicktime,image/webm,video/webm"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) loadFile(file);
-                  event.target.value = '';
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={loadDemo}
-              className="ui-btn ui-btn--ghost"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {demoLabel}
-            </button>
-          </div>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* 播放舞台：横 16:9 / 竖 9:16，竖屏两侧留黑 */}
+      {/* 播放舞台:横 16:9 / 竖 9:16,竖屏两侧留黑 */}
       <div
         ref={stageRef}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          const file = event.dataTransfer.files?.[0];
-          if (file) loadFile(file);
-        }}
         className={`relative w-full bg-black rounded-xl overflow-hidden border border-border-subtle flex items-center justify-center ${
           isFullscreen ? 'rounded-none' : ''
         }`}
@@ -322,18 +262,14 @@ export function VideoPreview({
               onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
-              onEnded={() => setPlaying(false)}
-              onError={() => {
-                if (isDemo && demoIdx === 0) {
-                  setDemoIdx(1);
-                  setSrc(DEMO_SOURCES[1]);
-                  return;
-                }
-                setErrorText('片源无法解码或网络不可达，请改载本地视频');
+              onEnded={() => {
+                setPlaying(false);
+                onEnded?.();
               }}
+              onError={() => setErrorText('片源无法解码或加载失败,请检查素材文件是否可读')}
             />
 
-            {template && showTemplate && !suppressOverlay && (
+            {template && showTemplate && (
               <div className="absolute inset-0 pointer-events-none">
                 <TemplateOverlay
                   elements={template.elements}
@@ -346,8 +282,6 @@ export function VideoPreview({
                 />
               </div>
             )}
-
-            {renderBadge?.(state)}
 
             {!playing && (
               <button
@@ -365,39 +299,11 @@ export function VideoPreview({
             </span>
           </>
         ) : (
-          <div
-            className="w-full h-full flex flex-col items-center justify-center gap-tight text-center px-base bg-gradient-to-br from-surface-elevated/40 to-black"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              const file = event.dataTransfer.files?.[0];
-              if (file) loadFile(file);
-            }}
-          >
-            <p className="text-body text-text-secondary">{emptyHint ?? '把本地视频拖到这里，或'}</p>
-            <div className="flex items-center gap-snug">
-              <label className="ui-btn ui-btn--primary ui-btn--md cursor-pointer">
-                载入本地视频
-                <input
-                  type="file"
-                  accept="video/mp4,video/quicktime,video/webm"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) loadFile(file);
-                    event.target.value = '';
-                  }}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={loadDemo}
-                className="ui-btn ui-btn--secondary ui-btn--md"
-              >
-                用内置示例视频
-              </button>
-            </div>
-            <p className="text-micro text-text-muted font-mono">浏览器原生 video · 不做解码分析 · 不接 ffmpeg</p>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-tight text-center px-base bg-gradient-to-br from-surface-elevated/40 to-black">
+            <p className="text-body text-text-secondary">{emptyHint ?? '未接入片源'}</p>
+            <p className="text-micro text-text-muted font-mono">
+              片源由桌面端 media:// 提供 · 浏览器直开无片源
+            </p>
           </div>
         )}
 
@@ -453,7 +359,7 @@ export function VideoPreview({
         )}
 
         <div className="flex flex-wrap items-center gap-snug">
-          <Tooltip content="上一帧 ←（30fps）">
+          <Tooltip content="上一帧 ←(30fps)">
             <button
               type="button"
               onClick={() => stepFrame(-1)}
@@ -466,12 +372,12 @@ export function VideoPreview({
             type="button"
             onClick={togglePlay}
             className="w-8 h-8 rounded-full bg-brand-primary text-text-inverse flex items-center justify-center hover:brightness-110 transition-all"
-            title="播放 / 暂停（空格、K）"
+            title="播放 / 暂停(空格、K)"
             aria-label={playing ? '暂停' : '播放'}
           >
             {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           </button>
-          <Tooltip content="下一帧 →（30fps）">
+          <Tooltip content="下一帧 →(30fps)">
             <button
               type="button"
               onClick={() => stepFrame(1)}
@@ -530,7 +436,7 @@ export function VideoPreview({
                 {rate}×
               </button>
             </Tooltip>
-            <Tooltip content="全屏（Esc 退出）">
+            <Tooltip content="全屏(Esc 退出)">
               <button
                 type="button"
                 onClick={toggleFullscreen}
@@ -550,7 +456,7 @@ export function VideoPreview({
               {
                 key: 'template',
                 label: '模板叠加层',
-                hint: template ? '只叠在正片段，片尾段自动不叠' : '当前项目未套用模板',
+                hint: template ? '叠加在当前片源画面上' : '当前项目未套用模板',
                 checked: Boolean(template) && showTemplate,
                 disabled: !template,
                 onChange: (next: boolean) => setShowTemplate(next),

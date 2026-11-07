@@ -1,58 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TimelineCut } from '../stores/app.store';
+import type { OffsetsFile } from '../desktop/bridge';
+import { desktop } from '../desktop/bridge';
 import type { TemplateOrientation, TemplatePreset } from '../stores/start.store';
 import { fmtTime, VideoPreview, type VideoPreviewState } from './video-preview';
 
-/** 片尾段固定占位秒数（切点表里片尾段不单独计时，这里只用于时间轴绘制） */
-const ENDING_SEC = 6;
-
 interface CutPlayerProps {
   cuts: TimelineCut[];
+  /** offsets.json 文件表:集号 → 文件名与顺序(真实片源路径换算) */
+  offsetsFiles: OffsetsFile[];
   orientation: TemplateOrientation;
   template: TemplatePreset | null;
   title: string;
-  /** 当前聚焦的条目 id（左侧点选 / 播放头进入时由本组件回写） */
+  /** 当前聚焦的条目 id(左侧点选) */
   activeRowId: string | null;
-  /** 每次外部点选 +1，用来触发 seek（同一个 id 重复点击也要跳） */
+  /** 每次外部点选 +1,用来触发 seek(同一个 id 重复点击也要跳) */
   seekToken: number;
-  onActiveRowChange: (id: string) => void;
 }
 
-interface Segment {
-  id: string;
-  index: string;
-  /** 该条在片源上的起止（秒） */
-  start: number;
-  end: number;
-  /** 片尾段在片源上的起止（秒） */
-  endingStart: number;
-  endingEnd: number;
-  hasOverlap: boolean;
+interface PlaybackSession {
+  cutNo: number;
+  /** 当前播放的集号 */
+  fileNo: number;
+  /** 正在切文件(防 timeupdate 重复触发) */
+  busy: boolean;
+  /** 已到终点并复位,等待下一次点选 */
+  ended: boolean;
 }
 
-const parseMMSS = (text: string): number => {
-  const [mm, ss] = text.split(':');
-  const m = Number(mm);
-  const s = Number(ss);
-  if (!Number.isFinite(m) || !Number.isFinite(s)) return 0;
-  return m * 60 + s;
-};
-
-/** 解析 "F1-F4" / "F01–F04" 的集号区间，用于判断相邻条是否共用集（重叠） */
-const parseEpRange = (text: string): [number, number] | null => {
-  const nums = text.match(/\d+/g);
-  if (!nums || nums.length < 2) return null;
-  return [Number(nums[0]), Number(nums[1])];
-};
+/** 拼素材目录下的文件绝对路径(media:// 白名单以配置目录为根) */
+const joinPath = (root: string, name: string): string =>
+  `${root.replace(/[\\/]+$/, '')}/${name.replace(/^[\\/]+/, '')}`;
 
 export function CutPlayer({
   cuts,
+  offsetsFiles,
   orientation,
   template,
   title,
   activeRowId,
   seekToken,
-  onActiveRowChange,
 }: CutPlayerProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
@@ -60,77 +47,165 @@ export function CutPlayer({
   const [dragging, setDragging] = useState(false);
   const [hoverAt, setHoverAt] = useState<{ x: number; ratio: number } | null>(null);
 
-  const handleTime = useCallback((nextCurrent: number, nextDuration: number) => {
-    setCurrent(nextCurrent);
-    setDuration(nextDuration);
+  // —— 素材目录(桌面桥 config)——
+  const [materialRoot, setMaterialRoot] = useState<string | null>(null);
+  const [configReady, setConfigReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        if (!desktop?.getConfig) return;
+        const config = await desktop.getConfig();
+        if (alive) setMaterialRoot(config.paths?.materialRoot || null);
+      } catch {
+        if (alive) setMaterialRoot(null);
+      } finally {
+        if (alive) setConfigReady(true);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  const totalWeight = useMemo(
-    () => cuts.reduce((sum, cut) => sum + parseMMSS(cut.duration) + ENDING_SEC, 0),
-    [cuts],
+  // —— 播放会话:受控片源 + 定位请求 ——
+  const [vpSrc, setVpSrc] = useState<string | null>(null);
+  const [srcError, setSrcError] = useState<string | null>(null);
+  const [playFileNo, setPlayFileNo] = useState<number | null>(null);
+  const [autoPlay, setAutoPlay] = useState(true);
+  const [seekReq, setSeekReq] = useState<{ sec: number; token: number } | null>(null);
+  const genRef = useRef(0);
+  const tokenRef = useRef(0);
+  const sessionRef = useRef<PlaybackSession | null>(null);
+  const urlCacheRef = useRef(new Map<string, string | null>());
+
+  const activeCut = useMemo(
+    () => cuts.find((c) => c.id === activeRowId) ?? null,
+    [cuts, activeRowId],
   );
+  const activeCutRef = useRef(activeCut);
+  activeCutRef.current = activeCut;
 
-  /**
-   * 片源不是本项目的 47 集素材，所以切点按切点表权重映射到片源时长。
-   * 映射是演示用的「比例映射」，不改变真实播放。
-   */
-  const segments = useMemo<Segment[]>(() => {
-    if (totalWeight <= 0) return [];
-    const scale = duration > 0 ? duration / totalWeight : 1;
-    let cursor = 0;
-    return cuts.map((cut, idx) => {
-      const mainSec = parseMMSS(cut.duration) * scale;
-      const endingSec = ENDING_SEC * scale;
-      const start = cursor;
-      const endingStart = start + mainSec;
-      const end = endingStart + endingSec;
-      cursor = end;
-      const prev = idx > 0 ? parseEpRange(cuts[idx - 1].epRange) : null;
-      const cur = parseEpRange(cut.epRange);
-      const hasOverlap = Boolean(prev && cur && prev[1] === cur[0]);
-      return { id: cut.id, index: cut.index, start, end, endingStart, endingEnd: end, hasOverlap };
-    });
-  }, [cuts, duration, totalWeight]);
-
-  const activeSeg = useMemo(
-    () => segments.find((seg) => seg.id === activeRowId) ?? null,
-    [segments, activeRowId],
-  );
-  const playheadSeg = useMemo(
-    () => segments.find((seg) => current >= seg.start && current < seg.end) ?? null,
-    [segments, current],
-  );
-  const inEnding = Boolean(playheadSeg && current >= playheadSeg.endingStart);
-
-  /** 外部点选条目 → 跳到该条起点 */
-  const seekRequest = useMemo(
-    () => (activeSeg && seekToken > 0 ? { sec: activeSeg.start, token: seekToken } : null),
-    [activeSeg, seekToken],
-  );
-
-  /** 播放头进入某条区间时回写高亮（变更才回写，避免每帧触发父级渲染） */
-  useEffect(() => {
-    if (!playheadSeg || playheadSeg.id === activeRowId) return;
-    onActiveRowChange(playheadSeg.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playheadSeg?.id]);
-
-  /** 把片源时间换算成「第 N 条 · 条内时间」 */
-  const describeAt = useCallback(
-    (sec: number) => {
-      const seg = segments.find((item) => sec >= item.start && sec < item.end);
-      if (!seg) return { label: '空档', local: 0, ending: false };
-      const ending = sec >= seg.endingStart;
-      return {
-        label: `第 ${Number(seg.index) || seg.index} 条`,
-        local: ending ? sec - seg.endingStart : sec - seg.start,
-        ending,
-      };
+  const fileNameFor = useCallback(
+    (no: number): string | null => {
+      const byN = offsetsFiles.find((f) => f.n === no);
+      if (byN?.name) return byN.name;
+      return offsetsFiles[no - 1]?.name ?? null;
     },
-    [segments],
+    [offsetsFiles],
   );
 
-  const hoverInfo = hoverAt && duration > 0 ? describeAt(hoverAt.ratio * duration) : null;
+  /** 集号 → media:// URL(带缓存);拒绝/失败给 reason,由调用方显示「未接」 */
+  const resolveUrl = useCallback(
+    async (fileNo: number): Promise<{ url: string | null; reason: string | null }> => {
+      if (!materialRoot) return { url: null, reason: '未选择素材目录' };
+      const name = fileNameFor(fileNo);
+      if (!name) return { url: null, reason: `offsets 缺少第 ${fileNo} 集文件名` };
+      const cacheKey = `${materialRoot}|${name}`;
+      const cached = urlCacheRef.current.get(cacheKey);
+      if (cached !== undefined) return { url: cached, reason: cached ? null : '片源被白名单拒绝' };
+      if (!desktop?.mediaUrl) return { url: null, reason: '桌面桥不可用(浏览器直开)' };
+      try {
+        const res = await desktop.mediaUrl(joinPath(materialRoot, name));
+        const url = res.ok && res.url ? res.url : null;
+        urlCacheRef.current.set(cacheKey, url);
+        return url ? { url, reason: null } : { url: null, reason: res.reason || '片源被白名单拒绝' };
+      } catch {
+        urlCacheRef.current.set(cacheKey, null);
+        return { url: null, reason: 'media:// 请求失败' };
+      }
+    },
+    [materialRoot, fileNameFor],
+  );
+
+  /** 载入 cut 的第 fileNo 个文件并定位到 atSec;play=false 用于「播完复位」 */
+  const startPlayback = useCallback(
+    async (cut: TimelineCut, fileNo: number, atSec: number, play: boolean) => {
+      const gen = ++genRef.current;
+      const resolved = await resolveUrl(fileNo);
+      if (gen !== genRef.current) return; // 已被更新的点选覆盖,丢弃过期结果
+      if (!resolved.url) {
+        sessionRef.current = null;
+        setPlayFileNo(fileNo);
+        setVpSrc(null);
+        setSrcError(`未接:${resolved.reason}`);
+        return;
+      }
+      sessionRef.current = { cutNo: cut.no, fileNo, busy: false, ended: false };
+      setPlayFileNo(fileNo);
+      setSrcError(null);
+      setVpSrc(resolved.url);
+      setAutoPlay(play);
+      tokenRef.current += 1;
+      setSeekReq({ sec: atSec, token: tokenRef.current });
+    },
+    [resolveUrl],
+  );
+
+  /** 点选条目 / 复位 / 素材目录就绪 → 从切点起点(或复位点)载入 */
+  useEffect(() => {
+    if (!activeCut || !materialRoot || !configReady) return;
+    void startPlayback(activeCut, activeCut.startFile, activeCut.startAt, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCut?.id, seekToken, materialRoot, configReady]);
+
+  /** 播完终点:停止并复位到切点起点(不自动播放) */
+  const stopAndReset = useCallback(
+    (cut: TimelineCut) => {
+      void startPlayback(cut, cut.startFile, cut.startAt, false);
+    },
+    [startPlayback],
+  );
+
+  /** 播放推进:终点停止复位;未到终点跨文件时按集序换下一文件继续(不跳段) */
+  const handleTime = useCallback(
+    (cur: number, dur: number, playing: boolean) => {
+      setCurrent(cur);
+      setDuration(dur);
+      const session = sessionRef.current;
+      const cut = activeCutRef.current;
+      if (!session || !cut || session.busy || session.ended || dur <= 0 || !playing) return;
+      if (session.fileNo >= cut.endFile) {
+        const stopAt = cut.endAt > 0 ? Math.min(cut.endAt, dur) : dur;
+        if (cur >= stopAt - 0.05) {
+          session.ended = true;
+          stopAndReset(cut);
+        }
+      } else if (cur >= dur - 0.15) {
+        session.busy = true;
+        session.fileNo += 1;
+        void startPlayback(cut, session.fileNo, 0, true);
+      }
+    },
+    [startPlayback, stopAndReset],
+  );
+
+  /** 自然播完(ended 事件):未到切点终点则换下一文件,否则复位 */
+  const handleEnded = useCallback(() => {
+    const session = sessionRef.current;
+    const cut = activeCutRef.current;
+    if (!session || !cut || session.ended || session.busy) return;
+    if (session.fileNo < cut.endFile) {
+      session.busy = true;
+      session.fileNo += 1;
+      void startPlayback(cut, session.fileNo, 0, true);
+    } else {
+      session.ended = true;
+      stopAndReset(cut);
+    }
+  }, [startPlayback, stopAndReset]);
+
+  /** 片源空态文案:素材目录缺失 / 片源拒绝 / 未选切点 */
+  const emptyHint = !configReady
+    ? '正在读取桌面配置…'
+    : !materialRoot
+      ? '未接:未选择素材目录'
+      : srcError
+        ? srcError
+        : !activeCut
+          ? '未接:点选左侧切点条目后播放真实片源'
+          : '正在解析片源…';
 
   const renderTrack = ({ current: cur, duration: total, seekTo }: VideoPreviewState & { seekTo: (sec: number) => void }) => {
     const ratioAt = (clientX: number) => {
@@ -138,6 +213,17 @@ export function CutPlayer({
       if (!rect || rect.width === 0) return 0;
       return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     };
+
+    // 当前切点在本集内的真实范围(起点集从 startAt 起,终点集到 endAt 止)
+    const region =
+      activeCut && playFileNo != null && total > 0
+        ? {
+            from: activeCut.startFile === playFileNo ? Math.min(activeCut.startAt, total) : 0,
+            to: activeCut.endFile === playFileNo
+              ? Math.min(activeCut.endAt > 0 ? activeCut.endAt : total, total)
+              : total,
+          }
+        : null;
 
     return (
       <div
@@ -160,54 +246,29 @@ export function CutPlayer({
         }}
         onPointerUp={() => setDragging(false)}
         className="relative h-8 rounded-md bg-surface-base border border-border-subtle cursor-pointer select-none"
-        title="拖动或点击定位：色块为各条区间，斜纹为相邻条重叠"
+        title="拖动或点击定位:高亮区为当前切点在本集内的范围"
       >
-        {total > 0 &&
-          segments.map((seg) => {
-            const left = (seg.start / total) * 100;
-            const width = ((seg.end - seg.start) / total) * 100;
-            const endingWidth = ((seg.endingEnd - seg.endingStart) / total) * 100;
-            const isActive = seg.id === activeRowId;
-            return (
-              <div key={seg.id} className="absolute top-0 bottom-0" style={{ left: `${left}%`, width: `${width}%` }}>
-                <div
-                  className={`absolute inset-y-0 left-0 right-0 border-r border-black/40 ${
-                    isActive ? 'bg-brand-primary/35' : 'bg-brand-primary/18'
-                  }`}
-                />
-                <div
-                  className="absolute inset-y-0 right-0 bg-brand-accent/45 border-l border-black/40"
-                  style={{ width: `${(endingWidth / (width || 1)) * 100}%` }}
-                  title={`第 ${seg.index} 条片尾段`}
-                />
-                {seg.hasOverlap && (
-                  <div
-                    className="absolute inset-y-0 left-0 w-[10%] border-l-2 border-status-warning/70"
-                    style={{
-                      backgroundImage:
-                        'repeating-linear-gradient(45deg, rgba(240,180,60,0.45) 0 4px, rgba(0,0,0,0.25) 4px 8px)',
-                    }}
-                    title="与上一条共用集，存在重叠"
-                  />
-                )}
-              </div>
-            );
-          })}
+        {region && region.to > region.from && (
+          <div
+            className="absolute top-0 bottom-0 bg-brand-primary/35 border-x border-brand-primary/50"
+            style={{ left: `${(region.from / total) * 100}%`, width: `${((region.to - region.from) / total) * 100}%` }}
+            title={`第 ${activeCut?.no} 条 · F${activeCut?.startFile} @ ${fmtTime(activeCut?.startAt ?? 0)} 起`}
+          />
+        )}
 
         {total > 0 && (
           <div
             className="absolute top-0 bottom-0 w-[2px] bg-text-primary shadow-[0_0_6px_rgba(255,255,255,0.35)] pointer-events-none"
-            style={{ left: `${(total > 0 ? Math.min(1, cur / total) : 0) * 100}%` }}
+            style={{ left: `${(Math.min(1, cur / total)) * 100}%` }}
           />
         )}
 
-        {hoverAt && hoverInfo && (
+        {hoverAt && total > 0 && (
           <div
             className="absolute -top-micro -translate-y-full px-micro py-micro rounded bg-black/85 border border-white/20 text-micro font-mono text-white whitespace-nowrap pointer-events-none z-10"
             style={{ left: `min(calc(${hoverAt.x}px), calc(100% - 110px))` }}
           >
-            {hoverInfo.label} · {hoverInfo.ending ? '片尾段 ' : '源片 '}
-            {fmtTime(Math.max(0, hoverInfo.local))}
+            {fileNameFor(playFileNo ?? 0) ?? '未接文件'} · {fmtTime(hoverAt.ratio * total)}
           </div>
         )}
       </div>
@@ -219,18 +280,15 @@ export function CutPlayer({
       orientation={orientation}
       template={template}
       title={title}
-      seekRequest={seekRequest}
+      src={vpSrc}
+      sourceName={playFileNo != null ? fileNameFor(playFileNo) ?? `第 ${playFileNo} 集` : ''}
+      seekRequest={seekReq}
+      autoPlayOnSeek={autoPlay}
       onTimeChange={handleTime}
+      onEnded={handleEnded}
       renderProgress={renderTrack}
-      suppressOverlay={inEnding}
-      renderBadge={() =>
-        inEnding ? (
-          <span className="absolute top-snug right-snug px-snug py-micro rounded-md bg-brand-accent/90 text-text-inverse text-micro font-semibold shadow-sm">
-            片尾段
-          </span>
-        ) : null
-      }
-      note="空格 播放/暂停 · ←/→ 逐帧（30fps 折算） · J/L ±1 秒 · K 暂停 · 点左侧条目跳到该条起点 · 片源为该条演示源，切点按切点表权重比例映射"
+      emptyHint={emptyHint}
+      note="空格 播放/暂停 · ←/→ 逐帧(30fps 折算) · J/L ±1 秒 · K 暂停 · 点左侧条目跳到该条起点 · 播素材目录真实片源,跨集切点按集序连续播放"
     />
   );
 }

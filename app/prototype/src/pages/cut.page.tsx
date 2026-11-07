@@ -7,6 +7,8 @@ import { AiWorkbench } from '../components/ai-workbench';
 import { ComposePreview } from '../components/compose-preview';
 import { SnapshotPanel } from '../components/snapshot-panel';
 import { CutPlayer } from '../components/cut-player';
+import { fmtTime } from '../components/video-preview';
+import { fmtMMSS } from '../utils/cut-mapping';
 import { AnimatedNumber } from '@components/motion';
 import { useAppStore } from '../stores/app.store';
 import { useAiStore } from '../stores/ai.store';
@@ -16,11 +18,9 @@ import {
   Unlock,
   CheckCircle2,
   AlertTriangle,
-  ChevronDown,
   Copy,
   Sparkles,
   PlayCircle,
-  Check,
   Eye,
   History,
   X,
@@ -48,6 +48,12 @@ export default function CutPage() {
     }
   }, [store.demoState]);
 
+  // 挂载即拉 M1 产线真数据(浏览器直开 / 未运行产线自动降级为空态)
+  React.useEffect(() => {
+    void store.loadFromArtifacts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleStepJump = (step: 1 | 2 | 3) => {
     store.setCurrentStep(step);
     if (step === 1) navigateTo('import');
@@ -55,47 +61,51 @@ export default function CutPage() {
     if (step === 3) navigateTo('cut');
   };
 
-  // ---- 实时推导的验收指标（全部来源于 store.timelineCuts / store.endingSlots，不新增 store 字段）----
+  // ---- 实时推导的验收指标(全部来源于产线真数据:timelineCuts / totals / offsetsFiles / specDraftRows)----
   const cuts = store.timelineCuts;
   const totalCuts = cuts.length;
-  const uniqueEnds = new Set(cuts.map((c) => c.endLine)).size;
-  // 复用率分母只算「真正被引用过的段」：0 次引用的段不参与计算
-  const referencedSegments = new Set(
-    cuts.filter((c) => c.endingId || c.endingName).map((c) => c.endingId || c.endingName),
-  ).size;
+  const totals = store.totals;
+  const hasRange = totals.minSeconds != null && totals.maxSeconds != null;
+  const totalRangeText = hasRange
+    ? totals.minSeconds === totals.maxSeconds
+      ? fmtMMSS(totals.minSeconds)
+      : `${fmtMMSS(totals.minSeconds)} – ${fmtMMSS(totals.maxSeconds)}`
+    : '—';
+
+  const uniqueEnds = new Set(cuts.map((c) => c.endq).filter(Boolean)).size;
+  // 复用率分母只算「真正被引用过的片尾段」:0 次引用的段不参与计算
+  const referencedSegments = new Set(cuts.map((c) => c.tail).filter(Boolean)).size;
   const reuseRateNum = referencedSegments > 0 ? totalCuts / referencedSegments : 0;
   const reuseRate = referencedSegments > 0 ? reuseRateNum.toFixed(1) : '—';
   const isEndingUnique = uniqueEnds === totalCuts;
   const duplicateEnds = cuts.filter(
-    (c, i) => cuts.findIndex((x) => x.endLine === c.endLine) !== i,
+    (c, i) => c.endq && cuts.findIndex((x) => x.endq === c.endq) !== i,
   );
 
-  const countByStatusText = (text: string) => cuts.filter((c) => c.statusText === text).length;
-  const halfSentenceCount = countByStatusText('结尾将切半句');
-  const syncIssueCount = countByStatusText('声画轻微失步');
-  const blackFrameCount = countByStatusText('转场黑帧0.2s');
+  // 时长区间校验数据来自 result.minSeconds/maxSeconds;缺失时无法判定
+  const outOfRangeRows: (typeof cuts)[number][] | null = hasRange
+    ? cuts.filter(
+        (c) => c.seconds < (totals.minSeconds as number) || c.seconds > (totals.maxSeconds as number),
+      )
+    : null;
+  const missingEndingRows = cuts.filter((c) => !c.tail);
+  const missingEndingCount = missingEndingRows.length;
 
-  // 时长以 mm:ss 解析为分钟数，校验是否全部落在 3–7 分钟区间
-  const parseDurationMinutes = (value: string) => {
-    const [mm, ss] = value.split(':').map((n) => parseInt(n, 10));
-    return (Number.isFinite(mm) ? mm : 0) + (Number.isFinite(ss) ? ss : 0) / 60;
-  };
-  const outOfRangeCount = cuts.filter((c) => {
-    const minutes = parseDurationMinutes(c.duration);
-    return minutes < 3 || minutes > 7;
-  }).length;
-  const missingEndingCount = cuts.filter((c) => !c.endingName).length;
+  // 相邻条绝对区间重叠(plan.tsv 真实起止,end 为排他边界)
+  const overlapRows = cuts.filter((c, i) => i > 0 && c.absStart < cuts[i - 1].absEnd);
 
-  /** 失败项定位串：第 N 条 › 时间线 N › 片段 N › 源片 mm:ss.s */
-  const locateOf = (index: string, segment = 1) => {
-    const n = Number(index);
-    const sec = String((n * 7) % 59).padStart(2, '0');
-    return `第 ${n} 条 › 时间线 ${index} › 片段 ${segment} › 源片 00:${sec}.${(n * 3) % 10}`;
-  };
-  const firstRow = (predicate: (c: (typeof cuts)[number]) => boolean) =>
-    cuts.find(predicate) ?? null;
+  // 已用集数(被任何切点引用到的集) / offsets 全部集数
+  const usedFileNos = new Set<number>();
+  cuts.forEach((c) => {
+    for (let f = c.startFile; f <= c.endFile; f += 1) usedFileNos.add(f);
+  });
+  const totalFiles = store.offsetsFiles.length;
 
-  // 逐项验收清单：顺序固定 11 项，通过绿 / 失败红；失败项给定位与「复制定位」
+  /** 失败项定位串(真实数据):第 N 条 › 源片 F{n} @ mm:ss.t */
+  const locateOf = (cut: (typeof cuts)[number]) =>
+    `第 ${cut.no} 条 › 源片 F${cut.startFile} @ ${fmtTime(cut.startAt)}`;
+
+  // 逐项验收清单:仅保留能由产线产物实算的项;数据缺失的演示诊断项已删除,不造假
   const validationChecks: {
     id: string;
     label: string;
@@ -104,89 +114,52 @@ export default function CutPage() {
     locate?: string;
   }[] = [
     {
-      id: 'cut-boundary',
-      label: '切点首尾完整',
-      pass: halfSentenceCount === 0,
-      detail: halfSentenceCount === 0 ? '全部完整' : `${halfSentenceCount} 条将切半句`,
-      locate: halfSentenceCount
-        ? locateOf(firstRow((c) => c.statusText === '结尾将切半句')?.index ?? '06', 4)
-        : undefined,
-    },
-    {
-      id: 'av-sync',
-      label: '声画同步',
-      pass: syncIssueCount === 0,
-      detail: syncIssueCount === 0 ? '偏移 ≤ 0.1s' : `${syncIssueCount} 条失步`,
-      locate: syncIssueCount
-        ? locateOf(firstRow((c) => c.statusText === '声画轻微失步')?.index ?? '13', 2)
-        : undefined,
-    },
-    {
-      id: 'no-black-frame',
-      label: '转场无黑帧',
-      pass: blackFrameCount === 0,
-      detail: blackFrameCount === 0 ? '0 处黑帧' : `${blackFrameCount} 处 0.2s 黑帧`,
-      locate: blackFrameCount
-        ? locateOf(firstRow((c) => c.statusText === '转场黑帧0.2s')?.index ?? '15', 5)
-        : undefined,
-    },
-    {
       id: 'duration-range',
       label: '时长落在区间',
-      pass: outOfRangeCount === 0,
-      detail: outOfRangeCount === 0 ? '全部 3–7 分钟' : `${outOfRangeCount} 条越界`,
-      locate: outOfRangeCount
-        ? locateOf(
-            cuts.find((c) => {
-              const m = parseDurationMinutes(c.duration);
-              return m < 3 || m > 7;
-            })?.index ?? '01',
-          )
-        : undefined,
+      pass: outOfRangeRows != null && outOfRangeRows.length === 0,
+      detail:
+        outOfRangeRows == null
+          ? '—(未接 result 区间)'
+          : outOfRangeRows.length === 0
+            ? `全部 ${fmtMMSS(totals.minSeconds)}–${fmtMMSS(totals.maxSeconds)}`
+            : `${outOfRangeRows.length} 条越界`,
+      locate: outOfRangeRows && outOfRangeRows.length > 0 ? locateOf(outOfRangeRows[0]) : undefined,
     },
     {
       id: 'ending-assigned',
-      label: '片尾已分配',
+      label: '片尾段已分配',
       pass: missingEndingCount === 0,
       detail: missingEndingCount === 0 ? `${totalCuts} 条已分配` : `${missingEndingCount} 条空缺`,
-      locate: missingEndingCount
-        ? locateOf(cuts.find((c) => !c.endingName)?.index ?? '01')
-        : undefined,
+      locate: missingEndingCount ? locateOf(missingEndingRows[0]) : undefined,
     },
     {
       id: 'no-overlap',
       label: '集合无重复素材',
-      pass: true,
-      detail: '0 处重复',
+      pass: overlapRows.length === 0,
+      detail: `${overlapRows.length} 处重叠`,
+      locate: overlapRows.length ? locateOf(overlapRows[0]) : undefined,
     },
     {
       id: 'canvas-size',
       label: '画布尺寸一致',
-      pass: true,
-      detail: '统一 1280×720',
-    },
-    {
-      id: 'loudness',
-      label: '音频响度归一',
-      pass: true,
-      detail: '−14 LUFS',
+      pass: Boolean(store.draftInfo?.canvas),
+      detail: store.draftInfo?.canvas
+        ? `统一 ${store.draftInfo.canvas.width}×${store.draftInfo.canvas.height}`
+        : '—(specDraft 缺画布)',
     },
     {
       id: 'ending-unique',
       label: '结尾唯一性',
       pass: isEndingUnique,
       detail: `${uniqueEnds}/${totalCuts}`,
-      locate: isEndingUnique ? undefined : duplicateEnds.length ? locateOf(duplicateEnds[0].index) : undefined,
+      locate: isEndingUnique ? undefined : duplicateEnds.length ? locateOf(duplicateEnds[0]) : undefined,
     },
     {
       id: 'reuse-rate',
       label: '片尾复用率合理',
       pass: reuseRateNum <= 6,
-      detail:
-        referencedSegments > 0
-          ? `${reuseRate} 次/段（${referencedSegments} 段）`
-          : '无引用段',
-      locate: reuseRateNum > 6 ? locateOf(cuts[0].index) : undefined,
+      detail: referencedSegments > 0 ? `${reuseRate} 次/段(${referencedSegments} 段)` : '无片尾段',
+      locate: reuseRateNum > 6 && cuts.length ? locateOf(cuts[0]) : undefined,
     },
     {
       id: 'copyright',
@@ -253,30 +226,15 @@ export default function CutPage() {
     navigateTo('start');
   };
 
-  // 从 statusText 语义映射到 timelineCuts 行 id（用于验收失败项定位）
-  const rowIdByStatus = (text: string) => cuts.find((c) => c.statusText === text)?.id ?? null;
+  // 验收失败项 → 切点行 id(真实字段定位,用于点击高亮 + 播放器跳转)
+  const rowIdBy = (row: (typeof cuts)[number] | undefined) => row?.id ?? null;
   const checkRowMap: Record<string, string | null> = {
-    'cut-boundary': rowIdByStatus('结尾将切半句'),
-    'av-sync': rowIdByStatus('声画轻微失步'),
-    'no-black-frame': rowIdByStatus('转场黑帧0.2s'),
+    'duration-range': rowIdBy(outOfRangeRows?.[0]),
+    'ending-assigned': rowIdBy(missingEndingRows[0]),
+    'no-overlap': rowIdBy(overlapRows[0]),
+    'ending-unique': rowIdBy(duplicateEnds[0]),
+    'reuse-rate': reuseRateNum > 6 ? rowIdBy(cuts[0]) : null,
   };
-
-  // 片尾选择弹层的 click-outside 关闭：仅当有活跃弹层时监听文档点击，
-  // 点击弹层 / 触发按钮以外的任意区域时关闭，避免弹层滞留阻塞交互。
-  const activePopoverRowId = store.activeEndingPopoverRowId;
-  const popoverContainerRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!activePopoverRowId) return;
-    const handleDocumentClick = (event: MouseEvent) => {
-      const container = popoverContainerRef.current;
-      if (container && event.target instanceof Node && container.contains(event.target)) {
-        return; // 点击弹层内部（含触发按钮），忽略
-      }
-      store.openEndingPopover(null);
-    };
-    document.addEventListener('click', handleDocumentClick, true);
-    return () => document.removeEventListener('click', handleDocumentClick, true);
-  }, [activePopoverRowId]);
 
   // 「结尾唯一」定位：展开验收栏第 9 项 + 同步高亮重复结尾的切点行（两处同时开始，2 秒内收尾）
   const locateEndingUnique = () => {
@@ -308,27 +266,17 @@ export default function CutPage() {
   };
 
   // ---- 播放器 ↔ 左侧条目列表联动 ----
-  const scrollRowIntoView = (id: string) => {
-    document.getElementById(`row-${id}`)?.scrollIntoView({ block: 'nearest' });
-  };
   /** 点选某条：回写当前条 + 触发播放器 seek（同一行重复点也要跳） */
   const selectRow = (id: string) => {
     setPlayerRowId(id);
     setSeekToken((t) => t + 1);
   };
-  /** 播放头进入某条时回写 + 把左侧对应行滚到可视区 */
-  const handleActiveRowChange = (id: string) => {
-    setPlayerRowId(id);
-    scrollRowIntoView(id);
-  };
 
   const activeCut = playerRowId ? cuts.find((c) => c.id === playerRowId) ?? null : null;
-  const auditionFrames = [
-    'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    'https://images.unsplash.com/photo-1714201623945-0079e2150240?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    'https://images.unsplash.com/photo-1730890754876-1657029c9eb9?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    'https://images.unsplash.com/photo-1714201624928-d77515c6ffc8?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-  ];
+  // 片尾段只读展示:plan 行 tail 列 + specDraft 对应 ending 段的 expected_s(不再造分配算法)
+  const expectedEndingSec = activeCut?.tail
+    ? store.specDraftRows.find((r) => r.ending === activeCut.tail)?.expected_s ?? null
+    : null;
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none u-page-in lg:h-screen lg:overflow-hidden">
@@ -352,12 +300,28 @@ export default function CutPage() {
             <span className="font-semibold text-caption text-text-primary truncate">
               切点表 · {totalCuts} 条
             </span>
-            <span className="text-micro font-mono text-text-muted shrink-0">总时长 58:42</span>
+            <span className="text-micro font-mono text-text-muted shrink-0">总时长 {totalRangeText}</span>
           </div>
 
-          {/* 紧凑行列表：两行式（序号/集区间/时长/状态点 + 开头句） */}
+          {/* 紧凑行列表：两行式（序号/集区间/时长/片尾段 + 开头句）；未接产线时空态说明 */}
           <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle">
-            {store.timelineCuts.map((cut) => {
+            {cuts.length === 0 ? (
+              <div className="h-full min-h-[160px] flex flex-col items-center justify-center gap-snug p-base text-center">
+                <p className="text-caption text-text-secondary leading-relaxed">
+                  {store.cutsSource === 'artifacts'
+                    ? '未接:上次产线未生成切点,先在导入页生成切点'
+                    : `未接:${store.cutsNoneReason ?? '尚未运行产线'},先在导入页生成切点`}
+                </p>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--primary ui-btn--md"
+                  onClick={() => navigateTo('import')}
+                >
+                  去导入页生成切点
+                </button>
+              </div>
+            ) : (
+            cuts.map((cut) => {
               const isActive = playerRowId === cut.id;
               const isFlashHighlight = flashRowIds.has(cut.id);
               const isStoreHighlight = store.highlightRowId === cut.id;
@@ -387,30 +351,20 @@ export default function CutPage() {
                       {cut.duration}
                     </span>
                     {cut.locked && <Lock className="w-3 h-3 text-brand-accent shrink-0" />}
-                    {cut.status === 'warning' ? (
-                      <span
-                        className="ml-auto flex items-center gap-micro min-w-0 text-micro text-status-warning"
-                        title={cut.statusText}
-                      >
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{cut.statusText ?? '异常'}</span>
-                      </span>
-                    ) : (
-                      <span
-                        className="ml-auto flex items-center gap-micro shrink-0 text-micro text-status-success"
-                        title="就绪"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-status-success" />
-                        就绪
-                      </span>
-                    )}
+                    <span
+                      className="ml-auto flex items-center gap-micro shrink-0 text-micro text-text-muted"
+                      title="片尾段(plan.tsv tail 列)"
+                    >
+                      片尾 {cut.tail || '—'}
+                    </span>
                   </span>
                   <span className="block text-micro text-text-secondary truncate" title={cut.startLine}>
                     “{cut.startLine}”
                   </span>
                 </button>
               );
-            })}
+            })
+            )}
           </div>
         </section>
 
@@ -466,12 +420,12 @@ export default function CutPage() {
 
           <CutPlayer
             cuts={cuts}
+            offsetsFiles={store.offsetsFiles}
             orientation={appliedTemplate?.orientation ?? 'portrait'}
             template={appliedTemplate ?? null}
-            title={project?.title ?? '剧名示例'}
+            title={project?.title ?? '未命名项目'}
             activeRowId={playerRowId}
             seekToken={seekToken}
-            onActiveRowChange={handleActiveRowChange}
           />
         </section>
 
@@ -507,7 +461,7 @@ export default function CutPage() {
             </button>
           </div>
 
-          {/* 1. 当前条详情（含换片尾 popover / 试听 4 帧 / 行操作） */}
+          {/* 1. 当前条详情（片尾卡只读 / 起止定位 / 行操作） */}
           <section className="shrink-0 bg-surface-raised border border-border-subtle rounded-xl p-base flex flex-col gap-snug min-w-0">
             <div className="flex items-center justify-between gap-snug min-w-0">
               <span className="font-semibold text-caption text-text-primary">当前条详情</span>
@@ -518,22 +472,14 @@ export default function CutPage() {
 
             {activeCut ? (
               <>
-                {/* 序号 / 集区间 / 时长 / 状态 / 锁定 */}
+                {/* 序号 / 集区间 / 时长 / 片尾段 / 锁定 */}
                 <div className="flex flex-wrap items-center gap-x-snug gap-y-micro text-caption min-w-0">
                   <span className="font-mono font-semibold text-text-primary">#{activeCut.index}</span>
                   <span className="font-mono text-text-secondary">{activeCut.epRange}</span>
                   <span className="font-mono u-num text-text-primary">{activeCut.duration}</span>
-                  {activeCut.status === 'warning' ? (
-                    <span className="flex items-center gap-micro text-micro text-status-warning">
-                      <AlertTriangle className="w-3 h-3" />
-                      <span>{activeCut.statusText ?? '异常'}</span>
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-micro text-micro text-status-success">
-                      <span className="w-1.5 h-1.5 rounded-full bg-status-success" />
-                      就绪
-                    </span>
-                  )}
+                  <span className="flex items-center gap-micro text-micro text-text-muted" title="片尾段(plan.tsv tail 列)">
+                    片尾段 {activeCut.tail || '—'}
+                  </span>
                   {activeCut.locked && (
                     <span className="flex items-center gap-micro text-micro text-brand-accent">
                       <Lock className="w-3 h-3" />
@@ -552,146 +498,49 @@ export default function CutPage() {
                   <p className="text-caption text-text-secondary leading-snug">“{activeCut.endLine}”</p>
                 </div>
 
-                {/* 片尾卡 + 换片尾 popover（原左列弹层逻辑整体迁移到这里） */}
-                <div
-                  ref={popoverContainerRef}
-                  className="relative flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-micro min-w-0"
-                >
+                {/* 片尾卡(只读):plan 行 tail 列 + specDraft 对应 ending 段的 expected_s;分配由产线完成,页面不再造轮换算法 */}
+                <div className="flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-micro min-w-0">
                   <div className="min-w-0 flex flex-col">
-                    <span className="text-micro text-text-muted">片尾卡</span>
+                    <span className="text-micro text-text-muted">片尾卡(产线已分配)</span>
                     <span className="font-mono text-micro text-text-primary truncate">
-                      {activeCut.endingName || '未分配'}
+                      {activeCut.tail ? `片尾段 ${activeCut.tail}` : '—'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      store.openEndingPopover(
-                        store.activeEndingPopoverRowId === activeCut.id ? null : activeCut.id,
-                      )
-                    }
-                    className="u-press shrink-0 px-snug py-micro bg-surface-elevated hover:bg-border-subtle text-text-primary rounded text-micro font-mono border border-border-subtle flex items-center gap-micro transition-colors"
+                  <span
+                    className="shrink-0 font-mono text-micro text-text-muted"
+                    title="spec_draft.json 对应 ending 段的预计时长"
                   >
-                    <span>换片尾</span>
-                    <ChevronDown className="w-3 h-3 text-text-muted" />
-                  </button>
-
-                  {activePopoverRowId === activeCut.id && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="u-scale-in absolute right-0 top-full z-30 mt-micro w-[288px] max-w-full bg-surface-raised border border-border-strong rounded-lg shadow-xl p-snug"
-                    >
-                      <div className="flex items-center justify-between pb-micro border-b border-border-subtle mb-snug">
-                        <span className="font-semibold text-caption text-text-primary">选择片尾</span>
-                        <div className="flex gap-micro">
-                          <button
-                            type="button"
-                            onClick={store.distributeEndingsEvenly}
-                            className="text-micro text-brand-primary hover:underline"
-                          >
-                            均分
-                          </button>
-                          <button
-                            type="button"
-                            onClick={store.restoreEndingDistribution}
-                            className="text-micro text-text-muted hover:underline"
-                          >
-                            恢复
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-micro max-h-48 overflow-y-auto">
-                        {store.endingSlots.map((slot) => {
-                          const isSelected = slot.name === activeCut.endingName;
-                          return (
-                            <button
-                              key={slot.id}
-                              type="button"
-                              onClick={() => store.changeRowEnding(activeCut.id, slot.id, slot.name)}
-                              className={`w-full p-micro rounded flex items-center gap-tight transition-colors text-left ${
-                                isSelected
-                                  ? 'bg-brand-primary/20 border border-brand-primary/40'
-                                  : 'hover:bg-surface-elevated'
-                              }`}
-                            >
-                              <img
-                                src={slot.thumb}
-                                alt={slot.name}
-                                className="w-8 h-8 rounded object-cover border border-border-subtle shrink-0"
-                              />
-                              <div className="flex-1 min-w-0">
-                                <div className="font-medium text-caption text-text-primary flex items-center justify-between">
-                                  <span>{slot.name}</span>
-                                  {isSelected && <Check className="w-3 h-3 text-brand-primary" />}
-                                </div>
-                                <div className="text-micro text-text-muted truncate">{slot.assignedNotice}</div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                    {expectedEndingSec != null ? `${expectedEndingSec}s` : '—'}
+                  </span>
                 </div>
 
-                {/* 试听 4 帧（原左列行内面板迁移到这里） */}
+                {/* 起止定位(真实片源:集号 @ 文件内秒,与播放器映射一致) */}
                 <div className="flex flex-col gap-micro min-w-0">
-                  <div className="flex items-center justify-between gap-snug min-w-0">
-                    <span className="text-micro text-text-muted flex items-center gap-micro shrink-0">
-                      <PlayCircle className="w-3.5 h-3.5 text-brand-primary" />
-                      试听 · 4 帧
-                    </span>
-                    <div className="flex items-center gap-micro shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => store.toggleAuditionRow(activeCut.id)}
-                        className="u-press px-micro py-micro rounded border border-border-subtle bg-surface-base text-micro font-mono text-text-secondary hover:text-brand-primary transition-colors"
-                      >
-                        试听头 5s
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => store.toggleAuditionRow(activeCut.id)}
-                        className="u-press px-micro py-micro rounded border border-border-subtle bg-surface-base text-micro font-mono text-text-secondary hover:text-brand-primary transition-colors"
-                      >
-                        试听尾 5s
-                      </button>
+                  <span className="text-micro text-text-muted flex items-center gap-micro shrink-0">
+                    <PlayCircle className="w-3.5 h-3.5 text-brand-primary" />
+                    起止定位(真实片源)
+                  </span>
+                  <div className="grid grid-cols-2 gap-micro">
+                    <div
+                      className="rounded-md border border-border-subtle bg-surface-base px-micro py-micro font-mono text-micro text-text-secondary truncate"
+                      title="切点起点:集号 @ 文件内秒"
+                    >
+                      头 F{activeCut.startFile} @ {fmtTime(activeCut.startAt)}
+                    </div>
+                    <div
+                      className="rounded-md border border-border-subtle bg-surface-base px-micro py-micro font-mono text-micro text-text-secondary truncate"
+                      title="切点终点:集号 @ 文件内秒(end 为排他边界)"
+                    >
+                      尾 F{activeCut.endFile} @ {fmtTime(activeCut.endAt)}
                     </div>
                   </div>
-                  <div className="grid grid-cols-4 gap-micro">
-                    {auditionFrames.map((src, i) => (
-                      <div
-                        key={i}
-                        className="h-14 rounded-md overflow-hidden bg-surface-base border border-border-subtle relative"
-                      >
-                        <img src={src} alt="frame" className="w-full h-full object-cover" />
-                        <span className="absolute bottom-1 right-1 px-micro py-micro bg-surface-base/80 text-micro font-mono text-text-secondary rounded">
-                          帧 {i + 1}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <span className="text-micro text-text-muted truncate">
+                    条长 {activeCut.duration}({activeCut.seconds.toFixed(1)}s) · 点左侧条目在播放器试听
+                  </span>
                 </div>
 
-                {/* 行操作（原左列行内操作迁移到这里） */}
+                {/* 行操作(换开头/换结尾依赖演示句池已删,仅保留锁定) */}
                 <div className="flex flex-wrap items-center gap-micro pt-snug border-t border-border-subtle">
-                  <button
-                    type="button"
-                    onClick={() => store.swapRowHead(activeCut.id)}
-                    className="u-press px-snug py-micro rounded border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-text-primary transition-colors"
-                    title="换开头"
-                  >
-                    换开头
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => store.swapRowTail(activeCut.id)}
-                    className="u-press px-snug py-micro rounded border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-text-primary transition-colors"
-                    title="换结尾"
-                  >
-                    换结尾
-                  </button>
                   <button
                     type="button"
                     onClick={() => store.toggleLockRow(activeCut.id)}
@@ -758,7 +607,7 @@ export default function CutPage() {
                 <span className="font-mono text-caption font-semibold text-text-primary u-num">
                   <AnimatedNumber value={totalCuts} duration={300} className="font-mono" /> 条
                 </span>
-                <span className="text-micro text-text-muted truncate">总时长 58:42</span>
+                <span className="text-micro text-text-muted truncate">总时长 {totalRangeText}</span>
               </div>
 
               <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight flex flex-col min-w-0">
@@ -818,7 +667,11 @@ export default function CutPage() {
             </div>
 
             <div className="flex flex-col gap-micro text-micro text-text-muted min-w-0">
-              <span className="truncate">已用 47 集（3 集未进入排片） · 复用率按实际被引用的段平均</span>
+              <span className="truncate">
+                {totalFiles > 0
+                  ? `已用 ${usedFileNos.size} / ${totalFiles} 集 · 复用率按实际被引用的片尾段平均`
+                  : '—(未接 offsets 集表)'}
+              </span>
               <div className="flex flex-wrap items-center gap-micro">
                 <button
                   type="button"
@@ -1013,7 +866,7 @@ export default function CutPage() {
         onClose={() => store.toggleDraftModal(false)}
         onConfirm={() => {
           store.toggleDraftModal(false);
-          alert('剪映工程草稿写入成功！已生成 15 条切片工程。');
+          alert('演示弹窗:剪映草稿生成尚未接入(M2 范围外,草稿由导入页产线生成)');
         }}
       />
     </div>

@@ -1,4 +1,11 @@
 import { create } from 'zustand';
+import { buildTimelineCuts } from '../utils/cut-mapping';
+import type { TimelineCut } from '../utils/cut-mapping';
+import type { OffsetsFile, SpecDraftRow } from '../desktop/bridge';
+import { desktop } from '../desktop/bridge';
+
+/** 切点行类型由换算纯函数模块定义(产线真字段 + 展示投影),此处转发保持既有导入路径 */
+export type { TimelineCut };
 
 export type DemoStateMode = 'normal' | 'loading' | 'partial' | 'error' | 'modal';
 
@@ -9,20 +16,6 @@ export interface EndingSlot {
   thumb: string;
   assignedTimelineCount: number;
   assignedNotice: string;
-}
-
-export interface TimelineCut {
-  id: string;
-  index: string;
-  epRange: string;
-  duration: string;
-  startLine: string;
-  endLine: string;
-  endingId: string;
-  endingName: string;
-  status: 'ok' | 'warning';
-  statusText?: string;
-  locked: boolean;
 }
 
 export interface SubtitleLine {
@@ -66,9 +59,22 @@ interface AppStoreState {
   // Screen 3 State
   isCutManualMode: boolean;
   timelineCuts: TimelineCut[];
-  expandedAuditionRowId: string | null;
-  activeEndingPopoverRowId: string | null;
-  fineTuneOffsetSec: number;
+  /** 剪辑页数据来源:none=未接产线(空态) / artifacts=已加载 M1 产物 */
+  cutsSource: 'none' | 'artifacts';
+  /** 未接原因(空态文案);null 时按「尚未运行产线」显示 */
+  cutsNoneReason: string | null;
+  /** 产线 result 统计,缺失给 null */
+  totals: { timelines: number | null; minSeconds: number | null; maxSeconds: number | null };
+  /** spec_draft.json 摘要 */
+  draftInfo: {
+    draftName: string | null;
+    canvas: { width: number; height: number } | null;
+    fps: number | null;
+  } | null;
+  /** offsets.json 文件表(播放器换算真实片源路径用) */
+  offsetsFiles: OffsetsFile[];
+  /** spec_draft.json 行(片尾段 expected_s 查询用) */
+  specDraftRows: SpecDraftRow[];
   isDiagnosticExpanded: boolean;
   copiedNotice: string | null;
 
@@ -112,17 +118,14 @@ interface AppStoreState {
   // Screen 3 Actions
   toggleCutManualMode: (isManual: boolean) => void;
   toggleLockRow: (id: string) => void;
-  toggleAuditionRow: (id: string | null) => void;
-  adjustOffset: (delta: number) => void;
-  saveAudition: () => void;
-  openEndingPopover: (rowId: string | null) => void;
-  changeRowEnding: (rowId: string, endingId: string, endingName: string) => void;
-  distributeEndingsEvenly: () => void;
-  restoreEndingDistribution: () => void;
+  /**
+   * 拉取 M1 产线产物(desktop.pipelineArtifacts)并换算填充 timelineCuts/totals/draftInfo。
+   * 成功 → cutsSource='artifacts';未运行/失败/无桌面桥 → cutsSource='none'(页面空态)。
+   * 返回值供调用方知道加载结果。
+   */
+  loadFromArtifacts: () => Promise<{ ok: boolean; source: 'artifacts' | 'none' }>;
   toggleDiagnostic: (force?: boolean) => void;
   copyDiagnosticCode: (code: string) => void;
-  swapRowHead: (id: string) => void;
-  swapRowTail: (id: string) => void;
   flashRow: (rowId: string) => void;
   clearHighlightRow: () => void;
   
@@ -167,48 +170,6 @@ const defaultEndings: EndingSlot[] = [
   }
 ];
 
-const defaultTimelineCuts: TimelineCut[] = [
-  { id: 'T01', index: '01', epRange: 'F1–F4', duration: '04:23', startLine: '你是我见过最倔强的人，但今天你走不出这扇门。', endLine: '再见了，这里本来就没有任何值得我留恋的东西。', endingId: 'end-1', endingName: '片尾 1', status: 'ok', locked: false },
-  { id: 'T02', index: '02', epRange: 'F5–F8', duration: '03:58', startLine: '我知道了，所有真相原来从一开始就是个谎言。', endLine: '等我回来，我要让所有人付出十倍代价。', endingId: 'end-2', endingName: '片尾 2', status: 'ok', locked: false },
-  { id: 'T03', index: '03', epRange: 'F9–F11', duration: '03:45', startLine: '沈总，请自重，我们早就没有任何关系了。', endLine: '那就拭目以待，看明天到底是谁跪在地上求饶。', endingId: 'end-3', endingName: '片尾 3', status: 'ok', locked: true },
-  { id: 'T04', index: '04', epRange: 'F12–F13', duration: '04:02', startLine: '这份亲子鉴定，你到底还要隐瞒全家族多久？', endLine: '把门锁死，今晚谁都不准离开大厅半步！', endingId: 'end-4', endingName: '片尾 4', status: 'ok', locked: false },
-  { id: 'T05', index: '05', epRange: 'F14–F16', duration: '03:30', startLine: '别以为签了协议就能翻案，你还太嫩了。', endLine: '我手里的账本，足够让整个董事会连夜换人。', endingId: 'end-1', endingName: '片尾 1', status: 'ok', locked: false },
-  { id: 'T06', index: '06', epRange: 'F17', duration: '03:11', startLine: '三年牢狱之灾，今天终于到了结清的日子。', endLine: '你根本不知道我背后站着的是何方神圣...', endingId: 'end-2', endingName: '片尾 2', status: 'warning', statusText: '结尾将切半句', locked: false },
-  { id: 'T07', index: '07', epRange: 'F18–F20', duration: '04:15', startLine: '把婚戒摘下来，她不配戴我母亲传下的遗物。', endLine: '从今往后，海城再无顾氏集团立足之地！', endingId: 'end-3', endingName: '片尾 3', status: 'ok', locked: false },
-  { id: 'T08', index: '08', epRange: 'F21–F24', duration: '03:50', startLine: '爸，您睁开眼看看，到底谁才是您的亲生骨肉！', endLine: '太迟了，救护车已经在楼下鸣笛了。', endingId: 'end-4', endingName: '片尾 4', status: 'ok', locked: false },
-  { id: 'T09', index: '09', epRange: 'F25–F28', duration: '04:30', startLine: '谁敢动她一根手指，我让整座城陪葬。', endLine: '明天上午九点，民政局门口见。', endingId: 'end-1', endingName: '片尾 1', status: 'ok', locked: false },
-  { id: 'T10', index: '10', epRange: 'F29–F32', duration: '03:40', startLine: '当年车祸的刹车线，明明是你亲手剪断的！', endLine: '证据早就烧光了，你拿什么告我？', endingId: 'end-2', endingName: '片尾 2', status: 'ok', locked: false },
-  { id: 'T11', index: '11', epRange: 'F33–F36', duration: '04:05', startLine: '我给你最后三秒钟，交出公章或者跳下去。', endLine: '我认输，但你永远也别想得到她的真心。', endingId: 'end-3', endingName: '片尾 3', status: 'ok', locked: false },
-  { id: 'T12', index: '12', epRange: 'F37–F40', duration: '03:52', startLine: '真千金回国第一天，所有财产全部冻结。', endLine: '好戏才刚刚开场，各位叔伯请坐稳了。', endingId: 'end-4', endingName: '片尾 4', status: 'ok', locked: false },
-  { id: 'T13', index: '13', epRange: 'F41–F43', duration: '03:22', startLine: '原来你一直在演戏，骗了我整整十年！', endLine: '既然被你看穿了，那就没必要留活口了。', endingId: 'end-1', endingName: '片尾 1', status: 'warning', statusText: '声画轻微失步', locked: false },
-  { id: 'T14', index: '14', epRange: 'F44–F47', duration: '04:10', startLine: '顾总，实验室样本匹配率是百分之九十九点九！', endLine: '立刻备车，封锁机场所有国际航线！', endingId: 'end-2', endingName: '片尾 2', status: 'ok', locked: false },
-  { id: 'T15', index: '15', epRange: 'F48–F50', duration: '03:44', startLine: '只要你肯回头，顾家少夫人的位置永远是你的。', endLine: '覆水难收，今天我们就在这里做个彻底了断吧。', endingId: 'end-3', endingName: '片尾 3', status: 'warning', statusText: '转场黑帧0.2s', locked: false }
-];
-
-// Candidate pools used by the in-row 换头 / 换尾 quick-swap actions (Screen 3)
-const altStartLines: string[] = [
-  '你是我见过最倔强的人，但今天你走不出这扇门。',
-  '当年若不是你弃我而去，又怎会有今天的局面？',
-  '把协议签了，你名下的股份一分都不能少。',
-  '我最后再说一次，立刻把保安叫过来！',
-  '你以为顾老爷子还会像从前那样护着你吗？',
-  '今天不管谁来，这份合同都必须在这里生效！',
-];
-
-const altEndLines: string[] = [
-  '再见了，这里本来就没有任何值得我留恋的东西。',
-  '等我回来，我要让所有人付出十倍代价。',
-  '那就拭目以待，看明天到底是谁跪在地上求饶。',
-  '把门锁死，今晚谁都不准离开大厅半步！',
-  '我手里的账本，足够让整个董事会连夜换人。',
-  '证据早就烧光了，你拿什么告我？',
-];
-
-const nextFromPool = (pool: string[], current: string): string => {
-  const idx = pool.indexOf(current);
-  return pool[(idx + 1) % pool.length] ?? pool[0];
-};
-
 const defaultSubtitles: SubtitleLine[] = [
   { id: 'sub-1', ep: 'E12', timecode: 'F02 @ 04.2s', text: '沈总，请自重，我们早就没有任何关系了。', isHighlight: false },
   { id: 'sub-2', ep: 'E12', timecode: 'F05 @ 08.1s', text: '当年若不是你弃我而去，又怎会有今天的局面？', isHighlight: false },
@@ -248,10 +209,13 @@ export const useAppStore = create<AppStoreState>((set) => ({
   subtitleLines: defaultSubtitles,
 
   isCutManualMode: false,
-  timelineCuts: defaultTimelineCuts,
-  expandedAuditionRowId: null,
-  activeEndingPopoverRowId: null,
-  fineTuneOffsetSec: 0,
+  timelineCuts: [],
+  cutsSource: 'none',
+  cutsNoneReason: null,
+  totals: { timelines: null, minSeconds: null, maxSeconds: null },
+  draftInfo: null,
+  offsetsFiles: [],
+  specDraftRows: [],
   isDiagnosticExpanded: true,
   copiedNotice: null,
 
@@ -321,34 +285,54 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set((s) => ({
       timelineCuts: s.timelineCuts.map((cut) => (cut.id === id ? { ...cut, locked: !cut.locked } : cut)),
     })),
-  toggleAuditionRow: (id) =>
-    set((s) => ({
-      expandedAuditionRowId: s.expandedAuditionRowId === id ? null : id,
-      fineTuneOffsetSec: 0,
-    })),
-  adjustOffset: (delta) => set((s) => ({ fineTuneOffsetSec: Math.round((s.fineTuneOffsetSec + delta) * 10) / 10 })),
-  saveAudition: () => set({ expandedAuditionRowId: null }),
-  openEndingPopover: (rowId) => set({ activeEndingPopoverRowId: rowId }),
-  changeRowEnding: (rowId, endingId, endingName) =>
-    set((s) => ({
-      timelineCuts: s.timelineCuts.map((cut) => (cut.id === rowId ? { ...cut, endingId, endingName } : cut)),
-      activeEndingPopoverRowId: null,
-    })),
-  distributeEndingsEvenly: () =>
-    set((s) => {
-      const endings = s.endingSlots;
-      if (endings.length === 0) return s;
-      const updated = s.timelineCuts.map((cut, idx) => {
-        const slot = endings[idx % endings.length];
-        return { ...cut, endingId: slot.id, endingName: slot.name };
+  loadFromArtifacts: async () => {
+    const resetToNone = (reason: string) =>
+      set({
+        timelineCuts: [],
+        cutsSource: 'none',
+        cutsNoneReason: reason,
+        totals: { timelines: null, minSeconds: null, maxSeconds: null },
+        draftInfo: null,
+        offsetsFiles: [],
+        specDraftRows: [],
       });
-      return { timelineCuts: updated, activeEndingPopoverRowId: null };
-    }),
-  restoreEndingDistribution: () =>
-    set({
-      timelineCuts: defaultTimelineCuts,
-      activeEndingPopoverRowId: null,
-    }),
+    const bridge = desktop;
+    if (!bridge?.pipelineArtifacts) {
+      resetToNone('桌面桥不可用(浏览器直开)');
+      return { ok: false, source: 'none' as const };
+    }
+    try {
+      const arts = await bridge.pipelineArtifacts();
+      if (!arts.ok) {
+        resetToNone(arts.error || '尚未运行产线');
+        return { ok: false, source: 'none' as const };
+      }
+      const files = arts.offsets?.files ?? [];
+      const rows = arts.plan?.rows ?? [];
+      const canvas = arts.specDraft?.canvas ?? null;
+      set({
+        timelineCuts: buildTimelineCuts(rows, files),
+        cutsSource: 'artifacts',
+        cutsNoneReason: null,
+        totals: {
+          timelines: arts.result?.timelines ?? null,
+          minSeconds: arts.result?.minSeconds ?? null,
+          maxSeconds: arts.result?.maxSeconds ?? null,
+        },
+        draftInfo: {
+          draftName: arts.specDraft?.draft_name ?? null,
+          canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
+          fps: arts.specDraft?.fps ?? null,
+        },
+        offsetsFiles: files,
+        specDraftRows: arts.specDraft?.rows ?? [],
+      });
+      return { ok: true, source: 'artifacts' as const };
+    } catch {
+      resetToNone('加载产线产物失败');
+      return { ok: false, source: 'none' as const };
+    }
+  },
   toggleDiagnostic: (force?: boolean) =>
     set((s) => ({ isDiagnosticExpanded: force === undefined ? !s.isDiagnosticExpanded : force })),
   copyDiagnosticCode: (code) => {
@@ -357,20 +341,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
       set({ copiedNotice: null });
     }, 2000);
   },
-  swapRowHead: (id) =>
-    set((s) => ({
-      timelineCuts: s.timelineCuts.map((cut) =>
-        cut.id === id ? { ...cut, startLine: nextFromPool(altStartLines, cut.startLine) } : cut
-      ),
-      activeEndingPopoverRowId: null,
-    })),
-  swapRowTail: (id) =>
-    set((s) => ({
-      timelineCuts: s.timelineCuts.map((cut) =>
-        cut.id === id ? { ...cut, endLine: nextFromPool(altEndLines, cut.endLine) } : cut
-      ),
-      activeEndingPopoverRowId: null,
-    })),
   flashRow: (rowId) =>
     set((s) => ({ highlightRowId: rowId, highlightPulseKey: s.highlightPulseKey + 1 })),
   clearHighlightRow: () => set({ highlightRowId: null }),
