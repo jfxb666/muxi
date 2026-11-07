@@ -4,6 +4,6 @@ packages:
   - "prototype"
   - "lib/api-client-react"
 
-onlyBuiltDependencies:
-  - esbuild
-  - electron
+allowBuilds:
+  electron: true
+  esbuild: true
