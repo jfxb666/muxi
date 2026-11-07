@@ -41,12 +41,12 @@ export function SettingsDrawer({
   const [modelConfigs, setModelConfigs] = useState<
     { id: string; name: string; tag: string; state: 'ok' | 'idle'; statusText: string }[]
   >([
-    { id: 'gpt-4o', name: 'GPT-4o', tag: 'OpenAI 兼容', state: 'ok', statusText: '已连通 (HTTP 200 · 312ms)' },
-    { id: 'qwen-vl', name: 'Qwen-VL', tag: 'Ollama', state: 'idle', statusText: '未测试连接' },
+    { id: 'gpt-4o', name: 'GPT-4o', tag: 'OpenAI 兼容', state: 'idle', statusText: '未接：AI 模型功能未实现（产线为纯本地）' },
+    { id: 'qwen-vl', name: 'Qwen-VL', tag: 'Ollama', state: 'idle', statusText: '未接：AI 模型功能未实现（产线为纯本地）' },
   ]);
 
   const handleBrowse = (label: string, current: string) =>
-    setLocalNotice(`已打开系统目录选择器（演示）：${label} → ${current}`);
+    setLocalNotice(`未接：此处目录选择未实现（请在「设置」页选择）——${label} 当前为 ${current}`);
 
   if (!isOpen) return null;
 
@@ -223,7 +223,7 @@ export function SettingsDrawer({
                   <div className="flex items-center gap-micro">
                     <button
                       type="button"
-                      onClick={() => setLocalNotice(`进入「${cfg.name}」13 项参数编辑面板（演示）`)}
+                      onClick={() => setLocalNotice('未接：AI 模型功能未实现（产线为纯本地，无参数面板）')}
                       className="text-caption text-text-secondary hover:text-text-primary px-micro transition-colors"
                     >
                       编辑
@@ -255,15 +255,15 @@ export function SettingsDrawer({
                         name: `自定义模型 ${seq}`,
                         tag: '自建端点',
                         state: 'idle',
-                        statusText: '等待填写 13 项参数',
+                        statusText: '未接：AI 模型功能未实现（产线为纯本地）',
                       },
                     ]);
-                    setLocalNotice(`已新增模型配置槽位「自定义模型 ${seq}」`);
+                    setLocalNotice(`已新增模型配置槽位「自定义模型 ${seq}」（仅本地界面态，不落盘）`);
                   }}
                   className="flex-1 py-tight border border-dashed border-border-strong rounded-md text-caption text-text-secondary hover:text-brand-primary hover:border-brand-primary flex items-center justify-center gap-micro transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  新增模型配置 (13项参数)
+                  新增模型配置
                 </button>
               </div>
 
@@ -278,28 +278,18 @@ export function SettingsDrawer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onTestConnection(false)}
+                  onClick={() => onTestConnection()}
                   className="flex-1 py-micro bg-brand-primary hover:brightness-110 text-text-inverse rounded text-caption font-semibold flex items-center justify-center gap-micro"
                 >
-                  测试连接 (成功)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onTestConnection(true)}
-                  className="py-micro px-snug bg-surface-elevated hover:bg-status-error/20 text-status-error rounded text-caption border border-border-subtle"
-                  title="模拟测试失败"
-                >
-                  模拟401
+                  测试连接
                 </button>
               </div>
 
               {aiModelListOpen && (
                 <div className="p-snug bg-surface-base rounded-md border border-brand-accent/40 text-caption">
-                  <span className="text-text-secondary block mb-micro font-medium">可搜索在线模型列表已拉取：</span>
-                  <div className="space-y-micro text-micro text-text-muted font-mono">
-                    <div>• gpt-4o-2024-08-06 (推荐高能断句)</div>
-                    <div>• gpt-4o-mini (经济快速切片)</div>
-                    <div>• text-embedding-3-small (语义聚类)</div>
+                  <span className="text-text-secondary block mb-micro font-medium">在线模型列表：</span>
+                  <div className="space-y-micro text-micro text-text-muted">
+                    <div>未接：AI 模型功能未实现（产线为纯本地，无可拉取的在线模型）</div>
                   </div>
                 </div>
               )}
@@ -326,7 +316,7 @@ export function SettingsDrawer({
                     {aiTestStatus === 'testing' && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                     {aiTestStatus === 'success' && <CheckCircle2 className="w-3.5 h-3.5" />}
                     {aiTestStatus === 'fail' && <AlertCircle className="w-3.5 h-3.5" />}
-                    <span>{aiTestStatus === 'testing' ? '测试中' : aiTestStatus === 'success' ? '连通成功' : '连接异常'}</span>
+                    <span>{aiTestStatus === 'testing' ? '测试中' : aiTestStatus === 'success' ? '连通成功' : '未接'}</span>
                   </div>
                   <div className="mt-micro text-micro font-mono leading-relaxed">{aiTestMessage}</div>
                 </div>

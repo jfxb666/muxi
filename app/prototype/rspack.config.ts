@@ -61,7 +61,9 @@ const resolvePrototypeVersion = () => {
 
 const prototypeVersion = resolvePrototypeVersion();
 
-const initialStoreData = readRequiredJson(path.resolve(__dirname, 'src/data/store.json'));
+// store.json（演示数据）已于 M4 整文件删除：全 src 无 import、无 App.store 消费。
+// __APP_INITIAL_STORE__ 键保留为空对象——core/app.ts（design-template 不改文件）的
+// resolveInitialStore 依赖该全局存在，语义与「无内联 store」一致。
 const initialThemeData = readRequiredJson(path.resolve(__dirname, 'src/data/theme.json'));
 const supabaseRuntimeConfigPath = path.resolve(__dirname, 'supabase.config.json');
 
@@ -646,15 +648,11 @@ class InlineAssetsPlugin {
 
           const htmlFiles = fs.readdirSync(outputPath).filter((f) => f.endsWith('.html'));
           const dataDir = path.resolve(__dirname, 'src/data');
-          let storeData = null;
           let themeData = null;
 
           try {
-            const storePath = path.resolve(dataDir, 'store.json');
+            // store.json（演示数据）已删,内联数据只剩 theme
             const themePath = path.resolve(dataDir, 'theme.json');
-            if (fs.existsSync(storePath)) {
-              storeData = JSON.parse(fs.readFileSync(storePath, 'utf-8'));
-            }
             if (fs.existsSync(themePath)) {
               themeData = JSON.parse(fs.readFileSync(themePath, 'utf-8'));
             }
@@ -666,11 +664,10 @@ class InlineAssetsPlugin {
             const htmlPath = path.resolve(outputPath, htmlFile);
             let html = fs.readFileSync(htmlPath, 'utf-8');
 
-            if (storeData || themeData) {
+            if (themeData) {
               const jsonScript = `
   <script>
     window.__INLINE_DATA__ = {
-      store: ${JSON.stringify(storeData)},
       theme: ${JSON.stringify(themeData)}
     };
   </script>`;
@@ -928,12 +925,9 @@ export default defineConfig({
       path.resolve(__dirname, 'src/core/jsx-dev-runtime.js')
     ),
     new rspack.DefinePlugin({
-      __APP_INITIAL_STORE__: JSON.stringify(initialStoreData),
+      __APP_INITIAL_STORE__: JSON.stringify({}),
       __APP_INITIAL_THEME__: JSON.stringify(initialThemeData),
       __APP_CONFIG__: JSON.stringify(appRuntimeConfig),
-      __INLINE_DATA_AVAILABLE__: JSON.stringify(
-        !isDev && fs.existsSync(path.resolve(__dirname, 'src/data/store.json'))
-      ),
     }),
   ],
   devServer: {

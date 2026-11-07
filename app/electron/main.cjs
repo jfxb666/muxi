@@ -7,6 +7,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const { ConfigStore } = require('./lib/config.cjs');
+const { createWindowSaver } = require('./lib/window-state.cjs');
 const {
   detectFfmpeg,
   probeVideo,
@@ -73,6 +74,8 @@ const collectMediaRoots = (config) => {
 let mainWindow = null;
 /** @type {ConfigStore | null} */
 let store = null;
+/** @type {ReturnType<typeof createWindowSaver> | null} */
+let windowSaver = null;
 
 const getStore = () => {
   if (!store) {
@@ -114,6 +117,25 @@ const createWindow = () => {
 
   // 桌面应用不需要菜单栏（也就没有浏览器地址栏 / 标签页）
   Menu.setApplicationMenu(null);
+
+  // 窗口尺寸记忆（T22）：resize/maximize 走 500ms 防抖合并落 config.window，
+  // 纯逻辑在 lib/window-state.cjs（可注入 timer 测试），这里只做事件接线。
+  windowSaver = createWindowSaver({
+    patch: (windowPatch) => getStore().patch(windowPatch),
+    getCurrent: () => getStore().get(),
+  });
+  mainWindow.on('resize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const bounds = mainWindow.getBounds();
+    windowSaver.onResize(bounds.width, bounds.height);
+  });
+  mainWindow.on('maximize', () => windowSaver.onMaximize());
+  mainWindow.on('unmaximize', () => windowSaver.onUnmaximize());
+
+  // 上次关窗时是最大化 → show 之前先 maximize（show 由下方 ready-to-show 触发）
+  if (windowSaver.shouldRestoreMaximized(config)) {
+    mainWindow.maximize();
+  }
 
   mainWindow.once('ready-to-show', () => {
     if (mainWindow) mainWindow.show();
@@ -474,6 +496,8 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
+    // 关窗前 500ms 内的 resize/maximize 防抖可能还没到期，退出前强制落一次
+    if (windowSaver) windowSaver.flushNow();
     if (store) store.flush();
   });
 }

@@ -10,7 +10,8 @@ export type AiProtocol =
   | 'ollama'
   | 'lmstudio'
   | 'custom';
-export type TestOutcome = 'idle' | 'testing' | 'success' | 'invalidKey' | 'timeout' | 'badFormat';
+/** 连接测试只有三态:AI 模型功能未实现,测试只会如实报「未接」(与 understand.store 口径一致) */
+export type TestOutcome = 'idle' | 'testing' | 'fail';
 export type ModelStatus = 'connected' | 'untested' | 'failed';
 export type ModelPurpose = 'schedule' | 'text' | 'highlight' | 'plot' | 'none';
 export type EndingsAllocation = 'auto' | 'manual';
@@ -72,6 +73,8 @@ export interface SettingsPageState {
   verifyOutputDir: () => void;
   refreshFfmpeg: () => Promise<void>;
   chooseFfmpegPath: () => Promise<void>;
+  /** 清除手动指定的 ffmpeg 路径,回退 PATH 自动探测(desktop.setFfmpegPath('')) */
+  clearFfmpegPath: () => Promise<void>;
   probeMaterial: () => Promise<void>;
   startEditModel: (id: string | null) => void;
   addModel: () => void;
@@ -79,7 +82,7 @@ export interface SettingsPageState {
   removeModel: (id: string) => void;
   setDefaultModel: (id: string) => void;
   fetchModelList: () => void;
-  testConnection: (outcome: Exclude<TestOutcome, 'idle' | 'testing'>) => void;
+  testConnection: () => void;
   setEndingAllocation: (value: EndingsAllocation) => void;
   setOutputDir: (value: string) => void;
   setDraftNamePattern: (value: string) => void;
@@ -97,7 +100,7 @@ const defaultModels: ModelConfig[] = [
     baseUrl: 'https://api.openai.com/v1',
     apiKeyMasked: 'sk-p****9kL',
     modelId: 'gpt-4o-2024-08-06',
-    status: 'connected',
+    status: 'untested',
     isDefault: true,
     purpose: 'schedule',
   },
@@ -113,13 +116,6 @@ const defaultModels: ModelConfig[] = [
     purpose: 'text',
   },
 ];
-
-const TEST_MESSAGES: Record<Exclude<TestOutcome, 'idle' | 'testing'>, string> = {
-  success: '延迟 312 ms · 返回：你好，我是智能切片引擎，准备就绪…',
-  invalidKey: 'HTTP 401：API Key 无效或已过期，请检查是否被截断。',
-  timeout: '连接超时（已等 30 秒）：请检查网络或代理，或调大超时秒数。',
-  badFormat: '返回格式不兼容：返回内容不是所选协议的响应格式，请确认协议类型。',
-};
 
 interface PersistedSettings {
   materialPath?: string;
@@ -221,6 +217,20 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
       notice: result.ok
         ? `已记录 ffmpeg 路径：${picked.path}`
         : `${result.error || '该路径不可用'}（已回退到 PATH 探测）`,
+    });
+  },
+
+  clearFfmpegPath: async () => {
+    if (!desktop?.setFfmpegPath) return;
+    set({ ffmpegBusy: true });
+    // 传空串 = 清除手动路径并回退 PATH 探测;主进程立即重新探测,status 直接可用于回显
+    const result = await desktop.setFfmpegPath('');
+    set({
+      ffmpegBusy: false,
+      ffmpeg: result.status,
+      notice: result.ok
+        ? '已清除手动指定路径，恢复 PATH 自动探测'
+        : `${result.error || '清除失败'}（仍保留原探测结果）`,
     });
   },
 
@@ -332,21 +342,13 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   fetchModelList: () =>
     set({ modelListOpen: true, notice: '已拉取该端点的在线模型列表' }),
 
-  testConnection: (outcome) => {
-    const editingId = get().editingModelId;
-    set({ testOutcome: 'testing', testMessage: '正在握手…' });
-    setTimeout(() => {
-      set((state) => {
-        const nextStatus: ModelStatus = outcome === 'success' ? 'connected' : 'failed';
-        return {
-          testOutcome: outcome,
-          testMessage: TEST_MESSAGES[outcome],
-          models: editingId
-            ? state.models.map((m) => (m.id === editingId ? { ...m, status: nextStatus } : m))
-            : state.models,
-        };
-      });
-    }, 700);
+  testConnection: () => {
+    // 如实占位（与 understand.store.testAiConnection 同口径）：
+    // AI 模型功能未实现，产线为纯本地，无外部模型调用 —— 不假装握手成功/失败
+    set({
+      testOutcome: 'fail',
+      testMessage: '未接：AI 模型连接测试未实现（产线为纯本地，无外部模型调用）',
+    });
   },
 
   setEndingAllocation: (value) => set({ endingAllocation: value }),

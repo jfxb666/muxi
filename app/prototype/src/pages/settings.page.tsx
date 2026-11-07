@@ -81,10 +81,7 @@ const TEST_OUTCOME_TITLE: Record<
   Exclude<TestOutcome, 'idle' | 'testing'>,
   string
 > = {
-  success: '连通成功',
-  invalidKey: 'Key 无效',
-  timeout: '请求超时',
-  badFormat: '响应格式异常',
+  fail: '连接测试未接',
 };
 
 const INPUT_CLASS = 'ui-field';
@@ -181,6 +178,7 @@ export default function SettingsPage() {
     verifyOutputDir,
     refreshFfmpeg,
     chooseFfmpegPath,
+    clearFfmpegPath,
     probeMaterial,
   } = useSettingsStore(
     useShallow((s) => ({
@@ -201,6 +199,7 @@ export default function SettingsPage() {
       verifyOutputDir: s.verifyOutputDir,
       refreshFfmpeg: s.refreshFfmpeg,
       chooseFfmpegPath: s.chooseFfmpegPath,
+      clearFfmpegPath: s.clearFfmpegPath,
       probeMaterial: s.probeMaterial,
     })),
   );
@@ -226,6 +225,44 @@ export default function SettingsPage() {
       setEnvError(err instanceof Error ? err.message : String(err));
     } finally {
       setEnvBusy(false);
+    }
+  };
+
+  /* Python 解释器（T22）：展示 config.pipeline.pythonPath（手动指定）或 venv 默认。
+     pickFile(exe) → desktop.setConfig({ pipeline: { pythonPath } }) 保存；
+     主进程只在启动时解析一次解释器路径，改后需重启应用生效。 */
+  const [pythonPath, setPythonPath] = useState<string>(
+    desktop?.initialConfig?.pipeline?.pythonPath || '',
+  );
+  const [pythonBusy, setPythonBusy] = useState(false);
+
+  const choosePythonInterpreter = async () => {
+    if (!desktop?.pickFile || !desktop?.setConfig || pythonBusy) return;
+    setPythonBusy(true);
+    try {
+      const picked = await desktop.pickFile({
+        title: '选择 Python 解释器',
+        filters:
+          desktop.platform === 'win32'
+            ? [{ name: 'python.exe', extensions: ['exe'] }]
+            : [{ name: '可执行文件', extensions: ['*'] }],
+      });
+      if (picked.canceled || !picked.path) return;
+      await desktop.setConfig({ pipeline: { pythonPath: picked.path } });
+      setPythonPath(picked.path);
+    } finally {
+      setPythonBusy(false);
+    }
+  };
+
+  const resetPythonInterpreter = async () => {
+    if (!desktop?.setConfig || pythonBusy) return;
+    setPythonBusy(true);
+    try {
+      await desktop.setConfig({ pipeline: { pythonPath: '' } });
+      setPythonPath('');
+    } finally {
+      setPythonBusy(false);
     }
   };
 
@@ -461,14 +498,24 @@ export default function SettingsPage() {
               <div className="flex flex-col gap-micro">
                 <div className="flex items-center justify-between gap-base">
                   <label className={LABEL_CLASS}>运行环境（ffmpeg / ffprobe）</label>
-                  <button
-                    type="button"
-                    onClick={() => void chooseFfmpegPath()}
-                    disabled={ffmpegBusy}
-                    className={SECONDARY_BTN}
-                  >
-                    手动指定 ffmpeg 路径
-                  </button>
+                  <div className="flex items-center gap-tight">
+                    <button
+                      type="button"
+                      onClick={() => void clearFfmpegPath()}
+                      disabled={ffmpegBusy || !desktop?.setFfmpegPath || ffmpeg?.source !== 'manual'}
+                      className={SECONDARY_BTN}
+                    >
+                      清除手动路径
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void chooseFfmpegPath()}
+                      disabled={ffmpegBusy}
+                      className={SECONDARY_BTN}
+                    >
+                      手动指定 ffmpeg 路径
+                    </button>
+                  </div>
                 </div>
                 <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
                   {ffmpeg === null && (
@@ -494,6 +541,51 @@ export default function SettingsPage() {
                       </span>
                       <span className="text-text-muted leading-relaxed">
                         请先安装 ffmpeg 并把它加入 PATH，或用上面的「手动指定 ffmpeg 路径」选中 ffmpeg.exe（同目录下的 ffprobe.exe 会自动带上）。探测分集与媒体信息都依赖它。
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Python 解释器（T22）：手动指定产线解释器；未指定时用产线 venv 默认，
+                  实际解析结果见「环境检测 → Python 解释器」项 */}
+              <div className="flex flex-col gap-micro">
+                <div className="flex items-center justify-between gap-base">
+                  <label className={LABEL_CLASS}>Python 解释器</label>
+                  <div className="flex items-center gap-tight">
+                    <button
+                      type="button"
+                      onClick={() => void resetPythonInterpreter()}
+                      disabled={pythonBusy || !desktop?.setConfig || !pythonPath}
+                      className={SECONDARY_BTN}
+                    >
+                      恢复默认（venv）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void choosePythonInterpreter()}
+                      disabled={pythonBusy || !desktop?.pickFile || !desktop?.setConfig}
+                      className={SECONDARY_BTN}
+                    >
+                      选择…
+                    </button>
+                  </div>
+                </div>
+                <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
+                  {!desktop?.setConfig && (
+                    <span className="text-text-muted">
+                      未接：需在桌面应用内选择（浏览器预览不提供文件选择与配置写入）
+                    </span>
+                  )}
+                  {desktop?.setConfig && (
+                    <>
+                      <span
+                        className={`font-mono break-all ${pythonPath ? 'text-text-primary' : 'text-text-muted'}`}
+                      >
+                        {pythonPath || '未手动指定 · 使用产线 venv 内置解释器'}
+                      </span>
+                      <span className="text-text-muted leading-relaxed">
+                        当前来源：{pythonPath ? '手动指定' : 'venv 默认'}。修改后需重启应用生效（主进程启动时解析一次解释器路径）。
                       </span>
                     </>
                   )}
@@ -832,33 +924,14 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-tight flex-wrap">
                       <button
                         type="button"
-                        onClick={() => testConnection('success')}
+                        onClick={() => testConnection()}
                         className="px-base py-micro bg-brand-primary hover:brightness-110 text-text-inverse rounded-md text-caption font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base"
                       >
                         测试连接
                       </button>
-                      <span className="text-caption text-text-muted">演示失败态：</span>
-                      <button
-                        type="button"
-                        onClick={() => testConnection('invalidKey')}
-                        className={SECONDARY_BTN}
-                      >
-                        Key 无效
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => testConnection('timeout')}
-                        className={SECONDARY_BTN}
-                      >
-                        超时
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => testConnection('badFormat')}
-                        className={SECONDARY_BTN}
-                      >
-                        格式不对
-                      </button>
+                      <span className="text-caption text-text-muted">
+                        未接：AI 模型功能未实现（产线为纯本地）
+                      </span>
                     </div>
                   </div>
 
@@ -899,8 +972,6 @@ export default function SettingsPage() {
                       className={`u-rise-in p-snug rounded-md border text-caption ${
                         testOutcome === 'testing'
                           ? 'bg-surface-elevated border-border-subtle text-text-secondary'
-                          : testOutcome === 'success'
-                          ? 'u-pulse-once bg-status-success/10 border-status-success/20 text-status-success'
                           : 'u-slide-in-left bg-status-error/10 border-status-error/20 text-status-error'
                       }`}
                     >
@@ -908,10 +979,7 @@ export default function SettingsPage() {
                         {testOutcome === 'testing' && (
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                         )}
-                        {testOutcome === 'success' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                        {testOutcome !== 'testing' && testOutcome !== 'success' && (
-                          <AlertCircle className="w-3.5 h-3.5" />
-                        )}
+                        {testOutcome === 'fail' && <AlertCircle className="w-3.5 h-3.5" />}
                         <span>
                           {testOutcome === 'testing'
                             ? '正在握手…'
@@ -919,11 +987,7 @@ export default function SettingsPage() {
                         </span>
                       </div>
                       {testMessage && (
-                        <div
-                          className={`mt-micro font-mono leading-relaxed break-all ${
-                            testOutcome === 'timeout' ? 'u-flash-once' : ''
-                          }`}
-                        >
+                        <div className="mt-micro font-mono leading-relaxed break-all">
                           {testMessage}
                         </div>
                       )}
