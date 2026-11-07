@@ -219,9 +219,7 @@ export default function ImportPage() {
       {/* Universal Workflow Header */}
       <WorkflowHeader
         currentStep={1}
-        demoState={store.demoState}
         onStepChange={handleStepJump}
-        onDemoStateChange={store.setDemoState}
         onOpenSettings={() => store.toggleSettings(true)}
         onBackToStart={() => navigateTo('start')}
         confirmLeave={confirmLeave}

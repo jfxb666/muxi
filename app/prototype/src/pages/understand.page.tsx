@@ -133,9 +133,7 @@ export default function UnderstandPage() {
       {/* Universal Header（demoState 演示态已删:页内不再持有,共享头部的演示切换对本页为 no-op） */}
       <WorkflowHeader
         currentStep={currentStep}
-        demoState={'normal'}
         onStepChange={handleStepJump}
-        onDemoStateChange={() => undefined}
         onOpenSettings={() => toggleSettings(true)}
         onBackToStart={() => navigateTo('start')}
       />

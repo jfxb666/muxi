@@ -72,9 +72,10 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
   activeSubtitleId: '',
   episodeFilter: 'all',
 
-  settingsMaterialPath: 'D:\\Dramas\\RawAssets\\真假千金归来',
-  settingsDraftPath: 'D:\\JianYingPro\\Projects\\Drafts',
-  settingsJianyingVersion: '专业版 6.2.0',
+  // 设置抽屉展示值:初始为空/未检测,loadFromArtifacts 时从真实 config/envcheck 回填(不造默认路径)
+  settingsMaterialPath: '',
+  settingsDraftPath: '',
+  settingsJianyingVersion: '未检测',
   settingsLogRetentionDays: 7,
   aiTestStatus: 'idle',
   aiTestMessage: '',
@@ -105,6 +106,20 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
       const episodes = episodesOf(artifacts);
       const fallback =
         episodes.find((ep) => subsOfEpisode(artifacts, ep.n).length > 0) ?? episodes[0];
+      // 设置抽屉的路径/版本展示值:从真实配置与环境检测回填,拿不到就保持「未检测」
+      let settingsPatch: Partial<UnderstandPageState> = {};
+      try {
+        const config = await desktop.getConfig();
+        settingsPatch = {
+          settingsMaterialPath: config.paths?.materialRoot || '未设置',
+          settingsDraftPath: config.paths?.draftOutput || '未设置',
+        };
+        const env = await desktop.envCheck({});
+        const jy = env.checks?.find((c) => c.id === 'jianying');
+        if (jy) settingsPatch.settingsJianyingVersion = jy.detail;
+      } catch {
+        // 环境检测失败不影响产物加载,展示值保持初始
+      }
       set((s) => ({
         artifacts,
         loadStatus: 'ready',
@@ -116,6 +131,7 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
               ? String(fallback.n)
               : '',
         activeSubtitleId: '',
+        ...settingsPatch,
       }));
     } catch (err) {
       set({
@@ -129,21 +145,9 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
   selectEpisode: (epId) => set({ selectedEpisodeId: epId, activeSubtitleId: '' }),
   setEpisodeFilter: (filter) => set({ episodeFilter: filter }),
 
-  testAiConnection: (simulateFailure = false) => {
-    set({ aiTestStatus: 'testing', aiTestMessage: '正在发送心跳与鉴权验证包...' });
-    setTimeout(() => {
-      if (simulateFailure) {
-        set({
-          aiTestStatus: 'fail',
-          aiTestMessage: 'HTTP 401 | 鉴权失败，请检查 API Key 权限或模型配额',
-        });
-      } else {
-        set({
-          aiTestStatus: 'success',
-          aiTestMessage: 'HTTP 200 | 延迟 312ms | 返回："你好，我是智能剧目切片大模型，准备就绪"',
-        });
-      }
-    }, 700);
+  testAiConnection: () => {
+    // M2 无 AI 后端,连接测试未实现:如实告知,不模拟 HTTP 结果
+    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(产线为纯本地,无外部模型调用)' });
   },
   fetchAiModels: () => set({ aiModelListOpen: true }),
   setRoleModel: (role, model) =>

@@ -1,12 +1,9 @@
 import React from 'react';
 import { Settings, Play, CheckCircle2, AlertTriangle, AlertCircle, ChevronRight, ArrowLeft } from 'lucide-react';
-import { DemoStateMode } from '../prototype/src/stores/app.store';
 
 interface WorkflowHeaderProps {
   currentStep: 1 | 2 | 3;
-  demoState: DemoStateMode;
   onStepChange: (step: 1 | 2 | 3) => void;
-  onDemoStateChange: (state: DemoStateMode) => void;
   onOpenSettings: () => void;
   /** 传入时才渲染「开始页」返回按钮 */
   onBackToStart?: () => void;
@@ -16,9 +13,7 @@ interface WorkflowHeaderProps {
 
 export function WorkflowHeader({
   currentStep,
-  demoState,
   onStepChange,
-  onDemoStateChange,
   onOpenSettings,
   onBackToStart,
   confirmLeave,
@@ -27,14 +22,6 @@ export function WorkflowHeader({
     { num: 1, label: '导入' },
     { num: 2, label: '理解' },
     { num: 3, label: '剪辑' },
-  ];
-
-  const demoModes: { key: DemoStateMode; label: string }[] = [
-    { key: 'normal', label: '正常态' },
-    { key: 'loading', label: '加载态' },
-    { key: 'partial', label: '部分成功' },
-    { key: 'error', label: '报错态' },
-    { key: 'modal', label: '确认弹窗' },
   ];
 
   return (
@@ -65,7 +52,7 @@ export function WorkflowHeader({
             短剧切片工具
           </span>
           <span className="text-caption text-text-muted px-micro py-micro bg-surface-raised rounded border border-border-subtle font-mono">
-            桌面版 v1.4.0
+            桌面版
           </span>
         </div>
 
@@ -113,22 +100,9 @@ export function WorkflowHeader({
           })}
         </div>
 
-        {/* Right: Demo state tabs & Settings cog */}
+        {/* Right: Settings cog */}
         <div className="flex items-center gap-snug shrink-0">
           {/* Demo state tabs switch */}
-          <div className="ui-segment">
-            {demoModes.map((dm) => (
-              <button
-                key={dm.key}
-                type="button"
-                onClick={() => onDemoStateChange(dm.key)}
-                aria-pressed={demoState === dm.key}
-              >
-                {dm.label}
-              </button>
-            ))}
-          </div>
-
           {/* Settings button */}
           <button
             type="button"

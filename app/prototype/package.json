@@ -9,7 +9,7 @@
     "build": "pnpm run typecheck && tsx node_modules/@rspack/cli/bin/rspack build",
     "build:bundle": "tsx ./tools/build-page-bundle.ts",
     "theme:classes": "npx --yes tsx ./tools/build-theme-classes.ts",
-    "test": "npx --yes tsx --test ./tools/*.test.ts ./tools/*.test.mjs",
+    "test": "npx --yes tsx --test ./tools/*.test.ts ./tools/*.test.mjs ./src/utils/*.test.ts",
     "preview": "tsx node_modules/@rspack/cli/bin/rspack preview"
   },
   "dependencies": {

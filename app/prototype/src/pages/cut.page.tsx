@@ -283,9 +283,7 @@ export default function CutPage() {
       {/* Universal Header */}
       <WorkflowHeader
         currentStep={store.currentStep}
-        demoState={store.demoState}
         onStepChange={handleStepJump}
-        onDemoStateChange={store.setDemoState}
         onOpenSettings={() => store.toggleSettings(true)}
         onBackToStart={() => navigateTo('start')}
         confirmLeave={confirmLeave}
