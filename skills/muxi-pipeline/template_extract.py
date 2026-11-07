@@ -144,9 +144,15 @@ def key_to_rgba(rgb_arr):
 
 
 def detect_mode_alpha(img):
-    """PIL 图片模式判 alpha(RGBA/LA/PA/…;P 查 transparency 调色板项)。"""
+    """判「真带 alpha」:模式 ∈ ALPHA_MODES 且通道里确有 ≤250 的透明像素——
+    全不透明的 RGBA(如 yuv420p 经 rawvideo rgba 管道)不算,防止整幅实心帧
+    走 alpha 路线跳过抠图(评审后补的双保险)。"""
     if img.mode in ALPHA_MODES:
-        return True
+        try:
+            a_min = img.getchannel("A").getextrema()[0]
+        except Exception:
+            return False
+        return a_min <= 250
     return img.mode == "P" and "transparency" in getattr(img, "info", {})
 
 
@@ -330,6 +336,10 @@ def extract_from_video(src, canvas_w, canvas_h, out_dir, ffmpeg, ffprobe,
         t = default_sample_t(info.get("duration"))
     pix_alpha = info["pix_fmt"] in ALPHA_PIX_FMTS
     img = extract_frame(ffmpeg, src, t, info["width"], info["height"])
+    if not pix_alpha:
+        # 源无 alpha:rawvideo 强制取 RGBA 管道,但第 4 通道对 yuv420p 无意义(恒 255);
+        # 降回 RGB,路线判定以源 pix_fmt 为权威,不因帧模式误判 alpha 路线
+        img = img.convert("RGB")
     return extract_from_image(img, canvas_w, canvas_h, out_dir,
                               has_alpha_hint=pix_alpha, report_path=report_path)
 
