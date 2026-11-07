@@ -572,7 +572,7 @@ const checkEnvironment = async (opts = {}) => {
     id: 'ocr-env',
     label: 'OCR 环境变量',
     status: 'pass',
-    detail: '由 pyrunner 运行时注入 OMP_NUM_THREADS=1、KMP_DUPLICATE_LIB_OK=TRUE',
+    detail: '由 run_pipeline.py 运行时注入 OMP_NUM_THREADS=1、KMP_DUPLICATE_LIB_OK=TRUE',
   }));
 
   return {

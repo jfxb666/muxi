@@ -169,3 +169,38 @@ test('runPipelineProcess: 最后一行没有换行符(EOF 残余半行)也解析
   assert.deepEqual(events, [{ task: 'eof', percent: 100 }]);
   assert.equal(result.ok, true);
 });
+
+test('runPipelineProcess: onEvent 回调抛异常 → 不炸宿主进程,任务照常结算,首错记进 callbackError', { timeout: 15000 }, async () => {
+  const result = await runPipelineProcess({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write('PROGRESS {"task":"a","percent":1}\\nPROGRESS {"task":"b","percent":2}\\n');`],
+    onEvent: () => {
+      throw new Error('渲染层已销毁');
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.code, 0);
+  assert.match(String(result.callbackError), /渲染层已销毁/);
+});
+
+test('runPipelineProcess: onError 回调抛异常 → 同样吞掉并记 callbackError', { timeout: 15000 }, async () => {
+  const result = await runPipelineProcess({
+    command: process.execPath,
+    args: ['-e', `process.stderr.write('boom\\n'); process.exit(3);`],
+    onError: () => {
+      throw new Error('日志接收方坏了');
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 3);
+  assert.match(String(result.callbackError), /日志接收方坏了/);
+});
+
+test('runPipelineProcess: env 未传时也补 PYTHONIOENCODING=utf-8(继承 process.env)', { timeout: 15000 }, async () => {
+  const result = await runPipelineProcess({
+    command: process.execPath,
+    args: ['-e', `process.stdout.write('PYIO=' + (process.env.PYTHONIOENCODING || '') + '\\n');`],
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.stdout, /PYIO=utf-8/);
+});

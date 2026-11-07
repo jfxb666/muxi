@@ -309,3 +309,17 @@ test('validateResult: 传 null / 非对象 → fail', () => {
   assert.equal(validateResult(null).ok, false);
   assert.equal(validateResult('result').ok, false);
 });
+
+test('validateSpec: ffmpegPath/pythonPath 给了非字符串 → error', () => {
+  const r = validateSpec({ ...baseSpec(), ffmpegPath: 123, pythonPath: true });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('ffmpegPath')));
+  assert.ok(r.errors.some((e) => e.includes('pythonPath')));
+});
+
+test('validateSpec: ffmpegPath/pythonPath 合法字符串或缺省 → 通过', () => {
+  const withPaths = validateSpec({ ...baseSpec(), ffmpegPath: 'C:\\ffmpeg\\bin\\ffmpeg.exe', pythonPath: 'C:\\py\\python.exe' });
+  assert.equal(withPaths.ok, true);
+  const minimal = validateSpec(minSpec());
+  assert.equal(minimal.ok, true);
+});

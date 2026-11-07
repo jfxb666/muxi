@@ -76,17 +76,29 @@ const runPipelineProcess = ({
       return;
     }
 
-    // env 传了就整体替换(合并 process.env 是调用方的事),这里只兜底补编码,
-    // 保证 Python 往管道里写的是 UTF-8,Windows 默认 GBK 会出乱码
-    let spawnEnv = env;
-    if (spawnEnv && !Object.prototype.hasOwnProperty.call(spawnEnv, 'PYTHONIOENCODING')) {
-      spawnEnv = { ...spawnEnv, PYTHONIOENCODING: 'utf-8' };
+    // env 传了就整体替换(合并 process.env 是调用方的事),没传就继承当前进程环境;
+    // 无论哪种都兜底补编码,保证 Python 往管道里写的是 UTF-8,Windows 默认 GBK 会出乱码
+    let spawnEnv = { ...(env || process.env) };
+    if (!Object.prototype.hasOwnProperty.call(spawnEnv, 'PYTHONIOENCODING')) {
+      spawnEnv.PYTHONIOENCODING = 'utf-8';
     }
 
     const stdoutLines = [];
     const stderrLines = [];
     let killed = false;
     let settled = false;
+    let callbackError = null;
+
+    // 回调是调用方(最终是渲染层转发)的地盘,它坏了不该连累产线任务:
+    // 吞掉异常、记下首错,任务照常结算
+    const safeInvoke = (callback, arg) => {
+      if (typeof callback !== 'function') return;
+      try {
+        callback(arg);
+      } catch (error) {
+        if (!callbackError) callbackError = error;
+      }
+    };
 
     const child = spawn(command, args, {
       cwd,
@@ -97,13 +109,12 @@ const runPipelineProcess = ({
 
     const stdoutSplitter = createLineSplitter((line) => {
       stdoutLines.push(line);
-      if (typeof onEvent !== 'function') return;
       const payload = parseProgressLine(line);
-      if (payload) onEvent(payload);
+      if (payload) safeInvoke(onEvent, payload);
     });
     const stderrSplitter = createLineSplitter((line) => {
       stderrLines.push(line);
-      if (typeof onError === 'function') onError(line);
+      safeInvoke(onError, line);
     });
     if (child.stdout) child.stdout.on('data', (chunk) => stdoutSplitter.push(chunk));
     if (child.stderr) child.stderr.on('data', (chunk) => stderrSplitter.push(chunk));
@@ -115,6 +126,7 @@ const runPipelineProcess = ({
       if (settled) return;
       settled = true;
       if (signal) signal.removeEventListener('abort', onAbort);
+      if (callbackError) result.callbackError = callbackError;
       resolve(result);
     };
 
@@ -123,8 +135,9 @@ const runPipelineProcess = ({
       killed = true;
       if (process.platform === 'win32') {
         // Windows 上 child.kill() 只杀得了直接子进程,产线 python 会拉 ffmpeg 等孙进程,
-        // 得用 taskkill 连整棵进程树一起强杀
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+        // 得用 taskkill 连整棵进程树一起强杀;error 事件必须有人接,否则会炸宿主
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+          .on('error', () => {});
       } else {
         child.kill('SIGKILL');
       }

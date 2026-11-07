@@ -69,6 +69,15 @@ const validateSpec = (spec) => {
     errors.push('spec.workDir 必须是字符串');
   }
 
+  // ffmpegPath/pythonPath 可选(主进程探测后补齐),给了就必须是字符串,
+  // 否则坏值会一路传到 spawn 才爆
+  if (!isMissing(spec.ffmpegPath) && typeof spec.ffmpegPath !== 'string') {
+    errors.push('spec.ffmpegPath 必须是字符串');
+  }
+  if (!isMissing(spec.pythonPath) && typeof spec.pythonPath !== 'string') {
+    errors.push('spec.pythonPath 必须是字符串');
+  }
+
   // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,
   // 避免同字段连锁报错
   const numbers = {};
