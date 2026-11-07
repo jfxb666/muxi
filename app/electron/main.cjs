@@ -11,10 +11,15 @@ const {
   listEpisodes,
   checkDirectory,
 } = require('./lib/media.cjs');
+const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
+const envcheck = require('./lib/envcheck.cjs');
 
 const APP_NAME = '短剧切片工具';
 /** Windows 上 userData 目录按这个名字落盘：%APPDATA%/ShortDramaSlicer */
 app.setName('ShortDramaSlicer');
+
+/** 仓库根(放 skills/ 与 tools/)：app/electron 向上两级 */
+const REPO_ROOT = path.resolve(__dirname, '../..');
 
 const PAGE_TITLES = {
   start: '开始',
@@ -252,6 +257,37 @@ const registerIpc = () => {
     configFile: getStore().file,
     dev: Boolean(DEV_URL),
   }));
+
+  // ---- 产线服务(T6):逻辑全在 pipeline-service.cjs,这里只做接线 ----
+  // 进度要发给窗口(sender 在 handle 里才有),run 前记下当前 sender 供 onProgress 用
+  let currentSender = null;
+  const pipelineService = createPipelineService({
+    pythonPath: resolvePythonPath({
+      configPythonPath: getStore().get().pipeline?.pythonPath,
+      repoRoot: REPO_ROOT,
+    }),
+    getFfmpegPaths: () => {
+      const status = detectFfmpeg(getStore().get());
+      return { ffmpegPath: status.ffmpeg.path || '', ffprobePath: status.ffprobe.path || '' };
+    },
+    getDefaultDirs: () => getStore().get().paths || {},
+    workRoot: path.join(app.getPath('userData'), 'pipeline'),
+    onProgress: (payload) => sendProgress(currentSender, payload),
+  });
+
+  ipcMain.handle('desktop:pipeline-run', (event, spec) => {
+    currentSender = event.sender;
+    return pipelineService.run(spec);
+  });
+
+  ipcMain.handle('desktop:pipeline-cancel', () => pipelineService.cancel());
+
+  ipcMain.handle('desktop:env-check', (_event, opts) =>
+    envcheck.checkEnvironment({
+      ...(opts && typeof opts === 'object' ? opts : {}),
+      repoRoot: REPO_ROOT,
+    }),
+  );
 };
 
 const gotLock = app.requestSingleInstanceLock();

@@ -20,6 +20,8 @@ export interface DesktopConfig {
   schemaVersion: number;
   ffmpeg: { ffmpegPath: string; ffprobePath: string };
   paths: { materialRoot: string; endingRoot: string; draftOutput: string };
+  /** 产线配置(主进程启动时读一次选 Python 解释器) */
+  pipeline?: { pythonPath?: string };
   settings: Record<string, unknown>;
   state: Record<string, unknown>;
 }
@@ -76,11 +78,76 @@ export interface PickResult {
 
 export interface TaskProgressEvent {
   task: string;
-  phase: 'start' | 'probing' | 'done' | 'error';
+  /** run_pipeline.py 产线阶段用 start/run/done/error,探测类用 probing */
+  phase: 'start' | 'probing' | 'run' | 'done' | 'error';
   percent: number;
   current?: number;
   total?: number;
   file?: string;
+  /** 产线事件里被 task=pipeline 覆盖前的原始阶段名(ocr/plan/draft…) */
+  pipelineTask?: string;
+}
+
+/** 产线切片 spec:必填三项由导入页组装;其余缺省由主进程/契约补齐 */
+export interface DesktopPipelineSpec {
+  jobId: string;
+  draftName: string;
+  materialDir: string;
+  endingDir?: string;
+  draftOutputDir?: string;
+  workDir?: string;
+  timelineCount?: number;
+  minTotal?: number;
+  maxTotal?: number;
+  maxOverlapPct?: number;
+  endPad?: number;
+  startLead?: number;
+  endingSegmentCount?: number;
+  ffmpegPath?: string;
+  pythonPath?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * 产线运行结果(Python result.json 原样字段 + 主进程回填)。
+ * 失败形态:{ok:false, error, stage?, stderrTail?, canceled?};索引签名兜住 Python 侧扩展字段。
+ */
+export interface DesktopPipelineResult {
+  ok: boolean;
+  error?: string;
+  /** contract=spec 校验未过 / busy=已有任务在跑 / prepare=建目录写文件失败 */
+  stage?: string;
+  canceled?: boolean;
+  workDir?: string;
+  specPath?: string;
+  draftPath?: string;
+  planTsv?: string;
+  timelines?: number;
+  warnings?: string[];
+  stderrTail?: string;
+  [key: string]: unknown;
+}
+
+export interface DesktopEnvCheckItem {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface DesktopEnvCheckOptions {
+  ffmpegPath?: string;
+  ffprobePath?: string;
+  pythonPath?: string;
+  draftDir?: string;
+  materialDir?: string;
+  endingDir?: string;
+}
+
+export interface DesktopEnvCheckReport {
+  checks: DesktopEnvCheckItem[];
+  summary: { pass: number; warn: number; fail: number; worst: 'pass' | 'warn' | 'fail' };
+  generatedAt: string;
 }
 
 export interface DesktopAppInfo {
@@ -117,6 +184,9 @@ export interface DesktopBridge {
   setFfmpegPath(exePath: string): Promise<{ ok: boolean; error?: string; status: DesktopFfmpegStatus }>;
   probeMedia(filePath: string): Promise<MediaProbeResult>;
   probeDirectory(dir: string): Promise<EpisodeListResult & { probes: MediaProbeResult[] }>;
+  pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
+  pipelineCancel(): Promise<boolean>;
+  envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;

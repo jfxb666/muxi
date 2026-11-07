@@ -34,6 +34,10 @@ contextBridge.exposeInMainWorld('desktop', {
   probeMedia: (filePath) => ipcRenderer.invoke('desktop:probe-media', filePath),
   probeDirectory: (dir) => ipcRenderer.invoke('desktop:probe-directory', dir),
 
+  pipelineRun: (spec) => ipcRenderer.invoke('desktop:pipeline-run', spec),
+  pipelineCancel: () => ipcRenderer.invoke('desktop:pipeline-cancel'),
+  envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
+
   openPath: (target) => ipcRenderer.invoke('desktop:open-path', target),
 
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),

@@ -1,0 +1,221 @@
+'use strict';
+
+/**
+ * 产线服务:spec 校验/补齐 → 写 spec.json → pyrunner 跑 run_pipeline.py → 读 result.json。
+ * 纯/半纯模块,不依赖 electron:main.cjs 只做 IPC 薄接线,单实例锁也在这里。
+ * 所有异常折成 {ok:false, error} resolve,绝不 reject(渲染层拿到的一定是结果对象)。
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { runPipelineProcess } = require('./pyrunner.cjs');
+const { validateSpec, validateResult } = require('./contract.cjs');
+
+// run_pipeline.py 全路径:__dirname = <仓库根>/app/electron/lib,
+// 向上三级 lib → electron → app → 仓库根,再进 skills/muxi-pipeline
+const RUN_PIPELINE_SCRIPT = path.resolve(__dirname, '..', '..', '..', 'skills', 'muxi-pipeline', 'run_pipeline.py');
+
+const isFile = (target) => {
+  try {
+    return Boolean(target) && fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const messageOf = (error) => String((error && error.message) || error);
+
+/** 只留目录名安全字符;清完为空(如纯中文 jobId)就用时间戳兜底 */
+const sanitizeJobId = (jobId) => {
+  const cleaned = String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '');
+  return cleaned || String(Date.now());
+};
+
+const nonEmptyString = (value) => typeof value === 'string' && value.trim() !== '';
+
+/**
+ * 选产线用的 Python 解释器:
+ * ① config 显式配置的路径(用户自己负责,原样采信,不在这做存在性检查)
+ * ② 仓库自带 tools/pyenv/.venv/Scripts/python.exe(存在才用)
+ * ③ PATH 上的 `python` 兜底
+ */
+const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
+  const manual = typeof configPythonPath === 'string' ? configPythonPath.trim() : '';
+  if (manual) return manual;
+  const root = typeof repoRoot === 'string' && repoRoot.trim() ? repoRoot : __dirname;
+  const venvPython = path.join(root, 'tools', 'pyenv', '.venv', 'Scripts', 'python.exe');
+  if (isFile(venvPython)) return venvPython;
+  return 'python';
+};
+
+/**
+ * 创建产线服务单例。
+ * @param {object} opts
+ * @param {string} [opts.pythonPath] - python 可执行文件全路径(主进程用 resolvePythonPath 选好传入)
+ * @param {string} [opts.runPipelineScript] - 产线脚本全路径,缺省为 skills/muxi-pipeline/run_pipeline.py(测试注入 fake)
+ * @param {() => {ffmpegPath: string, ffprobePath: string}} opts.getFfmpegPaths - 主进程探测结果
+ * @param {() => {draftOutput: string, endingRoot: string}} opts.getDefaultDirs - 配置里的缺省目录
+ * @param {string} opts.workRoot - 各任务 workDir 的父目录(如 userData/pipeline)
+ * @param {(payload: object) => void} [opts.onProgress] - 进度回调(已映射 task=pipeline)
+ */
+const createPipelineService = ({
+  pythonPath,
+  runPipelineScript,
+  getFfmpegPaths,
+  getDefaultDirs,
+  workRoot,
+  onProgress,
+} = {}) => {
+  const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
+    ? runPipelineScript
+    : RUN_PIPELINE_SCRIPT;
+  const pyPath = nonEmptyString(pythonPath) ? pythonPath : 'python';
+  /** 当前任务的 AbortController;非 null 即有任务在跑(单实例锁) */
+  let controller = null;
+
+  const isRunning = () => controller !== null;
+
+  /** 取消当前任务(pyrunner 会 taskkill 杀整棵进程树);没任务在跑 → false */
+  const cancel = () => {
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  };
+
+  const run = async (rawSpec) => {
+    try {
+      // ---- 补齐缺省(在 contract 校验前做,让片尾/草稿目录能用配置兜底;此段无 IO 副作用) ----
+      let effective;
+      const serviceWarnings = [];
+      try {
+        const source = rawSpec && typeof rawSpec === 'object' && !Array.isArray(rawSpec) ? rawSpec : {};
+        const ffmpegPaths =
+          typeof getFfmpegPaths === 'function' ? getFfmpegPaths() || {} : {};
+        const ffmpegPath = nonEmptyString(ffmpegPaths.ffmpegPath) ? ffmpegPaths.ffmpegPath : '';
+        const ffprobePath = nonEmptyString(ffmpegPaths.ffprobePath) ? ffmpegPaths.ffprobePath : '';
+        if (!ffmpegPath) serviceWarnings.push('未找到 ffmpeg');
+        if (!ffprobePath) serviceWarnings.push('未找到 ffprobe');
+
+        const defaultDirs =
+          typeof getDefaultDirs === 'function' ? getDefaultDirs() || {} : {};
+        const workDir = nonEmptyString(source.workDir)
+          ? source.workDir
+          : path.join(String(workRoot || ''), `pipeline-${sanitizeJobId(source.jobId)}`);
+        effective = {
+          ...source,
+          ffmpegPath,
+          ffprobePath,
+          workDir,
+          draftOutputDir: nonEmptyString(source.draftOutputDir)
+            ? source.draftOutputDir
+            : String(defaultDirs.draftOutput || ''),
+          endingDir: nonEmptyString(source.endingDir) ? source.endingDir : String(defaultDirs.endingRoot || ''),
+        };
+      } catch (error) {
+        return { ok: false, error: `准备 spec 失败: ${messageOf(error)}`, stage: 'prepare' };
+      }
+
+      // ---- a. 契约校验(不过不 spawn) ----
+      const validation = validateSpec(effective);
+      if (!validation.ok) {
+        return { ok: false, error: validation.errors.join('; '), stage: 'contract' };
+      }
+
+      // ---- b. 单实例锁 ----
+      if (controller) {
+        return { ok: false, error: '已有产线任务在跑', stage: 'busy' };
+      }
+      controller = new AbortController();
+      const spec = validation.spec;
+      const specPath = path.join(spec.workDir, 'spec.json');
+
+      try {
+        // ---- d. 建 workDir + 写 spec.json(utf-8,2 空格缩进) ----
+        try {
+          fs.mkdirSync(spec.workDir, { recursive: true });
+        } catch (error) {
+          return { ok: false, error: `建 workDir 失败: ${messageOf(error)}`, stage: 'prepare' };
+        }
+        try {
+          fs.writeFileSync(specPath, JSON.stringify(spec, null, 2), 'utf-8');
+        } catch (error) {
+          return { ok: false, error: `写 spec.json 失败: ${messageOf(error)}`, stage: 'prepare' };
+        }
+
+        // ---- e. 跑产线子进程 ----
+        const proc = await runPipelineProcess({
+          command: pyPath,
+          args: [scriptPath, '--spec', specPath, '--work', spec.workDir],
+          cwd: spec.workDir,
+          env: { ...process.env },
+          signal: controller.signal,
+          onEvent: (payload) => {
+            if (typeof onProgress === 'function') {
+              onProgress({ ...payload, task: 'pipeline', pipelineTask: payload.task });
+            }
+          },
+        });
+        if (proc.callbackError) {
+          serviceWarnings.push(`进度回调异常(任务未受影响): ${messageOf(proc.callbackError)}`);
+        }
+
+        // ---- f. 读 result.json:取消优先,缺失/坏 JSON 按任务书折错 ----
+        if (proc.canceled) {
+          return {
+            ok: false,
+            canceled: true,
+            error: '产线已被取消',
+            stderrTail: proc.stderrTail || '',
+            workDir: spec.workDir,
+            specPath,
+          };
+        }
+        let result = null;
+        try {
+          result = JSON.parse(fs.readFileSync(path.join(spec.workDir, 'result.json'), 'utf-8'));
+        } catch {
+          result = null;
+        }
+        if (!result || typeof result !== 'object' || Array.isArray(result)) {
+          const spawnNote = proc.error ? `(${proc.error})` : '';
+          return {
+            ok: false,
+            error: `产线未写出 result.json${spawnNote}`,
+            stderrTail: proc.stderrTail || '',
+            workDir: spec.workDir,
+            specPath,
+          };
+        }
+
+        // ---- g. 原样返回(Python 是事实源),契约不过只加 warning ----
+        const finalResult = { ...result, workDir: spec.workDir, specPath };
+        const contractCheck = validateResult(result);
+        if (!contractCheck.ok) {
+          serviceWarnings.push(`result.json 契约校验未过(原样返回): ${contractCheck.errors.join('; ')}`);
+        }
+        if (serviceWarnings.length) {
+          finalResult.warnings = [
+            ...serviceWarnings,
+            ...(Array.isArray(result.warnings) ? result.warnings : []),
+          ];
+        }
+        return finalResult;
+      } finally {
+        // ---- 释放单实例锁(成功/失败/异常都要释放) ----
+        controller = null;
+      }
+    } catch (error) {
+      // 理论上到不了这里(内层已兜),保险丝:任何漏网异常也不许 reject
+      return { ok: false, error: `产线服务异常: ${messageOf(error)}` };
+    }
+  };
+
+  return { run, cancel, isRunning };
+};
+
+module.exports = {
+  createPipelineService,
+  resolvePythonPath,
+  RUN_PIPELINE_SCRIPT,
+};
