@@ -1,0 +1,32 @@
+{
+  "_note": "复制到项目目录后按切点表填写 rows。preroll 放外层=所有行共用；放某一行内=只作用于该行。expected_s 可省略，脚本会按素材实测时长自动算。画布必须等于所有素材（含片尾）的原生分辨率；尺寸不一致时先做 _norm<宽x高>\\ 归一化副本（libx264 CRF<=18 / yuv420p / 音频 copy / 校验时长一致），再让 source_dir / ending_dir 指向副本。",
+  "_scale_rule": "硬规则：草稿内所有视频片段（含片尾）scale 严格 1.0、transform (0,0)。禁止 1.5 / 2.25 / 0.667 / 1.02 等任何缩放；fit 必须为空，per_clip / ending_scale / base_height / scale 均已默认关闭，写了会打印违规告警且 verify 必失败。",
+  "draft_name": "MMDD-剧名-原创-简称",
+  "drafts_root": "D:\\草稿\\JianyingPro Drafts",
+  "stage_root": "D:\\草稿\\_build_stage",
+  "canvas": { "width": 1080, "height": 1920 },
+  "fps": 30,
+  "source_dir": "D:\\原素材\\MMDD\\剧名",
+  "source_pattern": "{n}.mp4",
+  "ending_dir": "D:\\片尾\\片尾",
+  "ending_pattern": "竖屏片尾 ({n}).mp4",
+  "fit": {},
+  "preroll": { "file": 1, "in_s": 93.0, "cut_s": 94.5, "out_s": 96.0 },
+  "texts": [],
+  "rows": [
+    {
+      "idx": 1,
+      "start": { "file": 2, "at_s": 0.0 },
+      "end": { "file": 4, "at_s": 80.0 },
+      "ending": 3,
+      "expected_s": 242.2
+    },
+    {
+      "idx": 2,
+      "start": { "file": 3, "at_s": 1.6 },
+      "end": { "file": 6, "at_s": 11.4 },
+      "ending": 1,
+      "preroll": null
+    }
+  ]
+}

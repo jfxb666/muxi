@@ -1,0 +1,157 @@
+{
+  "page": "settings",
+  "snapshots": [
+    {
+      "id": "settings-base-default",
+      "name": "基础分区 · 默认",
+      "purpose": "Review the default base section with material/output paths, version, retention and auto ending allocation.",
+      "priority": "p0",
+      "state": {
+        "section": "base",
+        "endingAllocation": "auto"
+      }
+    },
+    {
+      "id": "settings-base-ending-manual",
+      "name": "基础分区 · 手动指定分配",
+      "purpose": "Verify manual ending-allocation option state and its help text swap.",
+      "priority": "p1",
+      "state": {
+        "section": "base",
+        "endingAllocation": "manual"
+      }
+    },
+    {
+      "id": "settings-models-default",
+      "name": "AI 模型分区 · 默认列表",
+      "purpose": "Review the model list with default badges, protocol badges, status dots and purpose badges.",
+      "priority": "p0",
+      "state": {
+        "section": "models",
+        "editingModelId": null,
+        "testOutcome": "idle",
+        "modelListOpen": false
+      }
+    },
+    {
+      "id": "settings-models-edit-testing",
+      "name": "AI 模型分区 · 编辑面板测试中",
+      "purpose": "Review the inline edit panel while the handshake is running.",
+      "priority": "p1",
+      "state": {
+        "section": "models",
+        "editingModelId": "model-gpt-4o",
+        "testOutcome": "testing",
+        "testMessage": "正在握手…",
+        "modelListOpen": true
+      }
+    },
+    {
+      "id": "settings-models-test-success",
+      "name": "AI 模型分区 · 测试连通成功",
+      "purpose": "Review the success result bar plus the fetched searchable model list.",
+      "priority": "p0",
+      "state": {
+        "section": "models",
+        "editingModelId": "model-gpt-4o",
+        "testOutcome": "success",
+        "testMessage": "HTTP 200 · 延迟 312ms · 返回：{\"object\":\"chat.completion\",\"role\":\"assistant\"}",
+        "modelListOpen": true
+      }
+    },
+    {
+      "id": "settings-models-invalid-key",
+      "name": "AI 模型分区 · Key 无效",
+      "purpose": "Review the invalid-key error bar and its failure status.",
+      "priority": "p0",
+      "state": {
+        "section": "models",
+        "editingModelId": "model-qwen-vl",
+        "testOutcome": "invalidKey",
+        "testMessage": "HTTP 401 · Key 无效或已过期，请重新填写 API Key",
+        "modelListOpen": false
+      }
+    },
+    {
+      "id": "settings-models-timeout",
+      "name": "AI 模型分区 · 请求超时",
+      "purpose": "Review the timeout error bar for local endpoint failures.",
+      "priority": "p1",
+      "state": {
+        "section": "models",
+        "editingModelId": "model-qwen-vl",
+        "testOutcome": "timeout",
+        "testMessage": "请求超时（30s 无响应）· 请检查接口地址或本机网络",
+        "modelListOpen": false
+      }
+    },
+    {
+      "id": "settings-models-bad-format",
+      "name": "AI 模型分区 · 响应格式异常",
+      "purpose": "Review the non-JSON response error bar for non OpenAI-compatible endpoints.",
+      "priority": "p1",
+      "state": {
+        "section": "models",
+        "editingModelId": "model-gpt-4o",
+        "testOutcome": "badFormat",
+        "testMessage": "HTTP 200 但响应格式不是标准 JSON · 该端点可能不是 OpenAI 兼容接口",
+        "modelListOpen": false
+      }
+    },
+    {
+      "id": "settings-models-empty",
+      "name": "AI 模型分区 · 无模型",
+      "purpose": "Review the empty model list messaging and the add-model entry point.",
+      "priority": "p1",
+      "state": {
+        "section": "models",
+        "models": [],
+        "editingModelId": null,
+        "testOutcome": "idle",
+        "modelListOpen": false
+      }
+    },
+    {
+      "id": "settings-roles-default",
+      "name": "用途与输出分区 · 默认",
+      "purpose": "Review model purpose binding dropdowns and the read-only output summary.",
+      "priority": "p0",
+      "state": {
+        "section": "roles"
+      }
+    },
+    {
+      "id": "settings-roles-unbound",
+      "name": "用途与输出分区 · 用途未绑定",
+      "purpose": "Verify both purpose dropdowns fall back to the local-rule option when unbound.",
+      "priority": "p1",
+      "state": {
+        "section": "roles",
+        "models": [
+          {
+            "id": "model-gpt-4o",
+            "name": "GPT-4o",
+            "protocol": "openai",
+            "baseUrl": "https://api.openai.com/v1",
+            "apiKeyMasked": "sk-p****9kL",
+            "modelId": "gpt-4o-2024-08-06",
+            "status": "connected",
+            "isDefault": true,
+            "purpose": "none"
+          },
+          {
+            "id": "model-qwen-vl",
+            "name": "Qwen-VL",
+            "protocol": "ollama",
+            "baseUrl": "http://127.0.0.1:11434",
+            "apiKeyMasked": "本地免密",
+            "modelId": "qwen2-vl:7b",
+            "status": "untested",
+            "isDefault": false,
+            "purpose": "none"
+          }
+        ]
+      }
+    }
+  ]
+}

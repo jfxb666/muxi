@@ -1,0 +1,19 @@
+# Python
+tools/pyenv/
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+app/prototype/dist/
+app/prototype/.temp-entries/
+app/prototype/.temp-entries-dev/
+
+# 下载与工作产物
+tools/ffmpeg/download/
+*.zip
+
+# 工作区运行产物
+work/
+*.log

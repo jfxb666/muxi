@@ -1,0 +1,285 @@
+'use strict';
+
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { ConfigStore } = require('./lib/config.cjs');
+const {
+  detectFfmpeg,
+  probeVideo,
+  listEpisodes,
+  checkDirectory,
+} = require('./lib/media.cjs');
+
+const APP_NAME = '短剧切片工具';
+/** Windows 上 userData 目录按这个名字落盘：%APPDATA%/ShortDramaSlicer */
+app.setName('ShortDramaSlicer');
+
+const PAGE_TITLES = {
+  start: '开始',
+  import: '导入',
+  understand: '理解',
+  cut: '剪辑',
+  library: '片尾库',
+  settings: '设置',
+};
+
+const DEV_URL = process.env.ELECTRON_START_URL || '';
+const RENDERER_HTML = path.resolve(__dirname, '../prototype/dist/desktop.html');
+
+/** @type {BrowserWindow | null} */
+let mainWindow = null;
+/** @type {ConfigStore | null} */
+let store = null;
+
+const getStore = () => {
+  if (!store) {
+    store = new ConfigStore(app.getPath('userData'));
+  }
+  return store;
+};
+
+const sendProgress = (sender, payload) => {
+  if (sender && !sender.isDestroyed()) {
+    sender.send('desktop:progress', payload);
+  }
+};
+
+const createWindow = () => {
+  const config = getStore().get();
+  const defaults = config.window || {};
+  const width = Number(defaults.width) || 1440;
+  const height = Number(defaults.height) || 900;
+
+  mainWindow = new BrowserWindow({
+    width,
+    height,
+    minWidth: 1024,
+    minHeight: 720,
+    center: true,
+    show: false,
+    title: APP_NAME,
+    backgroundColor: '#1c1917',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.resolve(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+    },
+  });
+
+  // 桌面应用不需要菜单栏（也就没有浏览器地址栏 / 标签页）
+  Menu.setApplicationMenu(null);
+
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow) mainWindow.show();
+  });
+
+  if (DEV_URL) {
+    mainWindow.loadURL(DEV_URL);
+    if (process.env.ELECTRON_OPEN_DEVTOOLS === '1') {
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    }
+  } else if (fs.existsSync(RENDERER_HTML)) {
+    mainWindow.loadFile(RENDERER_HTML);
+  } else {
+    dialog.showErrorBox(
+      '缺少构建产物',
+      `找不到 ${RENDERER_HTML}\n请先执行 pnpm build:prototype，或使用 pnpm electron:dev 启动开发版。`,
+    );
+  }
+
+  // 外部链接交给系统浏览器，窗口自身不允许跳转到站外
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+};
+
+const registerIpc = () => {
+  // 预加载脚本同步拿一次配置，让渲染进程首帧就能用本地路径 / 持久态
+  ipcMain.on('desktop:config-sync', (event) => {
+    event.returnValue = getStore().get();
+  });
+
+  ipcMain.handle('desktop:config-get', () => getStore().get());
+
+  ipcMain.handle('desktop:config-set', (_event, patch) => getStore().patch(patch || {}));
+
+  ipcMain.handle('desktop:state-load', (_event, key) => getStore().getState(key));
+
+  ipcMain.handle('desktop:state-save', (_event, key, value) => {
+    if (typeof key !== 'string' || !key) return false;
+    getStore().setState(key, value);
+    return true;
+  });
+
+  ipcMain.handle('desktop:pick-directory', async (_event, options = {}) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: options.title || '选择文件夹',
+      defaultPath: options.defaultPath || undefined,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true, path: '' };
+    }
+    return { canceled: false, path: result.filePaths[0] };
+  });
+
+  ipcMain.handle('desktop:pick-file', async (_event, options = {}) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: options.title || '选择文件',
+      defaultPath: options.defaultPath || undefined,
+      properties: ['openFile'],
+      filters: Array.isArray(options.filters) ? options.filters : undefined,
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true, path: '' };
+    }
+    return { canceled: false, path: result.filePaths[0] };
+  });
+
+  ipcMain.handle('desktop:list-episodes', (_event, dir) => {
+    const result = listEpisodes(dir);
+    if (result.ok) {
+      getStore().patch({ paths: { materialRoot: result.dir } });
+    }
+    return result;
+  });
+
+  ipcMain.handle('desktop:check-directory', (_event, dir, options) =>
+    checkDirectory(dir, options),
+  );
+
+  ipcMain.handle('desktop:ffmpeg-status', () => detectFfmpeg(getStore().get()));
+
+  ipcMain.handle('desktop:ffmpeg-set-path', (_event, exePath) => {
+    const target = String(exePath || '').trim();
+    if (!target) {
+      getStore().patch({ ffmpeg: { ffmpegPath: '', ffprobePath: '' } });
+      return { ok: true, status: detectFfmpeg(getStore().get()) };
+    }
+    const info = fs.existsSync(target) && fs.statSync(target).isFile();
+    if (!info) {
+      return { ok: false, error: '该路径不存在或不是可执行文件', status: detectFfmpeg(getStore().get()) };
+    }
+    const sibling = path.join(
+      path.dirname(target),
+      process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe',
+    );
+    const ffprobePath = fs.existsSync(sibling) ? sibling : '';
+    getStore().patch({ ffmpeg: { ffmpegPath: target, ffprobePath } });
+    return { ok: true, status: detectFfmpeg(getStore().get()) };
+  });
+
+  ipcMain.handle('desktop:probe-media', async (event, filePath) => {
+    const status = detectFfmpeg(getStore().get());
+    if (!status.ffprobe.found) {
+      return { ok: false, path: filePath, error: '未找到 ffprobe：请先安装 ffmpeg，或在设置里手动指定路径' };
+    }
+    sendProgress(event.sender, { task: 'probe', phase: 'start', percent: 5, file: filePath });
+    const probe = await probeVideo(filePath, status.ffprobe.path);
+    sendProgress(event.sender, {
+      task: 'probe',
+      phase: probe.ok ? 'done' : 'error',
+      percent: 100,
+      file: filePath,
+    });
+    return probe;
+  });
+
+  ipcMain.handle('desktop:probe-directory', async (event, dir) => {
+    const status = detectFfmpeg(getStore().get());
+    const listed = listEpisodes(dir);
+    if (!listed.ok) return { ...listed, probes: [] };
+    if (!status.ffprobe.found) {
+      return { ...listed, probes: [], error: '未找到 ffprobe：请先安装 ffmpeg，或在设置里手动指定路径' };
+    }
+
+    const total = listed.episodes.length;
+    const probes = [];
+    for (let index = 0; index < total; index += 1) {
+      const episode = listed.episodes[index];
+      sendProgress(event.sender, {
+        task: 'probe-directory',
+        phase: 'probing',
+        percent: Math.round((index / Math.max(1, total)) * 100),
+        current: index + 1,
+        total,
+        file: episode.name,
+      });
+      probes.push(await probeVideo(episode.path, status.ffprobe.path));
+    }
+    sendProgress(event.sender, {
+      task: 'probe-directory',
+      phase: 'done',
+      percent: 100,
+      current: total,
+      total,
+      file: '',
+    });
+    return { ...listed, probes };
+  });
+
+  ipcMain.handle('desktop:open-path', async (_event, target) => {
+    if (!target) return false;
+    const error = await shell.openPath(String(target));
+    return error ? { ok: false, error } : { ok: true };
+  });
+
+  ipcMain.on('desktop:set-page', (_event, pageId) => {
+    const label = PAGE_TITLES[pageId];
+    if (mainWindow && label) {
+      mainWindow.setTitle(`${APP_NAME} — ${label}`);
+    }
+  });
+
+  ipcMain.handle('desktop:app-info', () => ({
+    name: APP_NAME,
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    userData: app.getPath('userData'),
+    configFile: getStore().file,
+    dev: Boolean(DEV_URL),
+  }));
+};
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    registerIpc();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (store) store.flush();
+    if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('before-quit', () => {
+    if (store) store.flush();
+  });
+}

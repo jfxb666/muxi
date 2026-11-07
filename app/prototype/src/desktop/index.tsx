@@ -1,0 +1,97 @@
+/**
+ * Electron 渲染层入口（desktop.html）。
+ * 单窗口内承载六个页面：所有页面组件挂在同一棵 React 树里，
+ * 页间跳转由 slicebench:navigate 事件驱动，不再加载新 HTML、不再靠 localStorage 传数据。
+ */
+import '../core/app';
+import React, { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import StartPage from '../pages/start.page';
+import ImportPage from '../pages/import.page';
+import UnderstandPage from '../pages/understand.page';
+import CutPage from '../pages/cut.page';
+import LibraryPage from '../pages/library.page';
+import SettingsPage from '../pages/settings.page';
+
+import { desktop } from './bridge';
+
+const PAGE_IDS = ['start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
+type DesktopPageId = (typeof PAGE_IDS)[number];
+
+const PAGE_COMPONENT: Record<DesktopPageId, React.ComponentType> = {
+  start: StartPage,
+  import: ImportPage,
+  understand: UnderstandPage,
+  cut: CutPage,
+  library: LibraryPage,
+  settings: SettingsPage,
+};
+
+const PAGE_LABEL: Record<DesktopPageId, string> = {
+  start: '开始',
+  import: '导入',
+  understand: '理解',
+  cut: '剪辑',
+  library: '片尾库',
+  settings: '设置',
+};
+
+const isDesktopPageId = (value: unknown): value is DesktopPageId =>
+  typeof value === 'string' && (PAGE_IDS as readonly string[]).includes(value);
+
+const resolveTargetPage = (value: unknown): DesktopPageId | null => {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replace(/\.html$/, '').trim().toLowerCase();
+  return isDesktopPageId(normalized) ? normalized : null;
+};
+
+interface NavigateDetail {
+  page?: string;
+}
+
+function DesktopShell() {
+  const [page, setPage] = useState<DesktopPageId>('start');
+
+  useEffect(() => {
+    // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
+    window.__SLICE_DESKTOP__ = true;
+
+    const handleNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<NavigateDetail>).detail;
+      const target = resolveTargetPage(detail?.page);
+      if (!target) {
+        console.warn('[desktop] 忽略未知页面跳转:', detail?.page);
+        return;
+      }
+      setPage((current) => (current === target ? current : target));
+    };
+
+    window.addEventListener('slicebench:navigate', handleNavigate as EventListener);
+    return () => {
+      window.removeEventListener('slicebench:navigate', handleNavigate as EventListener);
+      delete window.__SLICE_DESKTOP__;
+    };
+  }, []);
+
+  useEffect(() => {
+    const label = PAGE_LABEL[page];
+    document.title = `短剧切片工具 — ${label}`;
+    desktop?.setPage(page);
+  }, [page]);
+
+  const PageComponent = PAGE_COMPONENT[page];
+
+  return (
+    <div className="min-h-screen w-full bg-surface-base text-text-primary">
+      <PageComponent key={page} />
+    </div>
+  );
+}
+
+const rootElement = document.getElementById('root');
+if (rootElement) {
+  createRoot(rootElement).render(<DesktopShell />);
+} else {
+  console.error('[desktop] #root 不存在，页面无法挂载');
+}

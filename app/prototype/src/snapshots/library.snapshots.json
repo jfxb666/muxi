@@ -1,0 +1,111 @@
+{
+  "page": "library",
+  "snapshots": [
+    {
+      "id": "library-baseline",
+      "name": "Default Library State",
+      "purpose": "Four default ending materials pre-loaded, all panels closed, no active rename/delete.",
+      "priority": "p0",
+      "state": {
+        "uploadPanelOpen": false,
+        "deleteTargetId": null,
+        "renameTargetId": null,
+        "renameDraft": "",
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-empty",
+      "name": "Empty Library",
+      "purpose": "No materials loaded. Page shows empty state with upload prompt instead of table.",
+      "priority": "p1",
+      "state": {
+        "slots": [],
+        "uploadPanelOpen": false,
+        "deleteTargetId": null,
+        "renameTargetId": null,
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-upload-panel",
+      "name": "Upload Panel Open",
+      "purpose": "Upload panel visible below action bar; user can select files or import from directory.",
+      "priority": "p1",
+      "state": {
+        "uploadPanelOpen": true,
+        "deleteTargetId": null,
+        "renameTargetId": null,
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-import-progress",
+      "name": "Import In Progress",
+      "purpose": "Directory import ongoing; progress bar and skip count visible. Shows done=8/total=12 with 4 skipped duplicates.",
+      "priority": "p1",
+      "state": {
+        "uploadPanelOpen": false,
+        "deleteTargetId": null,
+        "renameTargetId": null,
+        "importProgress": {
+          "done": 8,
+          "total": 12
+        },
+        "importSkippedCount": 4,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-rename-active",
+      "name": "Rename Mode Active",
+      "purpose": "First material in rename mode; shows input field and Save/Cancel buttons instead of action buttons.",
+      "priority": "p1",
+      "state": {
+        "uploadPanelOpen": false,
+        "deleteTargetId": null,
+        "renameTargetId": "end-1",
+        "renameDraft": "片尾 1",
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-delete-confirm",
+      "name": "Delete Confirmation Modal",
+      "purpose": "Delete modal visible for first material; shows warning about 4 references and confirms/cancel buttons.",
+      "priority": "p1",
+      "state": {
+        "uploadPanelOpen": false,
+        "deleteTargetId": "end-1",
+        "renameTargetId": null,
+        "renameDraft": "",
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": ""
+      }
+    },
+    {
+      "id": "library-with-toast",
+      "name": "Toast Notification Visible",
+      "purpose": "Toast message displayed at bottom (e.g., after adding/removing/renaming material).",
+      "priority": "p2",
+      "state": {
+        "uploadPanelOpen": false,
+        "deleteTargetId": null,
+        "renameTargetId": null,
+        "importProgress": null,
+        "importSkippedCount": 0,
+        "toastMessage": "已新增「片尾 5」，将在下个项目分配中生效"
+      }
+    }
+  ],
+  "_zkStateBundleSha256": "4ada1b6df5777cc5a774ca00ae85719a3f07daa173fc28c69edceeee97726720"
+}

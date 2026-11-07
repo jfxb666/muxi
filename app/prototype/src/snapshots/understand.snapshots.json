@@ -1,0 +1,110 @@
+{
+  "page": "understand",
+  "snapshots": [
+    {
+      "id": "understand-baseline",
+      "name": "Default Understand State",
+      "purpose": "Baseline page state: normal demo view, automatic pick mode, E12 selected, both cards with default selection (sub-3 and sub-8 active), no modals or settings drawer.",
+      "priority": "p0",
+      "state": {
+        "currentStep": 2,
+        "demoState": "normal",
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false,
+        "understandProgress": 12,
+        "isUnderstandRunning": false,
+        "isUnderstandStopped": false,
+        "understandNotice": "",
+        "isManualPickMode": false,
+        "isStartWaveformOpen": false,
+        "isEndWaveformOpen": false,
+        "card1SelectedState": "selected",
+        "card2SelectedState": "selected",
+        "selectedEpisodeId": "E12",
+        "activeSubtitleId": "sub-3",
+        "episodeFilter": "all"
+      }
+    },
+    {
+      "id": "understand-loading",
+      "name": "Concurrent Understanding Loading",
+      "purpose": "Loading state during model inference: progress bar + spinner overlay visible, demoState='loading', stop button enabled, subtitle timeline shows skeleton placeholders.",
+      "priority": "p0",
+      "state": {
+        "demoState": "loading",
+        "understandProgress": 8,
+        "isUnderstandRunning": true
+      }
+    },
+    {
+      "id": "understand-manual-pick",
+      "name": "Manual Pick Mode with Selection",
+      "purpose": "Manual curation mode active: selection buttons visible on both cards, user can toggle card1/card2 to 'selected'/'candidate', understandNotice provides feedback.",
+      "priority": "p1",
+      "state": {
+        "isManualPickMode": true,
+        "card1SelectedState": "candidate",
+        "card2SelectedState": "selected",
+        "understandNotice": "已切到手动挑选：可为精彩开头 / 最佳结尾指定「已选 / 候选」"
+      }
+    },
+    {
+      "id": "understand-waveform-expanded",
+      "name": "Waveform Panel Expanded",
+      "purpose": "User clicks 'Listen' button on first card to expand inline waveform visualization.",
+      "priority": "p1",
+      "state": {
+        "isStartWaveformOpen": true
+      }
+    },
+    {
+      "id": "understand-settings-drawer",
+      "name": "Settings Drawer Open",
+      "purpose": "Settings drawer overlay visible; shows material path, draft path, Jianying version, AI model configuration.",
+      "priority": "p1",
+      "state": {
+        "isSettingsOpen": true
+      }
+    },
+    {
+      "id": "understand-draft-modal",
+      "name": "Draft Confirmation Modal",
+      "purpose": "Draft confirmation modal overlaid; demoState='modal' triggers automatic opening of isDraftModalOpen.",
+      "priority": "p1",
+      "state": {
+        "demoState": "modal",
+        "isDraftModalOpen": true
+      }
+    },
+    {
+      "id": "understand-episode-filter-unused",
+      "name": "Episode List Filtered to Unused",
+      "purpose": "User toggles episode filter to 'unused'; left sidebar shows only E02, E07, E44 as grayed out.",
+      "priority": "p1",
+      "state": {
+        "episodeFilter": "unused"
+      }
+    },
+    {
+      "id": "understand-subtitle-focus",
+      "name": "Different Subtitle Selected",
+      "purpose": "User selects subtitle sub-8 from timeline; activeSubtitleId changes, affecting border/bg styling of that row and corresponding card highlight.",
+      "priority": "p2",
+      "state": {
+        "activeSubtitleId": "sub-8"
+      }
+    },
+    {
+      "id": "understand-stopped",
+      "name": "Understanding Stopped Manually",
+      "purpose": "User clicks 'Stop' button during loading; isUnderstandStopped flag set, status icon shows stopped state, notice confirms action.",
+      "priority": "p1",
+      "state": {
+        "isUnderstandRunning": false,
+        "isUnderstandStopped": true,
+        "understandNotice": "已停止并发理解，第 12/50 集结果已保留"
+      }
+    }
+  ],
+  "_zkStateBundleSha256": "de824c2f979866bcb31554f2f5ceb15802e58b7c8f0c6aac976ee39337a0aa5d"
+}

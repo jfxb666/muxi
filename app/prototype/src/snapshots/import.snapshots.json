@@ -1,0 +1,167 @@
+{
+  "page": "import",
+  "snapshots": [
+    {
+      "id": "import-baseline",
+      "name": "第 1 步 · 选择素材目录 (默认)",
+      "purpose": "评审素材拖拽区、4 段片尾均分预览与分步导航起点",
+      "priority": "p0",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 1,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-step2-probe",
+      "name": "第 2 步 · 探测与转码表",
+      "purpose": "评审探测结果表、转码列灰色小标签与共 33 集将生成副本提示",
+      "priority": "p0",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 2,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-step3-canvas",
+      "name": "第 3 步 · 画布尺寸选择",
+      "purpose": "评审两个互斥画布选项卡、推荐标记、混档说明与预计输出摘要",
+      "priority": "p0",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 3,
+        "canvasSize": "854×480",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-step4-copyright-confirmed",
+      "name": "第 4 步 · 版权已确认",
+      "purpose": "评审版权勾选行、绿色确认条与可点击的开始理解视频主按钮",
+      "priority": "p0",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 4,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": true,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-step4-copyright-pending",
+      "name": "第 4 步 · 版权未确认",
+      "purpose": "评审未勾选时的黄色提示与置灰的开始理解视频按钮",
+      "priority": "p1",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 4,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-loading-probe",
+      "name": "探测中加载态 (第 2 步)",
+      "purpose": "评审进度条与探测表格逐行淡入的加载视觉",
+      "priority": "p1",
+      "state": {
+        "currentStep": 1,
+        "demoState": "loading",
+        "importStep": 1,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-partial-warning",
+      "name": "部分成功黄条展开态",
+      "purpose": "评审 3 集跳过错误黄色提示条及其集号 E03 E17 E42 展开详情",
+      "priority": "p0",
+      "state": {
+        "currentStep": 1,
+        "demoState": "partial",
+        "importStep": 2,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": true,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-error-state",
+      "name": "素材目录报错态",
+      "purpose": "评审左侧整块红框错误卡片及重新选择目录引导",
+      "priority": "p1",
+      "state": {
+        "currentStep": 1,
+        "demoState": "error",
+        "importStep": 1,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": false,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": false,
+        "isDraftModalOpen": false
+      }
+    },
+    {
+      "id": "import-settings-drawer",
+      "name": "右上角设置抽屉滑出",
+      "purpose": "评审设置抽屉的三大分区及 AI 大模型连接测试界面",
+      "priority": "p1",
+      "state": {
+        "currentStep": 1,
+        "demoState": "normal",
+        "importStep": 1,
+        "canvasSize": "1280×720",
+        "copyrightConfirmed": false,
+        "hasMaterialSelected": true,
+        "hasEndingSelected": true,
+        "isPartialWarningExpanded": false,
+        "isSettingsOpen": true,
+        "isDraftModalOpen": false
+      }
+    }
+  ]
+}

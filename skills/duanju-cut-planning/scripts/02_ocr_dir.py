@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""02_ocr_dir.py — 多文件短剧素材：分片抽帧 + OCR（每帧一个时间戳）。
+
+与 video-content-extraction/scripts/02_extract.py 的分工：
+  * 那个是「单文件」脚本，OCR 时再 crop，适合 1 个视频；
+  * 这个是「一整个目录几十个分集」的批处理：crop 交给 ffmpeg，抽完即 OCR 即删帧，
+    支持 --part/--parts 多进程分片（两个进程各跑一半文件），并输出带文件号的中间件。
+
+用法（必须带两个环境变量，否则 onnxruntime 段错误）:
+    $env:OMP_NUM_THREADS="1"; $env:KMP_DUPLICATE_LIB_OK="TRUE"
+    & $VP 02_ocr_dir.py --dir <素材目录> --work <工作目录> --crop "1080:260:0:1200" --fps 2 --part 0 --parts 2
+
+输出: <work>/ocr_part{part}.txt   每行  "文件号|文件内秒|字幕文本"
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
+import numpy as np
+import cv2  # noqa: E402
+from rapidocr_onnxruntime import RapidOCR  # noqa: E402
+
+FFMPEG_CANDIDATES = [
+    r"C:\Users\Administrator\Downloads\ffmpeg-install\ffmpeg-9.0.1-essentials_build\bin\ffmpeg.exe",
+    r"C:\Users\Administrator\Downloads\ffmpeg-install\bin\ffmpeg.exe",
+]
+
+
+def find_ffmpeg(explicit=None):
+    if explicit and os.path.exists(explicit):
+        return explicit
+    p = shutil.which("ffmpeg")
+    if p:
+        return p
+    for c in FFMPEG_CANDIDATES:
+        if os.path.exists(c):
+            return c
+    sys.exit("找不到 ffmpeg：请用 --ffmpeg 指定绝对路径")
+
+
+def num_key(name):
+    m = re.search(r"(\d+)", os.path.splitext(name)[0])
+    return (int(m.group(1)) if m else 10 ** 9, name)
+
+
+def has_cjk(s):
+    return any("\u4e00" <= ch <= "\u9fff" for ch in s)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True, help="素材目录")
+    ap.add_argument("--work", required=True, help="工作目录（输出 ocr_part*.txt）")
+    ap.add_argument("--crop", default="1080:260:0:1200", help="ffmpeg crop=w:h:x:y，先 01_probe 定位字幕带")
+    ap.add_argument("--fps", type=float, default=2.0, help="抽帧帧率，字幕类建议 2")
+    ap.add_argument("--part", type=int, default=0)
+    ap.add_argument("--parts", type=int, default=1)
+    ap.add_argument("--min-score", type=float, default=0.4)
+    ap.add_argument("--allow-latin", action="store_true",
+                    help="允许非中文台词（英文剧必须开，否则 has_cjk 会过滤掉全部行）")
+    ap.add_argument("--ffmpeg", default=None)
+    ap.add_argument("--keep-frames", action="store_true")
+    args = ap.parse_args()
+
+    src = os.path.abspath(args.dir)
+    work = os.path.abspath(args.work)
+    os.makedirs(work, exist_ok=True)
+    files = sorted([f for f in os.listdir(src) if f.lower().endswith((".mp4", ".mov", ".mkv"))], key=num_key)
+    mine = [f for i, f in enumerate(files) if i % args.parts == args.part]
+    if not mine:
+        sys.exit("part %d 无文件可跑" % args.part)
+
+    ff = find_ffmpeg(args.ffmpeg)
+    eng = RapidOCR()
+    out_path = os.path.join(work, "ocr_part%d.txt" % args.part)
+    n_ok = n_frm = 0
+
+    with open(out_path, "w", encoding="utf-8") as out:
+        for f in mine:
+            n = num_key(f)[0]
+            d = os.path.join(work, "_frames", str(n))
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, exist_ok=True)
+            pat = os.path.join(d, "%05d.png")
+            subprocess.run([ff, "-y", "-v", "error", "-i", os.path.join(src, f),
+                            "-vf", "fps=%g,crop=%s" % (args.fps, args.crop),
+                            "-q:v", "2", pat], check=True)
+            imgs = sorted(os.listdir(d))
+            last = None
+            for i, im in enumerate(imgs):
+                t = (i + 0.5) / args.fps
+                res, _ = eng(os.path.join(d, im))
+                txt = ""
+                if res:
+                    parts = []
+                    for r in res:
+                        sc = float(r[2]) if isinstance(r[2], str) else r[2]
+                        if sc >= args.min_score and (args.allow_latin or has_cjk(r[1])):
+                            parts.append(r[1])
+                    txt = "".join(parts).replace(" ", "").strip()
+                if txt and txt != last:
+                    out.write("%d|%.1f|%s\n" % (n, t, txt))
+                    out.flush()
+                    last = txt
+                n_frm += 1
+            n_ok += 1
+            print("F%d done  frames=%d" % (n, len(imgs)), flush=True)
+            if not args.keep_frames:
+                shutil.rmtree(d, ignore_errors=True)
+
+    print("PART %d DONE  files=%d frames=%d -> %s" % (args.part, n_ok, n_frm, out_path))
+
+
+if __name__ == "__main__":
+    main()

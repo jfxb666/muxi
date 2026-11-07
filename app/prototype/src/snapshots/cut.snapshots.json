@@ -1,0 +1,90 @@
+{
+  "page": "cut",
+  "snapshots": [
+    {
+      "id": "cut-baseline",
+      "name": "Baseline: Auto Mode, All Passing",
+      "purpose": "Default cut page state: automatic scheduling mode, all validation checks passing, diagnostic collapsed, no modals, no audition/popover open.",
+      "priority": "p0",
+      "state": {
+        "isCutManualMode": false,
+        "isDiagnosticExpanded": false,
+        "isDraftModalOpen": false,
+        "activeEndingPopoverRowId": null,
+        "expandedAuditionRowId": null,
+        "fineTuneOffsetSec": 0
+      }
+    },
+    {
+      "id": "cut-manual-mode",
+      "name": "Manual Tune Mode",
+      "purpose": "Showcase manual fine-tuning mode active (opposite of auto scheduling). UI switches to manual controls, same validation state.",
+      "priority": "p1",
+      "state": {
+        "isCutManualMode": true,
+        "isDiagnosticExpanded": false,
+        "isDraftModalOpen": false,
+        "activeEndingPopoverRowId": null,
+        "expandedAuditionRowId": null,
+        "fineTuneOffsetSec": 0
+      }
+    },
+    {
+      "id": "cut-diagnostic-expanded",
+      "name": "Diagnostic Checklist Expanded",
+      "purpose": "Show expanded validation checklist with all 11 items visible at bottom. User can review and click failures to highlight rows.",
+      "priority": "p1",
+      "state": {
+        "isCutManualMode": false,
+        "isDiagnosticExpanded": true,
+        "isDraftModalOpen": false,
+        "activeEndingPopoverRowId": null,
+        "expandedAuditionRowId": null,
+        "fineTuneOffsetSec": 0
+      }
+    },
+    {
+      "id": "cut-draft-modal-open",
+      "name": "Draft Modal Confirmation",
+      "purpose": "Show draft modal overlay for user confirmation before generating Jianyuan project. Demonstrates modal branch.",
+      "priority": "p0",
+      "state": {
+        "isCutManualMode": false,
+        "isDiagnosticExpanded": false,
+        "isDraftModalOpen": true,
+        "activeEndingPopoverRowId": null,
+        "expandedAuditionRowId": null,
+        "fineTuneOffsetSec": 0
+      }
+    },
+    {
+      "id": "cut-audition-panel-open",
+      "name": "Audition Panel Expanded",
+      "purpose": "Show inline audition waveform and fine-tune controls for a specific cut row. User can adjust offset and save.",
+      "priority": "p1",
+      "state": {
+        "isCutManualMode": false,
+        "isDiagnosticExpanded": false,
+        "isDraftModalOpen": false,
+        "activeEndingPopoverRowId": null,
+        "expandedAuditionRowId": "cut-001",
+        "fineTuneOffsetSec": 0
+      }
+    },
+    {
+      "id": "cut-ending-popover-open",
+      "name": "Ending Selection Popover",
+      "purpose": "Show ending card selection popover for a row, allowing user to pick or redistribute endings.",
+      "priority": "p1",
+      "state": {
+        "isCutManualMode": false,
+        "isDiagnosticExpanded": false,
+        "isDraftModalOpen": false,
+        "activeEndingPopoverRowId": "cut-003",
+        "expandedAuditionRowId": null,
+        "fineTuneOffsetSec": 0
+      }
+    }
+  ],
+  "_zkStateBundleSha256": "f5029e41e4180fad55feb61d4a4ff9be53938ea7d0c9095a81ee1ea738693576"
+}

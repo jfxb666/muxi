@@ -1,0 +1,9 @@
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap");
+@import url("https://font.emtech.cc/css/chironHeiHK");
+
+:root {
+  --font-display: "Manrope", "chironHeiHK", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Manrope", "chironHeiHK", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-zh: "chironHeiHK", "PingFang SC", "Microsoft YaHei", sans-serif;
+}

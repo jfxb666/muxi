@@ -1,0 +1,11 @@
+{
+  "name": "视频内容识别与字幕提取",
+  "installedAt": 1790567670202,
+  "source": "marketplace",
+  "version": "1.0.0",
+  "skillId": "skill_2095223990518308864",
+  "description_zh": "视频内容识别与字幕/剧情提取 Skill。当用户发来一个视频文件（抖音/短剧/录屏/网剧等 mp4/mov/mkv），让我\"看、分析、识别、梳理剧情、提取字幕、写解说/分镜脚本\"时使用。核心能力：ffmpeg 抽帧 + OCR 提取内嵌字幕 + 剧情梳理。",
+  "description_en": "A skill for extracting subtitles and storylines from video files (mp4/mov/mkv). Use when the user asks to \"watch/analyze/identify/extract subtitles\" from a video, such as TikTok short dramas, screen recordings, or web series. Core capabilities include ffmpeg frame extraction, OCR subtitle extraction, and plot summarization.",
+  "iconSource": "letter:auto",
+  "installedContentHash": "sha256:6fb68f404fab0d0db189867f42a9b7e8c14a18ffd6b4e13dd7424738ce4ee4d2"
+}

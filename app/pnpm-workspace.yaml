@@ -1,0 +1,9 @@
+packages:
+  - "components"
+  - "business"
+  - "prototype"
+  - "lib/api-client-react"
+
+onlyBuiltDependencies:
+  - esbuild
+  - electron
