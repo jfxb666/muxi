@@ -36,8 +36,11 @@ PLAN_TSV_3ROWS = (
 )
 
 
-def fake_plan_builder(work_dir, spec):
-    """plan 步替身:写出 3 行 plan.tsv + 建稿 spec,返回 planner 警告。"""
+def fake_plan_builder(work_dir, spec, corrections=None):
+    """plan 步替身:写出 3 行 plan.tsv + 建稿 spec,返回 planner 警告。
+
+    签名与真 auto_planner.build_plan 一致:重试轮会带 corrections 重建。
+    """
     w = Path(work_dir)
     (w / "plan.tsv").write_text(PLAN_TSV_3ROWS, encoding="utf-8")
     (w / "spec_draft.json").write_text("{}", encoding="utf-8")
@@ -114,9 +117,10 @@ class RunStepsTestBase(unittest.TestCase):
     def emit(self, payload):
         self.events.append(dict(payload))
 
-    def run_ok(self, spec, runner=None, behavior=None):
+    def run_ok(self, spec, runner=None, behavior=None, plan_builder=None):
         runner = runner or FakeRunner(behavior=behavior)
-        result = rp.run_steps(spec, runner, self.emit, plan_builder=fake_plan_builder)
+        result = rp.run_steps(spec, runner, self.emit,
+                              plan_builder=plan_builder or fake_plan_builder)
         return runner, result
 
     def task_phases(self):
@@ -145,6 +149,8 @@ class TestStepOrderAndArgv(RunStepsTestBase):
         self.assertEqual(ocr[ocr.index("--work") + 1], spec["workDir"])
         self.assertEqual(ocr[ocr.index("--crop") + 1], "1080:260:0:1200")
         self.assertEqual(ocr[ocr.index("--fps") + 1], "2")
+        # 02 的 FFMPEG_CANDIDATES 写死别机器路径,必须显式传,不许它自己找
+        self.assertEqual(ocr[ocr.index("--ffmpeg") + 1], spec["ffmpegPath"])
 
         merge = runner.argvs_of("03_merge_ocr.py")[0]
         self.assertEqual(merge[merge.index("--work") + 1], spec["workDir"])
@@ -228,20 +234,38 @@ class TestProbeFailure(RunStepsTestBase):
 
 
 class TestValidateRetry(RunStepsTestBase):
-    def test_d_validate_second_round_pass(self):
+    def test_d_validate_replan_then_second_round_pass(self):
+        """第 1 轮违规 → adjust_after_report 出修正指令 → plan 真重建 → 第 2 轮过。
+
+        04 的判据读磁盘上的 plan.tsv:内容没变(重排没发生)就继续打回,
+        杜绝"同输入重验"的假重试。
+        """
         spec = make_spec(self.root)
-        state = {"n": 0}
+        builder_calls = []
+
+        def counting_builder(work_dir, spec_, corrections=None):
+            w = Path(work_dir)
+            builder_calls.append(corrections)
+            rows = PLAN_TSV_3ROWS if corrections is None else PLAN_TSV_3ROWS + (
+                "# replanned\n" if corrections else "")
+            (w / "plan.tsv").write_text(rows, encoding="utf-8")
+            (w / "spec_draft.json").write_text("{}", encoding="utf-8")
+            return []
 
         def behavior(script, argv, n):
             if script == "04_validate_plan.py":
-                state["n"] += 1
-                if state["n"] == 1:
-                    return 1, "❌ 违规 1 项:\n  - 单条 90s 低于下限", ""
+                plan_text = Path(argv[argv.index("--plan") + 1]).read_text(encoding="utf-8")
+                if "replanned" not in plan_text:
+                    return 1, "❌ 违规 1 项:\n  - 第4条 与上条重叠 66.0% > 65%（起点需后移 ≥1.1s 至 120.00）", ""
                 return 0, "✅ 通过:3 条", ""
             return 0, "", ""
 
-        runner, result = self.run_ok(spec, behavior=behavior)
+        runner, result = self.run_ok(spec, behavior=behavior, plan_builder=counting_builder)
         self.assertTrue(result["ok"], result)
+        # 初排一次 + 违规后带修正指令重排一次,且指令非空
+        self.assertEqual(len(builder_calls), 2)
+        self.assertIsNone(builder_calls[0])
+        self.assertTrue(builder_calls[1], "重排必须拿到非空修正指令")
         v4 = runner.argvs_of("04_validate_plan.py")
         self.assertEqual(len(v4), 2)
         for argv in v4:

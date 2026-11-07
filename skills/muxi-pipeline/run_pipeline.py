@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 _SKILLS_DIR = Path(__file__).resolve().parent.parent
@@ -236,7 +237,8 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
         total = len(files)
         ocr_argv = [py, str(_DUANJU_SCRIPTS / "02_ocr_dir.py"),
                     "--dir", material_dir, "--work", str(work),
-                    "--crop", str(spec["crop"]), "--fps", OCR_FPS]
+                    "--crop", str(spec["crop"]), "--fps", OCR_FPS,
+                    "--ffmpeg", str(spec["ffmpegPath"])]
         code, out, err = runner(ocr_argv, dict(env_base))
         if code != 0:
             raise StepFailure("ocr", "步骤 ocr 失败 (exit %d)" % code, err)
@@ -300,9 +302,16 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
                 break
             last_out = out or ""
             if rnd < MAX_VALIDATE_ROUNDS:
-                try:  # auto_planner 缺席/异常时直接重验(测试与降级场景)
+                try:
+                    # 终审不信任自己:解析违规 → 修正指令 → 重建 plan.tsv 再验;
+                    # auto_planner 缺席/异常时退化为原样重验(测试与降级场景)
                     import auto_planner
-                    auto_planner.adjust_after_report(last_out, rnd)
+                    inst = auto_planner.adjust_after_report(last_out, rnd)
+                    if inst:
+                        if plan_builder is not None:
+                            plan_builder(work, spec, corrections=inst)
+                        else:
+                            auto_planner.build_plan(work, spec, corrections=inst)
                 except Exception:
                     pass
         if not passed:
@@ -310,7 +319,8 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
                     if ("❌" in ln or "违规" in ln or "  - " in ln)]
             detail = "\n".join(viol) if viol else tail_lines(last_out, 40)
             raise StepFailure("validate",
-                              "校验 %d 轮未通过:\n%s" % (MAX_VALIDATE_ROUNDS, detail), "")
+                              "校验 %d 轮未通过:\n%s" % (MAX_VALIDATE_ROUNDS, detail),
+                              tail_lines(err, 200))
         emit(_payload("validate", "done", _BASE["draft"]))
 
         # ---- draft / verify(JY_SKILL_ROOT 注入)----
@@ -395,8 +405,13 @@ def main(argv=None):
     def emit(payload):
         print("PROGRESS " + json.dumps(payload, ensure_ascii=False), flush=True)
 
-    result = run_steps(spec, real_runner, emit,
-                       fallback_result_dir=str(spec_path.parent))
+    try:
+        result = run_steps(spec, real_runner, emit,
+                           fallback_result_dir=str(spec_path.parent))
+    except Exception as exc:  # 兜底:任何未预期异常也必须落 result.json
+        result = {"ok": False, "error": "产线异常退出: %s" % exc,
+                  "stderrTail": tail_lines(traceback.format_exc())}
+        write_result(spec.get("workDir") or spec_path.parent, result)
     return 0 if result.get("ok") else 1
 
 
