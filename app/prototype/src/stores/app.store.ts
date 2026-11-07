@@ -102,7 +102,6 @@ interface AppStoreState {
   toggleDraftModal: (open?: boolean) => void;
   togglePartialWarning: () => void;
   removeEndingSlot: (id: string) => void;
-  addEndingSlot: () => void;
   setImportStep: (step: 1 | 2 | 3 | 4) => void;
   setCanvasSize: (size: '1280×720' | '854×480') => void;
   toggleCopyright: () => void;
@@ -133,54 +132,12 @@ interface AppStoreState {
   testAiConnection: (simulateFailure?: boolean) => void;
   fetchAiModels: () => void;
   setRoleModel: (role: 'pick' | 'copy' | 'sub', model: string) => void;
+  /**
+   * 回填设置抽屉展示值(真实 config + envcheck),cut/import 页挂载时调用。
+   * 拿不到就保持「未检测/空」,不造默认路径。
+   */
+  loadSettingsInfo: () => Promise<void>;
 }
-
-const defaultEndings: EndingSlot[] = [
-  {
-    id: 'end-1',
-    name: '片尾 1',
-    subtitle: '反转留钩子',
-    thumb: 'https://images.unsplash.com/photo-1736262709302-63248af6b05e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    assignedTimelineCount: 4,
-    assignedNotice: '已用于第 1、2、3、4 条'
-  },
-  {
-    id: 'end-2',
-    name: '片尾 2',
-    subtitle: '热血打脸高燃',
-    thumb: 'https://images.unsplash.com/photo-1574027418597-ae941baf6b61?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    assignedTimelineCount: 4,
-    assignedNotice: '已用于第 5、6、7、8 条'
-  },
-  {
-    id: 'end-3',
-    name: '片尾 3',
-    subtitle: '虐心情感告白',
-    thumb: 'https://images.unsplash.com/photo-1622930416314-028272dc1650?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    assignedTimelineCount: 4,
-    assignedNotice: '已用于第 9、10、11、12 条'
-  },
-  {
-    id: 'end-4',
-    name: '片尾 4',
-    subtitle: '全剧完结高光',
-    thumb: 'https://images.unsplash.com/photo-1676427790486-9e27c941e94b?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-    assignedTimelineCount: 3,
-    assignedNotice: '已用于第 13、14、15 条'
-  }
-];
-
-const defaultSubtitles: SubtitleLine[] = [
-  { id: 'sub-1', ep: 'E12', timecode: 'F02 @ 04.2s', text: '沈总，请自重，我们早就没有任何关系了。', isHighlight: false },
-  { id: 'sub-2', ep: 'E12', timecode: 'F05 @ 08.1s', text: '当年若不是你弃我而去，又怎会有今天的局面？', isHighlight: false },
-  { id: 'sub-3', ep: 'E12', timecode: 'F07 @ 12.5s', text: '你是我见过最倔强的人，但今天你走不出这扇门！', isHighlight: true },
-  { id: 'sub-4', ep: 'E12', timecode: 'F11 @ 19.3s', text: '把协议签了，你名下的股份一分都不能少。', isHighlight: false },
-  { id: 'sub-5', ep: 'E12', timecode: 'F18 @ 28.0s', text: '我最后再说一次，立刻把保安叫过来！', isHighlight: false },
-  { id: 'sub-6', ep: 'E12', timecode: 'F24 @ 36.4s', text: '你以为顾老爷子还会像从前那样护着你吗？', isHighlight: false },
-  { id: 'sub-7', ep: 'E12', timecode: 'F31 @ 44.8s', text: '今天不管谁来，这份合同都必须在这里生效！', isHighlight: false },
-  { id: 'sub-8', ep: 'E12', timecode: 'F38 @ 54.1s', text: '再见了，这里本来就没有任何值得我留恋的东西。', isHighlight: true },
-  { id: 'sub-9', ep: 'E12', timecode: 'F43 @ 61.2s', text: '明天九点，海城国际法庭我们不见不散。', isHighlight: false }
-];
 
 export const useAppStore = create<AppStoreState>((set) => ({
   currentStep: 1,
@@ -191,22 +148,23 @@ export const useAppStore = create<AppStoreState>((set) => ({
   hasMaterialSelected: true,
   hasEndingSelected: true,
   isPartialWarningExpanded: true,
-  endingSlots: defaultEndings,
+  // 片尾槽:真实数据来自片尾库「按目录导入」(library.store);导入页仅展示,不造默认槽
+  endingSlots: [],
 
   importStep: 1,
   canvasSize: '1280×720',
   copyrightConfirmed: false,
 
-  understandProgress: 12,
+  understandProgress: 0,
   isUnderstandRunning: false,
   isManualPickMode: false,
   isStartWaveformOpen: false,
   isEndWaveformOpen: false,
   card1SelectedState: 'selected',
   card2SelectedState: 'selected',
-  selectedEpisodeId: 'E12',
-  activeSubtitleId: 'sub-3',
-  subtitleLines: defaultSubtitles,
+  selectedEpisodeId: '',
+  activeSubtitleId: '',
+  subtitleLines: [],
 
   isCutManualMode: false,
   timelineCuts: [],
@@ -222,9 +180,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
   highlightRowId: null,
   highlightPulseKey: 0,
 
-  settingsMaterialPath: 'D:\\Dramas\\RawAssets\\真假千金归来',
-  settingsDraftPath: 'D:\\JianYingPro\\Projects\\Drafts',
-  settingsJianyingVersion: '专业版 6.2.0',
+  // 设置抽屉展示值:初始空,loadSettingsInfo 时从真实 config/envcheck 回填
+  settingsMaterialPath: '',
+  settingsDraftPath: '',
+  settingsJianyingVersion: '未检测',
   settingsLogRetentionDays: 7,
   aiTestStatus: 'idle',
   aiTestMessage: '',
@@ -247,19 +206,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set((state) => {
       const next = state.endingSlots.filter((slot) => slot.id !== id);
       return { endingSlots: next };
-    }),
-  addEndingSlot: () =>
-    set((state) => {
-      const count = state.endingSlots.length + 1;
-      const newSlot: EndingSlot = {
-        id: `end-${count}`,
-        name: `片尾 ${count}`,
-        subtitle: '新增自定片尾',
-        thumb: 'https://images.unsplash.com/photo-1714201623945-0079e2150240?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80',
-        assignedTimelineCount: 2,
-        assignedNotice: `自动平衡分配`,
-      };
-      return { endingSlots: [...state.endingSlots, newSlot] };
     }),
   setImportStep: (step) => set({ importStep: step }),
   setCanvasSize: (size) => set({ canvasSize: size }),
@@ -345,21 +291,24 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set((s) => ({ highlightRowId: rowId, highlightPulseKey: s.highlightPulseKey + 1 })),
   clearHighlightRow: () => set({ highlightRowId: null }),
 
-  testAiConnection: (simulateFailure = false) => {
-    set({ aiTestStatus: 'testing', aiTestMessage: '正在发送心跳与鉴权验证包...' });
-    setTimeout(() => {
-      if (simulateFailure) {
-        set({
-          aiTestStatus: 'fail',
-          aiTestMessage: 'HTTP 401 | 鉴权失败，请检查 API Key 权限或模型配额',
-        });
-      } else {
-        set({
-          aiTestStatus: 'success',
-          aiTestMessage: 'HTTP 200 | 延迟 312ms | 返回："你好，我是智能剧目切片大模型，准备就绪"',
-        });
-      }
-    }, 700);
+  testAiConnection: () => {
+    // M2 无 AI 后端:如实告知,不模拟 HTTP 结果(cut/import 页设置抽屉同款)
+    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(产线为纯本地,无外部模型调用)' });
+  },
+  loadSettingsInfo: async () => {
+    if (!desktop) return;
+    try {
+      const config = await desktop.getConfig();
+      set({
+        settingsMaterialPath: config.paths?.materialRoot || '未设置',
+        settingsDraftPath: config.paths?.draftOutput || '未设置',
+      });
+      const env = await desktop.envCheck({});
+      const jy = env.checks?.find((c) => c.id === 'jianying');
+      if (jy) set({ settingsJianyingVersion: jy.detail });
+    } catch {
+      // 环境信息拿不到就保持「未检测」,不造值
+    }
   },
   fetchAiModels: () => {
     set({ aiModelListOpen: true });

@@ -329,6 +329,8 @@ const checkBgmSets = (a, ctx) => {
     return makeItem(id, label, 'warn', 'coverage.json 无分集音频数据(数据缺失)');
   }
   if (coverage.all_bgm === true) {
+    // 偏离 PRD §17.2(PRD 对 BGM 集整体定为警告):整剧无人声时音频句尾判据全局失效,
+    // 出片必切半句,属阻断级,故收紧为 fail(单/少数 BGM 集仍按 PRD 给 warn)。
     return makeItem(
       id,
       label,
@@ -399,7 +401,8 @@ const checkFpsMix = (a) => {
   );
 };
 
-/** 5. ending-portrait 竖屏片尾缺失:画布竖屏而片尾无竖屏 → fail。 */
+/** 5. ending-portrait 竖屏片尾缺失:画布竖屏而片尾无竖屏 → fail。
+ * 偏离 PRD §17.2(该项 PRD 定为警告):竖屏素材配横屏片尾会直接破坏片尾画幅,属阻断级,故收紧为 fail。 */
 const checkEndingPortrait = (a, ctx) => {
   const id = 'ending-portrait';
   const label = '竖屏片尾缺失';
@@ -495,7 +498,8 @@ const checkDisk = (ctx) => {
 // 各检查项(编排 3 项)
 // ---------------------------------------------------------------------------
 
-/** 8. dup-endings 结尾句重复:plan.rows 的 endq 两两相同 → fail 列条号。 */
+/** 8. dup-endings 结尾句重复:plan.rows 的 endq 两两相同 → fail 列条号。
+ * 偏离 PRD §17.3(PRD 定为警告+兜底重排候选):M2 无候选重排通道,重复结尾句只能靠建稿前阻断,故收紧为 fail。 */
 const checkDupEndings = (a) => {
   const id = 'dup-endings';
   const label = '结尾句重复';
@@ -619,6 +623,8 @@ const checkTailReuse = (a) => {
   const usedCount = a.rows.length - unassigned;
   const avg = usedCount / counts.size;
   const head = `片尾 t${pairs[0][0]} 被引用 ${maxCount} 次/段(最高),平均 ${avg.toFixed(1)} 次/段,共 ${counts.size} 段被引用`;
+  // 口径偏离 PRD §14.2(「每段平均引用 ≤6」):判级用最高单段次数而非平均——
+  // 平均达标但单段爆表(如 12 条全堆一段)同样会被平台判重,单段峰值才是判重风险面;平均值在 detail 里如实展示。
   if (maxCount > TAIL_REUSE_FAIL) {
     return makeItem(
       id,

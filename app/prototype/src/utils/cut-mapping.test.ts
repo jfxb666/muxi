@@ -115,3 +115,11 @@ test('fmtMMSS: mm:ss 与无效值 —', () => {
   assert.equal(fmtMMSS(-1), '—');
   assert.equal(fmtMMSS(Number.NaN), '—');
 });
+
+test('endingSeg:tail 列派生数字段号,与 spec_draft.json rows[].ending 同型', () => {
+  const row = (tail: string) => ({ no: 1, start: 0, end: 120, tail, title: 't', open: 'a', endq: 'b' });
+  assert.equal(buildTimelineCuts([row('t1')], files)[0]?.endingSeg, 1);
+  assert.equal(buildTimelineCuts([row('t6')], files)[0]?.endingSeg, 6);
+  assert.equal(buildTimelineCuts([row('')], files)[0]?.endingSeg, null);
+  assert.equal(buildTimelineCuts([row('x9')], files)[0]?.endingSeg, null);
+});

@@ -68,6 +68,8 @@ export interface TimelineCut {
   endq: string;
   /** 片尾段号(plan.tsv tail 列);空串 = 未分配 */
   tail: string;
+  /** tail 的数字形式("t1" → 1,与 spec_draft.json rows[].ending 一致);未分配为 null */
+  endingSeg: number | null;
   title: string;
   // —— 展示投影(推导值)——
   id: string;
@@ -126,6 +128,7 @@ export function buildTimelineCuts(rows: PlanRow[], files: OffsetsFile[]): Timeli
       open: row.open,
       endq: row.endq,
       tail: row.tail,
+      endingSeg: /^t\d+$/.test(row.tail) ? Number(row.tail.slice(1)) : null,
       title: row.title,
       id,
       index,

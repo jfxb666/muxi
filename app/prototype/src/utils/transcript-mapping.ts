@@ -98,17 +98,20 @@ export function formatFileAt(files: OffsetsFile[], t: number): string {
 }
 
 /**
- * 集列表 ← offsets.files 派生:每集统计被 plan 行引用的次数(起点集或终点集各计 1)。
- * offsets 缺失时返回空列表(页面显示「无集数据」)。
+ * 集列表 ← offsets.files 派生:每集统计被 plan 行区间覆盖的次数
+ * (起→终之间的每个文件都算被该条引用,与剪辑页「已用集数」的区间口径一致,
+ *  避免跨集切点的中间集被误标「未用」)。offsets 缺失时返回空列表。
  */
 export function episodesOf(artifacts: PipelineArtifacts | null): EpisodeInfo[] {
   const files = artifacts?.offsets?.files ?? [];
   const planRows = artifacts?.plan?.rows ?? [];
   const usedCounts = new Map<number, number>();
   for (const row of planRows) {
-    for (const t of [row.start, row.end]) {
-      const loc = locateAbsSecond(files, t);
-      if (loc) usedCounts.set(loc.n, (usedCounts.get(loc.n) ?? 0) + 1);
+    const startLoc = locateAbsSecond(files, row.start);
+    const endLoc = locateAbsSecond(files, Math.max(row.start, row.end - 0.001));
+    if (!startLoc || !endLoc) continue;
+    for (let n = startLoc.n; n <= endLoc.n; n += 1) {
+      usedCounts.set(n, (usedCounts.get(n) ?? 0) + 1);
     }
   }
   return files

@@ -176,12 +176,12 @@ export interface SubsRow {
   text: string;
 }
 
-/** spec_draft.json 一行草稿切点:file 是集号,at_s 是文件内秒 */
+/** spec_draft.json 一行草稿切点:file 是集号,at_s 是文件内秒;ending 是片尾段号(int,与 plan.tsv tail 列 "tN" 对应) */
 export interface SpecDraftRow {
   idx: number;
   start: { file: number; at_s: number };
   end: { file: number; at_s: number };
-  ending: string;
+  ending: number;
   expected_s: number;
 }
 

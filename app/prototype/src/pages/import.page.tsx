@@ -36,6 +36,16 @@ import {
 
 type WizardStep = 1 | 2 | 3 | 4;
 
+/** 探测表一行:来自真实 probeDirectory 结果;未探测时表格显示空态,不造假 */
+interface EpisodeRow {
+  ep: string;
+  duration: string;
+  resolution: string;
+  fps: string;
+  copy: boolean;
+  ok: boolean;
+}
+
 const WIZARD_STEPS: { id: WizardStep; label: string }[] = [
   { id: 1, label: '素材导入' },
   { id: 2, label: '探测与转码' },
@@ -63,6 +73,7 @@ export default function ImportPage() {
    * 浏览器预览时保持既有的演示数据（nativeProbe 停在 idle）。
    */
   const [materialDir, setMaterialDir] = useState('');
+  const [nativeRows, setNativeRows] = useState<EpisodeRow[]>([]);
   const [nativeProbe, setNativeProbe] = useState<{
     state: 'idle' | 'probing' | 'done' | 'error';
     message: string;
@@ -132,17 +143,24 @@ export default function ImportPage() {
       total: result.episodes.length,
       episodes: result.episodes.length,
     });
+    // 探测表数据源:逐集真实 ffprobe 结果(转码与否由产线在排条/建稿阶段决定,此处不预设)
+    setNativeRows(result.episodes.map((episode, i) => {
+      const probe = result.probes?.[i];
+      return {
+        ep: episode.name,
+        duration: probe?.ok ? probe.durationText || '—' : '—',
+        resolution: probe?.ok ? probe.widthHeightText || '—' : '探测失败',
+        fps: probe?.ok ? probe.fpsText || '—' : '—',
+        copy: false,
+        ok: probe?.ok ?? false,
+      };
+    }));
     goToStep(2);
   };
 
   const flashToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 2200);
-  };
-
-  const handleAddEnding = () => {
-    store.addEndingSlot();
-    flashToast(`已新增片尾 ${store.endingSlots.length + 1}，分配预览已自动均分`);
   };
 
   const handleRemoveEnding = (id: string, name: string) => {
@@ -170,19 +188,8 @@ export default function ImportPage() {
     if (step === 3) navigateTo('cut');
   };
 
-  // Mock detected episodes
-  const episodes = [
-    { ep: 'E01', duration: '01:12', resolution: '1280×720', fps: '24fps', copy: true },
-    { ep: 'E02', duration: '01:08', resolution: '854×480', fps: '30fps', copy: false },
-    { ep: 'E03', duration: '01:15', resolution: '1280×720', fps: '25fps', copy: true },
-    { ep: 'E04', duration: '01:04', resolution: '1280×720', fps: '24fps', copy: false },
-    { ep: 'E05', duration: '00:59', resolution: '1280×720', fps: '30fps', copy: true },
-    { ep: 'E06', duration: '01:10', resolution: '1280×720', fps: '24fps', copy: true },
-    { ep: 'E07', duration: '01:02', resolution: '854×480', fps: '25fps', copy: false },
-    { ep: 'E08', duration: '01:18', resolution: '1280×720', fps: '24fps', copy: true },
-  ];
-
-  const skippedEpisodes = ['E03', 'E17', 'E42'];
+  // 探测行:第 1 步真实探测结果;未探测时为空(表格/预览显示空态)
+  const episodes = nativeRows;
 
   const isReady = store.hasMaterialSelected && store.endingSlots.length > 0;
   const isErrorMode = store.demoState === 'error';
@@ -382,37 +389,6 @@ export default function ImportPage() {
           </div>
         )}
 
-        {/* Partial Success Warning Banner (when in partial mode) */}
-        {isPartialMode && (
-          <div className="bg-status-warning/10 text-status-warning border border-status-warning/30 px-base py-tight rounded-md flex flex-col gap-micro shadow-sm animate-in fade-in duration-150">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-tight text-caption font-medium">
-                <AlertTriangle className="w-4 h-4 text-status-warning shrink-0" />
-                <span>3 集无法读取或格式异常，已自动跳过转码</span>
-              </div>
-              <button
-                type="button"
-                onClick={store.togglePartialWarning}
-                className="text-caption flex items-center gap-micro text-status-warning/80 hover:text-status-warning hover:underline"
-              >
-                <span>{store.isPartialWarningExpanded ? '收起集号' : '展开查看集号'}</span>
-                {store.isPartialWarningExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-            {store.isPartialWarningExpanded && (
-              <div className="flex items-center gap-tight pt-micro border-t border-status-warning/20 text-micro font-mono text-status-warning/90">
-                <span>跳过集号详情：</span>
-                {skippedEpisodes.map((ep) => (
-                  <span key={ep} className="px-micro py-micro bg-status-warning/20 rounded border border-status-warning/30">
-                    {ep}
-                  </span>
-                ))}
-                <span className="text-text-muted ml-snug">(建议检查原片是否被其他播放器占用锁定)</span>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Work Area Split: Left 60% Material / Right 40% Endings */}
         <div className="flex-1 flex gap-base min-h-[580px]">
           {/* Left 60%: Step-conditional Work Area */}
@@ -534,8 +510,7 @@ export default function ImportPage() {
                 <div className="px-base py-tight border-b border-status-warning/25 bg-status-warning/[0.06] flex items-start gap-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-status-warning mt-micro shrink-0" />
                   <span className="text-micro text-text-secondary leading-relaxed flex-1 min-w-0">
-                    预检 4 项警告已按兜底执行：E08/E23/E31/E47 对齐裁切 2px（副本单独存放、不可删） · 片尾 2 等比缩放留边 ·
-                    E26 人声包络 3.7% 不可收口（回退字幕分组） · E02/E07/E14 帧率不同，切点按源片时间码。
+                    预检 10 项由产线产物实算(分辨率/片尾/BGM/帧率/重叠等);未运行产线时各项如实显示「数据缺失」,不预设结论。
                   </span>
                   <button
                     type="button"
@@ -558,7 +533,7 @@ export default function ImportPage() {
                       </div>
                     )}
                   </div>
-                  <div className="text-micro text-text-muted">共 33 集将生成副本，不改原片</div>
+                  <div className="text-micro text-text-muted">{episodes.length > 0 ? `共 ${episodes.length} 个分集;是否生成归一化副本由产线按画幅混档决定` : '未探测:先在第 1 步选择素材目录'}</div>
 
                   {isLoadingMode && (
                     <div className="h-[3px] w-full bg-surface-elevated rounded-full overflow-hidden mt-micro">
@@ -581,6 +556,11 @@ export default function ImportPage() {
 
                 {/* Table Scroll Rows */}
                 <div className="flex-1 overflow-y-auto divide-y divide-border-subtle font-mono text-caption">
+                  {episodes.length === 0 && (
+                    <div className="px-base py-comfortable text-center text-text-muted font-sans">
+                      未探测:第 1 步选择素材目录后,这里显示逐集真实 ffprobe 结果
+                    </div>
+                  )}
                   {episodes.map((ep, idx) => (
                     <div
                       key={ep.ep}
@@ -602,7 +582,7 @@ export default function ImportPage() {
                             将生成副本
                           </span>
                         ) : (
-                          <span className="text-text-muted text-micro font-sans">— 原画直出</span>
+                          <span className="text-text-muted text-micro font-sans" title="是否生成归一化副本由产线按画幅混档决定">按产线归一化</span>
                         )}
                         <button
                           type="button"
@@ -759,16 +739,11 @@ export default function ImportPage() {
                   </div>
                 ))}
 
-                {/* Add Ending Slot Button */}
-                <button
-                  type="button"
-                  onClick={handleAddEnding}
-                  className="h-[126px] border border-dashed border-border-strong hover:border-brand-primary rounded-lg flex flex-col items-center justify-center text-text-muted hover:text-brand-primary bg-surface-raised/30 hover:bg-surface-raised transition-colors gap-micro"
-                >
-                  <Plus className="w-5 h-5" />
-                  <span className="text-caption font-medium">添加片尾</span>
-                  <span className="text-micro text-text-muted">支持 MP4/MOV 格式</span>
-                </button>
+                {/* 片尾素材的真实导入入口在片尾库(按目录导入);此处只展示已导入结果 */}
+                <div className="h-[126px] border border-dashed border-border-subtle rounded-lg flex flex-col items-center justify-center text-text-muted bg-surface-raised/30 gap-micro">
+                  <span className="text-caption">在「片尾库」按目录导入</span>
+                  <span className="text-micro text-text-muted">导入后此处显示真实片尾段,不造演示槽</span>
+                </div>
               </div>
 
               {/* 片尾引用规则（不写死任何比例） */}
@@ -1009,35 +984,8 @@ export default function ImportPage() {
             </p>
 
             {previewEp.copy && (
-              <div className="shrink-0 bg-surface-base border border-border-subtle rounded-xl p-snug flex flex-col gap-snug">
-                <div className="flex items-center justify-between gap-snug">
-                  <span className="text-caption font-semibold text-text-primary">转码前后抽样帧</span>
-                  <span className="text-micro font-mono text-text-muted">
-                    {previewEp.resolution} → 1280×720
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-snug">
-                  {[
-                    { label: '转码前', style: { filter: 'contrast(0.92) saturate(0.88) brightness(0.94)' } },
-                    { label: '转码后', style: { filter: 'contrast(1.06) saturate(1.05) brightness(1.02)' } },
-                  ].map((item) => (
-                    <figure key={item.label} className="flex flex-col gap-micro min-w-0">
-                      <img
-                        src="https://images.unsplash.com/photo-1714201624928-d77515c6ffc8?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=400&q=80"
-                        alt={item.label}
-                        className="w-full aspect-video object-cover rounded-md border border-border-subtle"
-                        style={item.style}
-                      />
-                      <figcaption className="text-micro text-text-muted flex items-center justify-between font-mono">
-                        <span>{item.label}</span>
-                        <span>{item.label === '转码前' ? '854×480' : '1280×720'}</span>
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-                <p className="text-micro text-text-muted leading-relaxed">
-                  抽样帧对比为模拟：原型不接 ffmpeg，用同一张帧做亮度/对比度近似表现转码差异；真实转码在探测步骤执行。
-                </p>
+              <div className="shrink-0 bg-surface-base border border-border-subtle rounded-xl p-snug">
+                <span className="text-micro text-text-muted">未接:转码前后帧对比(M3 随归一化链路提供,不造模拟帧)</span>
               </div>
             )}
           </aside>

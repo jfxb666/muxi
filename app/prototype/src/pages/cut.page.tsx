@@ -51,6 +51,7 @@ export default function CutPage() {
   // 挂载即拉 M1 产线真数据(浏览器直开 / 未运行产线自动降级为空态)
   React.useEffect(() => {
     void store.loadFromArtifacts();
+    void store.loadSettingsInfo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -275,7 +276,7 @@ export default function CutPage() {
   const activeCut = playerRowId ? cuts.find((c) => c.id === playerRowId) ?? null : null;
   // 片尾段只读展示:plan 行 tail 列 + specDraft 对应 ending 段的 expected_s(不再造分配算法)
   const expectedEndingSec = activeCut?.tail
-    ? store.specDraftRows.find((r) => r.ending === activeCut.tail)?.expected_s ?? null
+    ? store.specDraftRows.find((r) => r.ending === activeCut.endingSeg)?.expected_s ?? null
     : null;
 
   return (
@@ -795,14 +796,6 @@ export default function CutPage() {
                 </span>
               )}
               <div className="flex items-center gap-micro">
-                <button
-                  type="button"
-                  onClick={() => store.toggleDraftModal(true)}
-                  className="ui-btn ui-btn--secondary flex-1"
-                  title="演示查看确认弹窗"
-                >
-                  弹窗演示
-                </button>
                 <button
                   type="button"
                   disabled={!isAllPassed}

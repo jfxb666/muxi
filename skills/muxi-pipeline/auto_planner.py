@@ -528,12 +528,16 @@ def pick_canvas_fps(files):
 
 
 def write_plan_tsv(path, rows):
+    def _clean(v):
+        # title 由 draftName 拼接而来,draftName 含制表符/换行会错位 TSV 列,统一压平
+        return str(v).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("no\tstart\tend\ttail\ttitle\topen\tendq\n")
         for r in rows:
             f.write("%d\t%.2f\t%.2f\t%s\t%s\t%s\t%s\n"
-                    % (r["no"], r["start"], r["end"], r["tail"], r["title"],
-                       r["open"], r["endq"]))
+                    % (r["no"], r["start"], r["end"], r["tail"], _clean(r["title"]),
+                       _clean(r["open"]), _clean(r["endq"])))
 
 
 def _sibling_ffprobe(ff):
