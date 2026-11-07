@@ -5,6 +5,7 @@ import { DraftModal } from '@components/draft-modal';
 import { ComposePreview } from '../components/compose-preview';
 import { Preflight } from '../components/preflight';
 import { VideoPreview } from '../components/video-preview';
+import { PipelineRun } from '../components/pipeline-run';
 import { Toast } from '../components/ui/toast';
 import { navigateTo } from '../core/navigation';
 import { useAppStore } from '../stores/app.store';
@@ -528,7 +529,8 @@ export default function ImportPage() {
                 </div>
               </div>
             ) : effectiveStep === 2 ? (
-              /* ── Step 2 · 探测与转码 ── */
+              /* ── Step 2 · 探测与转码(探测表 + 「生成切点 → 建稿」真跑区块) ── */
+              <>
               <div className="flex-1 bg-surface-base border border-border-subtle rounded-xl overflow-hidden flex flex-col shadow-sm">
                 {/* 预检兜底标注：开跑前预检的结论会落到结果里 */}
                 <div className="px-base py-tight border-b border-status-warning/25 bg-status-warning/[0.06] flex items-start gap-snug">
@@ -621,6 +623,8 @@ export default function ImportPage() {
                   ))}
                 </div>
               </div>
+              <PipelineRun materialDir={materialDir} />
+              </>
             ) : effectiveStep === 3 ? (
               /* ── Step 3 · 画布尺寸 ── */
               <div className="flex-1 bg-surface-base border border-border-subtle rounded-xl p-base flex flex-col gap-base shadow-sm overflow-y-auto">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTopbar } from '@components/app-topbar';
 import { usePrefersReducedMotion } from '@components/motion';
+import { desktop, type DesktopEnvCheckReport } from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
 import {
   useSettingsStore,
@@ -89,6 +90,34 @@ const TEST_OUTCOME_TITLE: Record<
 const INPUT_CLASS = 'ui-field';
 const LABEL_CLASS = 'text-caption text-text-secondary';
 const SECONDARY_BTN = 'ui-btn ui-btn--secondary';
+
+/* 环境检测项中文标签:后端给的 label 基本是英文 id,显示时映射;映射不到回退后端 label / 原始 id */
+const ENV_CHECK_LABEL: Record<string, string> = {
+  jianying: '剪映安装',
+  'jianying-draft-root': '剪映草稿目录',
+  ffmpeg: 'ffmpeg',
+  ffprobe: 'ffprobe',
+  python: 'Python 解释器',
+  'python-venv-packages': '产线依赖包',
+  'dir-material': '素材目录',
+  'dir-ending': '片尾目录',
+  'dir-draft': '草稿输出目录',
+  disk: '磁盘空间',
+  'ocr-env': 'OCR 运行时参数',
+};
+
+/* 红黄绿三态:状态点与文字都用语义 token 色 */
+const ENV_STATUS_DOT: Record<'pass' | 'warn' | 'fail', string> = {
+  pass: 'bg-status-success',
+  warn: 'bg-status-warning',
+  fail: 'bg-status-error',
+};
+
+const ENV_STATUS_TEXT: Record<'pass' | 'warn' | 'fail', string> = {
+  pass: 'text-status-success',
+  warn: 'text-status-warning',
+  fail: 'text-status-error',
+};
 
 export default function SettingsPage() {
   /* 单次订阅（useShallow）：避免每次渲染重建对象导致的多余订阅更新 */
@@ -180,6 +209,25 @@ export default function SettingsPage() {
   const [keyDraft, setKeyDraft] = useState('');
   const [modelQuery, setModelQuery] = useState('');
   const [keyFocused, setKeyFocused] = useState(false);
+
+  /* 环境检测(桌面壳 envCheck,同步 spawn 剪映/ffmpeg/python,约 1-2 秒;结果只留在本页) */
+  const [envReport, setEnvReport] = useState<DesktopEnvCheckReport | null>(null);
+  const [envBusy, setEnvBusy] = useState(false);
+  const [envError, setEnvError] = useState('');
+
+  const runEnvCheck = async () => {
+    if (!desktop?.envCheck || envBusy) return;
+    setEnvBusy(true);
+    setEnvError('');
+    try {
+      const report = await desktop.envCheck({});
+      setEnvReport(report);
+    } catch (err) {
+      setEnvError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setEnvBusy(false);
+    }
+  };
 
   /* 减弱动效偏好（滑动指示条 / 动画类据此关闭） */
   const prefersReduced = usePrefersReducedMotion();
@@ -447,6 +495,85 @@ export default function SettingsPage() {
                       <span className="text-text-muted leading-relaxed">
                         请先安装 ffmpeg 并把它加入 PATH，或用上面的「手动指定 ffmpeg 路径」选中 ffmpeg.exe（同目录下的 ffprobe.exe 会自动带上）。探测分集与媒体信息都依赖它。
                       </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* 环境检测:一次性体检剪映 / ffmpeg / Python / 目录 / 磁盘,红黄绿汇总(桌面壳 envCheck) */}
+              <div className="flex flex-col gap-micro">
+                <div className="flex items-center justify-between gap-base">
+                  <label className={LABEL_CLASS}>环境检测</label>
+                  <button
+                    type="button"
+                    onClick={() => void runEnvCheck()}
+                    disabled={envBusy || !desktop?.envCheck}
+                    className={SECONDARY_BTN}
+                  >
+                    运行检测
+                  </button>
+                </div>
+                <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
+                  {!desktop?.envCheck && (
+                    <span className="text-text-muted">
+                      未接：需在桌面应用内运行
+                    </span>
+                  )}
+                  {desktop?.envCheck && envBusy && (
+                    <span className="text-text-muted flex items-center gap-micro">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      正在检测环境…（同步探测剪映 / ffmpeg / Python / 目录 / 磁盘，约 1-2 秒）
+                    </span>
+                  )}
+                  {desktop?.envCheck && !envBusy && !envReport && !envError && (
+                    <span className="text-text-muted">
+                      点「运行检测」体检本机环境；结果只读，不会写配置
+                    </span>
+                  )}
+                  {envError && (
+                    <span className="text-status-error flex items-center gap-micro">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      检测失败：{envError}
+                    </span>
+                  )}
+                  {envReport && !envBusy && (
+                    <>
+                      {/* 顶部汇总：按 worst 给一句结论（pass=就绪 / warn=警告 / fail=失败） */}
+                      <span
+                        className={`flex items-center gap-micro font-medium ${ENV_STATUS_TEXT[envReport.summary.worst]}`}
+                      >
+                        {envReport.summary.worst === 'pass' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {envReport.summary.worst === 'pass'
+                          ? '环境就绪'
+                          : envReport.summary.worst === 'warn'
+                            ? `有警告 ${envReport.summary.warn} 项`
+                            : `有失败 ${envReport.summary.fail} 项`}
+                      </span>
+                      {/* 逐项红黄绿：状态点 + 中文标签 + detail 小字 */}
+                      <div className="flex flex-col divide-y divide-border-subtle">
+                        {envReport.checks.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-start gap-snug py-micro first:pt-0 last:pb-0"
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full mt-micro shrink-0 ${ENV_STATUS_DOT[item.status]}`}
+                            />
+                            <span
+                              className={`w-[110px] shrink-0 font-medium ${ENV_STATUS_TEXT[item.status]}`}
+                            >
+                              {ENV_CHECK_LABEL[item.id] ?? item.label ?? item.id}
+                            </span>
+                            <span className="text-micro text-text-muted leading-relaxed break-all min-w-0 flex-1">
+                              {item.detail}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </>
                   )}
                 </div>
