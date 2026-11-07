@@ -1,3 +1,4 @@
+import type { FunctionRegion } from '@supabase/supabase-js';
 import type { WorkspaceSupabaseClient } from './client';
 
 export interface SupabaseFunctionInvokeOptions {
@@ -16,7 +17,7 @@ export async function invokeSupabaseFunction<TResponse>(
     method: options.method,
     headers: options.headers,
     body: options.body as Record<string, unknown> | undefined,
-    region: options.region,
+    region: options.region as FunctionRegion | undefined,
   });
   if (error) throw error;
   return data as TResponse;
