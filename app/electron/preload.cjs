@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('desktop', {
   pipelineCancel: () => ipcRenderer.invoke('desktop:pipeline-cancel'),
   envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
 
+  /** 绝对路径 → media:/// 播放 URL(主进程过白名单;拒绝时 {ok:false, reason}) */
+  mediaUrl: (filePath) => ipcRenderer.invoke('desktop:media-url', filePath),
+
   openPath: (target) => ipcRenderer.invoke('desktop:open-path', target),
 
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),

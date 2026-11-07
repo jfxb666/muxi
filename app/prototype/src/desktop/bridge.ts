@@ -167,6 +167,16 @@ export interface DesktopAppInfo {
   dev: boolean;
 }
 
+/**
+ * desktop:media-url 结果:ok 时 url 供 <video src> 使用(media:/// 协议);
+ * 拒绝时 reason 是主进程白名单码(empty-roots/empty-path/traversal/drive-mismatch/outside-roots)。
+ */
+export interface DesktopMediaUrlResult {
+  ok: boolean;
+  url?: string;
+  reason?: string;
+}
+
 export interface DesktopBridge {
   platform: string;
   initialConfig: DesktopConfig | null;
@@ -192,6 +202,7 @@ export interface DesktopBridge {
   pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
   pipelineCancel(): Promise<boolean>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
+  mediaUrl(absPath: string): Promise<DesktopMediaUrlResult>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;

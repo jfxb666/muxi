@@ -1,8 +1,9 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const { ConfigStore } = require('./lib/config.cjs');
 const {
@@ -13,6 +14,12 @@ const {
 } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
 const envcheck = require('./lib/envcheck.cjs');
+const {
+  buildMediaUrl,
+  decodeMediaUrl,
+  guessContentTypeFromPath,
+  isAllowedMediaPath,
+} = require('./lib/media-protocol.cjs');
 
 const APP_NAME = '短剧切片工具';
 /** Windows 上 userData 目录按这个名字落盘：%APPDATA%/ShortDramaSlicer */
@@ -32,6 +39,32 @@ const PAGE_TITLES = {
 
 const DEV_URL = process.env.ELECTRON_START_URL || '';
 const RENDERER_HTML = path.resolve(__dirname, '../prototype/dist/desktop.html');
+
+// ---- media:// 自定义协议(T10)----
+// dev 渲染层在 http://localhost:3000,<video src="file:///..."> 会被 webSecurity 拦;
+// 让渲染层拿 media:/// URL,由主进程校验白名单后回源 file://。
+// Electron 33 行为依据(以 node_modules/electron@33.4.11/electron.d.ts 为准):
+// - registerSchemesAsPrivileged 必须在 app.ready 之前调用;privileges.stream 让 <video>
+//   可流式播放(支持 Range 拖进度条),supportFetchAPI 允许渲染层 fetch 该 scheme。
+// - protocol.handle(Electron >= 25)收标准 Request、返回 Response | Promise<Response>。
+// - net.fetch 默认可请求 file: 走内置 file 协议实现(支持 Range);handler 里 fetch 的
+//   是 file:// 而非自定义协议,不存在递归,也无需 bypassCustomProtocolHandlers。
+// 必须在模块加载期(app.ready 前)注册,放 createWindow 之后就来不及了。
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'media', privileges: { stream: true, supportFetchAPI: true } },
+]);
+
+/**
+ * 威胁模型:渲染层代码等同于第三方页面代码,一旦被注入,这段白名单就是最后一道防线。
+ * media:// handler 与 desktop:media-url IPC 都只认下面四个配置根,防止任意读盘。
+ */
+const collectMediaRoots = (config) => {
+  const paths = (config && config.paths) || {};
+  const pipeline = (config && config.pipeline) || {};
+  return [paths.materialRoot, paths.endingRoot, pipeline.lastWorkDir, paths.draftOutput]
+    .map((root) => (typeof root === 'string' ? root.trim() : ''))
+    .filter(Boolean);
+};
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
@@ -105,6 +138,48 @@ const createWindow = () => {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+  });
+};
+
+/**
+ * media:// 协议 handler(须在 app.ready 后调用;URL 契约见 lib/media-protocol.cjs 文件头)。
+ * 每个请求都重新过白名单——roots 从 config 实时取,改配置不用重启。
+ * 白名单是安全边界:decodeMediaUrl 拿回的路径必须经 isAllowedMediaPath,才允许回源 file://。
+ */
+const registerMediaProtocol = () => {
+  protocol.handle('media', async (request) => {
+    // 1) media:/// URL → 绝对路径
+    const decodedPath = decodeMediaUrl(request.url);
+    // 2) 白名单校验(唯一安全边界)
+    const check = isAllowedMediaPath(decodedPath, collectMediaRoots(getStore().get()));
+    if (!check.ok) {
+      return new Response('Forbidden', { status: 403 });
+    }
+    // 3) 回源 file://。fs.realpathSync.native 是 libuv 原生实现(Windows 上返回磁盘真实
+    //    大小写并解析 junction),利于 Chromium 精确命中;不可用或文件刚被删就退回
+    //    normalized 路径,让 net.fetch 自然失败 → 下面兜底 404。
+    let response;
+    try {
+      let realPath = check.normalized;
+      if (fs.realpathSync.native) {
+        try {
+          realPath = fs.realpathSync.native(check.normalized);
+        } catch {
+          // 文件在白名单校验后消失:保持 normalized,交给 net.fetch 失败
+        }
+      }
+      response = await net.fetch(pathToFileURL(realPath).toString());
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+    // 4) 透传 body/状态码,按扩展名补 Content-Type(未知 → application/octet-stream)
+    const headers = new Headers(response.headers);
+    headers.set('Content-Type', guessContentTypeFromPath(check.normalized));
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   });
 };
 
@@ -233,6 +308,15 @@ const registerIpc = () => {
     return { ...listed, probes };
   });
 
+  // 渲染层提前问「这个绝对路径能不能播」:过白名单后发 media:/// URL(T13 播放器用)
+  ipcMain.handle('desktop:media-url', (_event, absPath) => {
+    const check = isAllowedMediaPath(absPath, collectMediaRoots(getStore().get()));
+    if (!check.ok) {
+      return { ok: false, reason: check.reason };
+    }
+    return { ok: true, url: buildMediaUrl(check.normalized) };
+  });
+
   ipcMain.handle('desktop:open-path', async (_event, target) => {
     if (!target) return false;
     const error = await shell.openPath(String(target));
@@ -302,6 +386,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    registerMediaProtocol();
     registerIpc();
     createWindow();
 
