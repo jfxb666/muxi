@@ -20,7 +20,7 @@ const PY_VERSION_SNIPPET = 'import sys;print(sys.version.split()[0])';
 // 每个 import 单独 try,失败收集进 missing;顺带带回 onnxruntime 版本
 const PY_PACKAGES_SNIPPET = [
   'import json,importlib',
-  "mods=['rapidocr_onnxruntime','cv2','numpy','PIL','onnxruntime']",
+  "mods=['rapidocr_onnxruntime','cv2','numpy','PIL','onnxruntime','uiautomation']",
   'missing=[]',
   'onnx_ver=""',
   'for m in mods:',

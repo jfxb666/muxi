@@ -543,6 +543,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     """
     work_dir = os.path.abspath(work_dir)
     warnings = []
+    # M1 免责(设计 §4):内容级质量判断不做,这里只保证机制级约束
+    warnings.append("内容级判断(开头爆点/结尾悬念)M1 不做,仅机制级排条")
     with open(os.path.join(work_dir, "offsets.json"), encoding="utf-8") as fp:
         meta = json.load(fp)
     files = sorted(meta.get("files") or [], key=lambda f: float(f["start"]))

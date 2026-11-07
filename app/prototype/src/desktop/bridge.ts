@@ -122,7 +122,12 @@ export interface DesktopPipelineResult {
   specPath?: string;
   draftPath?: string;
   planTsv?: string;
+  snapshotPath?: string;
   timelines?: number;
+  minSeconds?: number;
+  maxSeconds?: number;
+  maxOverlapPct?: number;
+  failedStep?: string;
   warnings?: string[];
   stderrTail?: string;
   [key: string]: unknown;
