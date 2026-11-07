@@ -27,6 +27,8 @@ export interface DesktopConfig {
     lastResult?: DesktopPipelineResult;
     finishedAt?: string;
   };
+  /** 模板视频(导入弹层选择,video 为空串 = 未设置);产线侧读同一字段做抠图与 Overlay 注入 */
+  template?: { video?: string };
   settings: Record<string, unknown>;
   state: Record<string, unknown>;
 }

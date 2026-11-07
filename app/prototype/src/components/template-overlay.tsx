@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ImageOff } from 'lucide-react';
 import {
   anchorTransform,
   designCanvasHeight,
@@ -124,20 +125,22 @@ export function TemplateOverlay({
             } ${className}`
       }
     >
-      {/* 底图：只作为画面，不参与模板逻辑 */}
-      {!hideFrame && (
-        <>
-          <img
-            src={
-              frameSrc ??
-              'https://images.unsplash.com/photo-1485846234645-a62644f84728?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1200&q=75'
-            }
-            alt="样例画面"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-black/30" />
-        </>
-      )}
+      {/* 底图：只作为画面，不参与模板逻辑；不传真实抽样帧时不造假，显示未接占位 */}
+      {!hideFrame &&
+        (frameSrc ? (
+          <>
+            <img src={frameSrc} alt="画面帧" className="absolute inset-0 w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-black/30" />
+          </>
+        ) : (
+          <div className="absolute inset-0 bg-[hsl(20_10%_14%)] flex flex-col items-center justify-center gap-micro text-center px-base">
+            <ImageOff className="w-5 h-5 text-text-muted" />
+            <span className="text-caption text-text-secondary">未接:画面底图</span>
+            <span className="text-micro text-text-muted leading-relaxed">
+              合成抽样帧依赖渲染管线,M4 后评估;模板元素坐标仍按真实百分比渲染
+            </span>
+          </div>
+        ))}
 
       {showOverlay &&
         elements.map((el) => {
