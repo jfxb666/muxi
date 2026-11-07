@@ -1,0 +1,614 @@
+# -*- coding: utf-8 -*-
+"""auto_planner.py — 幕析 M1 自动排条器(M1 唯一新算法,设计见 docs/plans/2026-11-08-m1-design.md §4)。
+
+核心纪律:音频包络判据零重写。
+  20ms RMS 包络 / 噪声底 8% 分位 / +10dB 阈值 / <160ms 归并,全部直接 import
+  skills/duanju-cut-planning/scripts/04_validate_plan.py 的 speech_runs(L137)与
+  group_sentences(L163)(该文件 argparse 在 main() 内且有 __main__ 保护,可安全 import);
+  句内停顿 0.60s = 04 --sentence-pau 默认。绝不把阈值抄进来重算一遍。
+
+口径(cut-planning-rules.md §0c 20 条批量 + §4c + 01-启动说明 §五):
+  单条 120–300s(含片尾);起点贴句开口 −startLead(0.04s);止点=人声句尾收口 +
+  ≥endPad(0.35s)静音且不越下一句开口(帧取整补偿再后移 ≈0.068s);
+  相邻重叠 ≤maxOverlapPct(65%,按 04 口径「重叠/较短条主片」校验并留 0.5% 余量);
+  片尾按段数均分、相邻不重复;人声占比 <10% 的 BGM 集不做收尾。
+
+输入:<workDir>/offsets.json(01_timeline 产出)、<workDir>/subs_abs.tsv(03_merge_ocr 产出,
+      列 n a b a_abs b_abs text,制表符分隔)。
+输出:<workDir>/plan.tsv(no/start/end/tail/title/open/endq,绝对秒 2 位小数)、
+      <workDir>/spec_draft.json(multitimeline_builder 的 spec);返回 {rows, warnings}。
+
+单测:tests/test_planner.py —— 全部注入合成 analyze_window,不碰真 ffmpeg/真音频。
+"""
+import bisect
+import importlib
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+
+# ---- 判据零重写:直接复用 04_validate_plan 的包络实现 ----
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SCRIPTS_04 = os.path.normpath(os.path.join(_HERE, os.pardir, "duanju-cut-planning", "scripts"))
+if _SCRIPTS_04 not in sys.path:
+    sys.path.insert(0, _SCRIPTS_04)
+_v04 = importlib.import_module("04_validate_plan")
+speech_runs = _v04.speech_runs            # 8% 分位 / +10dB / 160ms 全在其默认参数里
+group_sentences = _v04.group_sentences
+DEFAULT_TAIL_04 = dict(_v04.DEFAULT_TAIL)  # 04 L67:t1..t6 默认片尾时长(仅探测失败时回退)
+
+# ---- 常量(来源注明;除注明外均为任务书 T5 定死值,非新造阈值)----
+SENTENCE_PAUSE_S = 0.60      # 04 --sentence-pau 默认:句内停顿上限
+FRAME_COMP_S = 0.068         # 帧取整补偿(设计 §7「后移 0.06–0.08s」;30fps 定 0.068)
+BGM_COVERAGE_MAX = 0.10      # 人声占比 <10% 判 BGM 集(任务书 T5)
+OV_MARGIN_PCT = 0.5          # 重叠校验余量 0.5%(任务书「按 04 口径算并留 0.5% 余量」)
+NEXT_ONSET_GUARD_S = 0.02    # 止点上限不越下一句开口 −0.02s(任务书)
+CORRECTION_SHIFT_S = 1.1     # 04 报告重叠超限的起点回退量(实测 65.5% 坑,任务书)
+START_RETRY_STEP_S = 2.0     # 句尾扫不到时「起点 +2s 重试」(任务书)
+WIN_BACK_S = 2.5             # 止点分析窗前置量(04 --win 默认)
+ENDQ_TOL_S = 0.02            # 末句定位容差:a_abs ≤ 止点 + 0.02
+DISJOINT_GAP_S = 0.5         # 重叠修正兜底:起点退到上一条止点之后(实现选择,保证严格不相交)
+MAX_END_SLIDES = 5           # 止点向后顺延上限(任务书「最多 5 句」)
+MAX_START_RETRIES = 3        # 起点 +2s 重试上限
+MAX_OVERLAP_RETRIES = 3      # 重叠回退上限
+MAX_TAIL_SEGMENTS = 12       # 片尾段数探测上限(实现选择,防瞎扫)
+_ADJUST_MAX_ROUND = 3        # 校验修正轮数上限(设计 §4「最多 3 轮」)
+_EPS = 1e-6
+
+
+# ---------------------------------------------------------------- 绝对秒 ↔ 文件内换算
+
+def abs_to_file_at(abs_s, files):
+    """绝对秒 → (文件号, 文件内相对秒)。
+
+    files 须含 start/dur/n 键(01_timeline 的 offsets.json 结构),按 start 递增。
+    定死行为:文件区间 [start, start+dur) 右开;容差 1e-6 内贴着文件末尾的绝对秒
+    归下一文件开头;恰好等于全剧总长或更晚 → None;负数 → ValueError。
+    """
+    t = float(abs_s)
+    if t < 0:
+        raise ValueError("绝对秒为负: %r" % (abs_s,))
+    starts = [float(f["start"]) for f in files]
+    k = bisect.bisect_right(starts, t + _EPS) - 1
+    if k < 0:
+        raise ValueError("绝对秒早于首个文件: %r" % (abs_s,))
+    f = files[k]
+    st, du = float(f["start"]), float(f["dur"])
+    if t < st + du - _EPS:
+        return (int(f["n"]), max(0.0, t - st))
+    # 落在本文件末尾容差带 → 归下一文件开头;没有下一文件(=总长处)→ 越界
+    if k + 1 < len(files):
+        nf = files[k + 1]
+        return (int(nf["n"]), max(0.0, t - float(nf["start"])))
+    return None
+
+
+# ---------------------------------------------------------------- 字幕句界
+
+def sentence_spans(subs_rows, files=None):
+    """subs 行 [(n, a, b, a_abs, b_abs, text)] → [(file_n, a, b, text, a_abs, b_abs)],按时间排序。"""
+    out = []
+    for r in subs_rows:
+        n, a, b, a_abs, b_abs, text = r
+        out.append((int(n), float(a), float(b), str(text), float(a_abs), float(b_abs)))
+    out.sort(key=lambda s: (s[4], s[0], s[1]))
+    return out
+
+
+def next_onset_after(spans, t_abs, file_n=None):
+    """spans 中第一个开口 a_abs > t_abs 的句(可限文件);无 → None。"""
+    best = None
+    for s in spans:
+        if file_n is not None and s[0] != file_n:
+            continue
+        if s[4] > t_abs + _EPS and (best is None or s[4] < best):
+            best = s[4]
+    return best
+
+
+def endq_text(spans, end_abs):
+    """末句文本:最后一个 a_abs ≤ 止点+0.02 的字幕句(04 seg_at 口径收紧);兜底放宽。"""
+    best = None
+    for s in spans:
+        if s[4] <= end_abs + ENDQ_TOL_S:
+            best = s
+    if best is not None:
+        return best[3]
+    for s in spans:
+        if s[5] <= end_abs + 1.0:
+            best = s
+    return best[3] if best else ""
+
+
+def clip_text(s, n=28):
+    """open/endq 截断 ≤28 字,并去掉制表/换行(plan.tsv 制表符分隔)。"""
+    s = (s or "").replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+    return s[:n]
+
+
+# ---------------------------------------------------------------- 音频包络(真实现,判据复用 04)
+
+def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE_PAUSE_S):
+    """取 [ss, ss+dur] 窗的人声 runs 与句子边界(秒,文件内相对)。
+
+    真实现:04 的 speech_runs(默认 8% 分位/+10dB/160ms 归并,零重写)+
+    group_sentences(pause=0.60,04 --sentence-pau 默认)。
+    ss<0 截 0;dur 封顶文件剩余(file_dur 提供时)。
+    """
+    ss = max(0.0, float(ss))
+    dur = float(dur)
+    if file_dur is not None:
+        dur = min(dur, float(file_dur) - ss)
+    if dur <= 0.05:
+        return [], []
+    path = os.path.join(src_dir, "%d.mp4" % int(file_n))
+    runs, _base = speech_runs(ff, path, ss, dur)
+    sentences = group_sentences(runs, pause)
+    return ([(float(a), float(b)) for a, b in runs],
+            [(float(a), float(b)) for a, b in sentences])
+
+
+def make_analyze_window(ff, src_dir, files):
+    """真分析器:analyze_window(file_n, ss, dur) -> {runs, sentences}。
+
+    runs=[(a,b)] 文件内相对;sentences=[(a,b,text)],文本由字幕层另行定位(音频无文本)。
+    """
+    dur_by_n = {int(f["n"]): float(f["dur"]) for f in files}
+
+    def analyze(file_n, ss, dur):
+        runs, sents = voice_for_window(ff, src_dir, file_n, ss, dur,
+                                       file_dur=dur_by_n.get(int(file_n)))
+        return {"runs": runs, "sentences": [(a, b, "") for a, b in sents]}
+
+    return analyze
+
+
+# ---------------------------------------------------------------- 起点候选
+
+def pick_start(spans, file_n, t_hint, start_lead):
+    """该文件内 ≥t_hint 的第一个句开口;起点 = 开口 − start_lead(不小于 0)。
+
+    spans 为 sentence_spans 输出。返回 (起点文件内秒, 句 tuple);该文件没有更多句 → None。
+    """
+    for s in spans:
+        if s[0] != file_n:
+            continue
+        if s[1] >= float(t_hint) - _EPS:
+            return (max(0.0, s[1] - float(start_lead)), s)
+    return None
+
+
+# ---------------------------------------------------------------- 止点
+
+def pick_end(runs, sentences, file_n, dur, t_min, end_pad, fps=30):
+    """从 t_min 起找第一个合法「句尾收口」止点(文件内相对秒)。
+
+    合法 = 止点 = 句尾人声结束点 r_end + end_pad + 帧取整补偿(FRAME_COMP_S,随帧率
+    不降于 2 帧),且 ≤ dur(分析窗右沿/上限),且不越下一句开口或下一 run 开口 −
+    NEXT_ONSET_GUARD_S。本句太贴下一句 → 内部顺延下一句;窗口内无合法收口 → None
+    (调用方滑到下一文件再试)。
+    """
+    fps_v = float(fps) if fps else 30.0
+    comp = max(FRAME_COMP_S, 2.0 / fps_v)
+    sents = sorted((float(s[0]), float(s[1])) for s in sentences)
+    run_starts = sorted(float(r[0]) for r in runs)
+    limit = float(dur) - _EPS
+    t_min = float(t_min)
+    for (a, b) in sents:
+        if b < t_min - _EPS:
+            continue
+        end = b + float(end_pad) + comp
+        if end > limit:
+            return None          # 窗口右沿装不下,后续句只会更晚
+        nxt = None
+        for (a2, _b2) in sents:
+            if a2 > b + _EPS:
+                nxt = a2
+                break
+        ri = bisect.bisect_right(run_starts, b + _EPS)
+        if ri < len(run_starts):
+            ra = run_starts[ri]
+            if nxt is None or ra < nxt:
+                nxt = ra
+        if nxt is not None and end > nxt - NEXT_ONSET_GUARD_S:
+            continue             # 静音不足/贴下一句 → 顺延下一句
+        return end
+    return None
+
+
+# ---------------------------------------------------------------- 片尾分配
+
+def allocate_endings(count, segments):
+    """20 条/6 段 → [1,2,…,6,1,2,…](round-robin);次数 base 均分、余数从第 1 段起多分,
+    相邻不重复。断言两条性质,违反即抛 AssertionError。"""
+    count = int(count)
+    segments = int(segments)
+    if count < 0 or segments <= 0:
+        raise ValueError("allocate_endings(%d, %d) 参数不合法" % (count, segments))
+    out = [(k % segments) + 1 for k in range(count)]
+    base, rem = divmod(count, segments)
+    got = [out.count(s) for s in range(1, segments + 1)]
+    want = [base + (1 if s < rem else 0) for s in range(segments)]
+    assert got == want, "片尾均分失败:%s ≠ %s" % (got, want)
+    if segments > 1:
+        assert all(out[k] != out[k + 1] for k in range(count - 1)), "片尾相邻重复:%s" % out
+    return out
+
+
+# ---------------------------------------------------------------- 主循环
+
+def plan_windows(files, subs, params, analyze_window):
+    """均匀铺 timelineCount 条(依赖注入:analyze_window 可为合成替身)。
+
+    params: timeline_count / min_total / max_total / max_overlap_pct / end_pad /
+            start_lead / tail_durations{tN:秒} / fps / draft_name / corrections(可选)。
+    返回 {rows, warnings};rows 元素含 no/start/end(绝对秒,2 位小数)/tail/title/
+    open/endq/start_file/start_at/end_file/end_at/ending/expected_s/main_s,
+    以及内部全精度 start_abs/end_abs。尽力而为,不抛。
+    """
+    warnings = []
+    files_sorted = sorted(files, key=lambda f: float(f["start"]))
+    if not files_sorted:
+        return {"rows": [], "warnings": ["offsets 无文件,无法排条"]}
+    tl = int(params.get("timeline_count", 20))
+    min_total = float(params.get("min_total", 120.0))
+    max_total = float(params.get("max_total", 300.0))
+    max_ov = float(params.get("max_overlap_pct", 65.0))
+    end_pad = float(params.get("end_pad", 0.35))
+    start_lead = float(params.get("start_lead", 0.04))
+    fps = float(params.get("fps") or 30.0)
+    draft_name = str(params.get("draft_name") or "draft")
+    tails = dict(params.get("tail_durations") or {})
+    corr = params.get("corrections") or {}
+    corr_no = int(corr.get("shift_start_after") or 0)
+    corr_gap = float(corr.get("min_gap_s") or 0.0)
+    if not tails:
+        warnings.append("无片尾时长,按 0s 片尾排条")
+    endings = allocate_endings(tl, len(tails)) if tails else [1] * tl
+
+    spans = sentence_spans(subs, files_sorted)
+    if not spans:
+        return {"rows": [], "warnings": ["subs_abs 无字幕行,无法排条"]}
+    pos_by_n = {int(f["n"]): k for k, f in enumerate(files_sorted)}
+
+    # ---- BGM 判定:该文件 runs 总长/文件时长 < 10% → 不做收尾(起点照常)----
+    bgm = {}
+    for f in files_sorted:
+        n = int(f["n"])
+        try:
+            data = analyze_window(n, 0.0, float(f["dur"])) or {}
+        except Exception as exc:
+            warnings.append("文件%d 音频分析失败(%s),按无人声处理" % (n, exc))
+            data = {}
+        runs = data.get("runs") or []
+        cov = sum(float(b) - float(a) for a, b in runs) / max(float(f["dur"]), _EPS)
+        bgm[n] = cov < BGM_COVERAGE_MAX
+    bgm_ns = sorted(n for n in bgm if bgm[n])
+    all_bgm = len(bgm_ns) == len(bgm)
+    if all_bgm:
+        warnings.append("整剧无人声,句尾判定不可靠(全部文件按 BGM 处理,止点避让解除)")
+    elif bgm_ns:
+        warnings.append("文件 %s 人声占比 <%.0f%%,判 BGM 集:止点避开、起点照常"
+                        % (",".join(str(x) for x in bgm_ns), BGM_COVERAGE_MAX * 100))
+
+    def end_ok(n):
+        return all_bgm or not bgm[n]
+
+    def search_end(start_abs, tail_s):
+        """从 start+minTotal−tail 起向后扫句尾收口;跳过 BGM 文件;主片不越上限。
+        返回 (end_abs, file_n, at_s) 或 None。"""
+        t_min_abs = max(start_abs + min_total - tail_s, start_abs + 0.5)
+        upper_abs = start_abs + max_total - tail_s
+        loc = abs_to_file_at(t_min_abs, files_sorted)
+        if loc is None:
+            return None
+        fn0, at0 = loc
+        tried = 0
+        for fi in range(pos_by_n[fn0], len(files_sorted)):
+            f = files_sorted[fi]
+            n = int(f["n"])
+            fst, fdur = float(f["start"]), float(f["dur"])
+            if not end_ok(n):
+                continue
+            up_rel = upper_abs - fst
+            if up_rel <= _EPS:
+                break                      # 本文件起已超主片上限,后续更晚
+            at_min = at0 if fi == pos_by_n[fn0] else 0.0
+            win_end = min(fdur, up_rel)
+            ss = max(0.0, at_min - WIN_BACK_S)
+            if win_end - ss < 0.2:
+                continue
+            tried += 1
+            if tried > MAX_END_SLIDES:
+                break
+            try:
+                data = analyze_window(n, ss, win_end - ss) or {}
+            except Exception as exc:
+                warnings.append("文件%d 音频分析失败(%s)" % (n, exc))
+                continue
+            end_at = pick_end(data.get("runs") or [], data.get("sentences") or [],
+                              n, win_end, at_min, end_pad, fps)
+            if end_at is not None:
+                return (fst + end_at, n, end_at)
+            # 本文件窗口内无合法收口 → 顺延下一文件(「最多 5 句」预算由 MAX_END_SLIDES 承担)
+        return None
+
+    rows = []
+    prev = None
+    for i in range(tl):
+        no = i + 1
+        seg = endings[i] if i < len(endings) else 1
+        tail_key = "t%d" % seg
+        tail_s = float(tails.get(tail_key, 0.0))
+        # 起点下限:上一条起点 + 上一条主片 ×(1 −(上限−0.5%)/100)→ 保证相邻重叠 ≤ 上限
+        if prev is None:
+            hint = spans[0][4]             # 首条:第 1 个有字幕文件的第一个句开口
+        else:
+            hint = prev["start_abs"] + prev["main_s"] * (1.0 - (max_ov - OV_MARGIN_PCT) / 100.0)
+        if corr_no == no and corr_gap > 0:
+            hint = (hint if prev is not None else spans[0][4]) + corr_gap
+
+        picked = None
+        start_retries = 0
+        ov_fixes = 0
+        while True:
+            loc = abs_to_file_at(hint, files_sorted)
+            if loc is None:
+                break                      # 素材尽头
+            fn0, at_hint = loc
+            ps = None
+            fn_use = None
+            for fi in range(pos_by_n[fn0], len(files_sorted)):
+                f = files_sorted[fi]
+                th = at_hint if fi == pos_by_n[fn0] else 0.0
+                got = pick_start(spans, int(f["n"]), th, start_lead)
+                if got:
+                    ps, fn_use = got, int(f["n"])
+                    break
+            if ps is None:
+                break                      # 后面没有句了
+            start_at, sent = ps
+            start_abs = float(files_sorted[pos_by_n[fn_use]]["start"]) + start_at
+
+            end_info = search_end(start_abs, tail_s)
+            if end_info is None:
+                start_retries += 1
+                if start_retries > MAX_START_RETRIES:
+                    break
+                hint = start_abs + START_RETRY_STEP_S
+                continue
+            end_abs, e_fn, e_at = end_info
+            main_s = end_abs - start_abs
+
+            # 相邻重叠(04 口径:重叠 = d_prev − gap,分母取较短主片)+ 0.5% 余量
+            if prev is not None:
+                gap = start_abs - prev["start_abs"]
+                ov = prev["main_s"] - gap
+                mn = min(prev["main_s"], main_s)
+                ratio = (ov / mn * 100.0) if mn > _EPS else 0.0
+                lim = max_ov - OV_MARGIN_PCT
+                if ratio > lim:
+                    if ov_fixes >= MAX_OVERLAP_RETRIES:
+                        warnings.append("第%d条 与上条重叠 %.1f%% 仍 > %.1f%%(修正 %d 次未果),留待 04 终审"
+                                        % (no, ratio, lim, ov_fixes))
+                    else:
+                        ov_fixes += 1
+                        if ov_fixes <= 2:
+                            # 后移到 ≤(上限−0.5%),再多让出一个句内停顿以跳过当前句
+                            delta = ov - (lim / 100.0) * mn + SENTENCE_PAUSE_S
+                            hint = start_abs + max(delta, 0.1)
+                        else:
+                            hint = prev["end_abs"] + DISJOINT_GAP_S   # 兜底:退到上条止点之后
+                        continue
+
+            picked = {
+                "no": no,
+                "start": round(start_abs, 2), "end": round(end_abs, 2),
+                "tail": tail_key, "title": "%s-%02d" % (draft_name, no),
+                "open": clip_text(sent[3]), "endq": clip_text(endq_text(spans, end_abs)),
+                "start_file": fn_use, "start_at": round(start_at, 3),
+                "end_file": e_fn, "end_at": round(e_at, 3),
+                "ending": seg, "expected_s": round(main_s + tail_s, 2),
+                "main_s": main_s, "start_abs": start_abs, "end_abs": end_abs,
+            }
+            break
+
+        if picked is not None:
+            rows.append(picked)
+            prev = picked
+        else:
+            warnings.append("第%d条 排条失败:起点 %.2fs 附近找不到合规句尾(素材或句界不足),跳过"
+                            % (no, max(hint, 0.0)))
+
+    for k, r in enumerate(rows):
+        r["no"] = k + 1
+        r["title"] = "%s-%02d" % (draft_name, k + 1)
+    if len(rows) < tl:
+        warnings.append("实际排出 %d 条 < 目标 %d 条" % (len(rows), tl))
+    return {"rows": rows, "warnings": warnings}
+
+
+# ---------------------------------------------------------------- 片尾时长探测(真实现)
+
+def probe_tail_durations(ending_dir, ffprobe, max_segments=MAX_TAIL_SEGMENTS):
+    """ffprobe 逐个探测 endingDir/{n}.mp4 时长 → {"t1": 秒, ...};断号即止。
+    探测失败/目录不存在 → {}(调用方回退 04 默认片尾时长)。"""
+    out = {}
+    if not ending_dir or not ffprobe or not os.path.isdir(ending_dir):
+        return out
+    for n in range(1, int(max_segments) + 1):
+        p = os.path.join(ending_dir, "%d.mp4" % n)
+        if not os.path.exists(p):
+            break
+        try:
+            r = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", p],
+                capture_output=True, timeout=30)
+            d = float(r.stdout.decode("utf-8", "ignore").strip().splitlines()[0])
+            out["t%d" % n] = d
+        except Exception:
+            break
+    return out
+
+
+# ---------------------------------------------------------------- 04 报告 → 修正指令
+
+_RE_OVERLAP = re.compile(r"第(\d+)条\s+与上条重叠\s+[\d.]+%")
+_RE_TOTAL_LO = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<")
+_RE_TOTAL_HI = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+>")
+
+
+def adjust_after_report(report_text, round_no):
+    """解析 04_validate_plan stdout 的 ❌ 行 → 参数修正指令(重叠优先,只取首条;M1 最小实现)。
+
+    重叠超限(「第N条 与上条重叠 …%」)→ {'shift_start_after': N, 'min_gap_s': 1.1};
+    时长越界(「第N条 成片 … < / > …」)→ {'rescan_end': N}(提示重扫);
+    解析不出 / 轮次 > 3 → {}(放弃修正)。round_no 从 1 计。
+    """
+    if round_no is None or int(round_no) > _ADJUST_MAX_ROUND:
+        return {}
+    text = report_text or ""
+    m = _RE_OVERLAP.search(text)
+    if m:
+        return {"shift_start_after": int(m.group(1)), "min_gap_s": CORRECTION_SHIFT_S}
+    m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
+    if m:
+        return {"rescan_end": int(m.group(1))}
+    return {}
+
+
+# ---------------------------------------------------------------- 落盘
+
+def load_subs_abs(path):
+    """subs_abs.tsv(表头 n a b a_abs b_abs text,制表符)→ [(n,a,b,a_abs,b_abs,text)]。"""
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if len(p) < 6:
+                continue
+            try:
+                rows.append((int(float(p[0])), float(p[1]), float(p[2]),
+                             float(p[3]), float(p[4]), p[5]))
+            except ValueError:
+                continue
+    return rows
+
+
+def pick_canvas_fps(files):
+    """画布=分辨率档众数(同票数取高最大/宽最大);fps 同理取众数(同票数取高值)。"""
+    wh_c = Counter((int(f.get("w", 0)), int(f.get("h", 0))) for f in files)
+    (w, h), _n = sorted(wh_c.items(), key=lambda kv: (-kv[1], -kv[0][1], -kv[0][0]))[0]
+    fps_c = Counter()
+    for f in files:
+        try:
+            fps_c[round(float(f.get("fps")), 3)] += 1
+        except (TypeError, ValueError):
+            continue
+    fps = sorted(fps_c.items(), key=lambda kv: (-kv[1], -kv[0]))[0][0] if fps_c else 30.0
+    return {"width": w, "height": h}, float(fps)
+
+
+def write_plan_tsv(path, rows):
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("no\tstart\tend\ttail\ttitle\topen\tendq\n")
+        for r in rows:
+            f.write("%d\t%.2f\t%.2f\t%s\t%s\t%s\t%s\n"
+                    % (r["no"], r["start"], r["end"], r["tail"], r["title"],
+                       r["open"], r["endq"]))
+
+
+def _sibling_ffprobe(ff):
+    if not ff:
+        return "ffprobe"
+    base = os.path.basename(ff)
+    if "ffmpeg" in base:
+        return os.path.join(os.path.dirname(ff), base.replace("ffmpeg", "ffprobe"))
+    return "ffprobe"
+
+
+# ---------------------------------------------------------------- 入口
+
+def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail=None):
+    """读 offsets.json + subs_abs.tsv → 写 plan.tsv + spec_draft.json;返回 {rows, warnings}。
+
+    spec 关键字段:timelineCount/minTotal/maxTotal/maxOverlapPct/endPad/startLead/
+    endingSegmentCount/draftName/materialDir/endingDir/draftOutputDir/ffmpegPath(可注入:
+    analyze_window 替代真音频分析;probe_tail(ending_dir, ffprobe) 替代真探测;
+    corrections 为 adjust_after_report 的修正指令)。
+    """
+    work_dir = os.path.abspath(work_dir)
+    warnings = []
+    with open(os.path.join(work_dir, "offsets.json"), encoding="utf-8") as fp:
+        meta = json.load(fp)
+    files = sorted(meta.get("files") or [], key=lambda f: float(f["start"]))
+    subs = load_subs_abs(os.path.join(work_dir, "subs_abs.tsv"))
+
+    tl = int(spec.get("timelineCount", 20))
+    min_total = float(spec.get("minTotal", 120.0))
+    max_total = float(spec.get("maxTotal", 300.0))
+    max_ov = float(spec.get("maxOverlapPct", 65))
+    end_pad = float(spec.get("endPad", 0.35))
+    start_lead = float(spec.get("startLead", 0.04))
+    seg_count_spec = int(spec.get("endingSegmentCount", 6))
+    ff = spec.get("ffmpegPath") or "ffmpeg"
+    ffprobe = spec.get("ffprobePath") or _sibling_ffprobe(ff)
+    material = spec.get("materialDir") or ""
+    ending_dir = spec.get("endingDir") or ""
+    draft_name = str(spec.get("draftName") or "muxi")
+
+    # 片尾时长:真探测 {n}.mp4;探测不到 → 回退 04 默认片尾时长(段数用 spec 值)
+    probe = probe_tail if probe_tail is not None else probe_tail_durations
+    tails = probe(ending_dir, ffprobe) or {}
+    segments = len(tails)
+    if segments:
+        if segments != seg_count_spec:
+            warnings.append("片尾实探 %d 段 ≠ spec endingSegmentCount=%d,按实探段数均分"
+                            % (segments, seg_count_spec))
+    else:
+        segments = seg_count_spec
+        tails = {("t%d" % k): float(DEFAULT_TAIL_04.get("t%d" % k, 0.0))
+                 for k in range(1, segments + 1)}
+        warnings.append("片尾目录探测失败(%s),回退 04 默认片尾时长" % ending_dir)
+
+    if not files:
+        warnings.append("offsets 无文件,无法排条")
+        rows = []
+        canvas, fps = {"width": 0, "height": 0}, 30.0
+    else:
+        canvas, fps = pick_canvas_fps(files)
+        analyzer = analyze_window or make_analyze_window(ff, material, files)
+        params = {"timeline_count": tl, "min_total": min_total, "max_total": max_total,
+                  "max_overlap_pct": max_ov, "end_pad": end_pad, "start_lead": start_lead,
+                  "tail_durations": tails, "fps": fps, "draft_name": draft_name,
+                  "corrections": corrections}
+        res = plan_windows(files, subs, params, analyzer)
+        rows = res["rows"]
+        warnings.extend(res["warnings"])
+
+    write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows)
+
+    spec_rows = [{
+        "idx": r["no"],
+        "start": {"file": r["start_file"], "at_s": round(r["start_at"], 3)},
+        "end": {"file": r["end_file"], "at_s": round(r["end_at"], 3)},
+        "ending": r["ending"], "expected_s": r["expected_s"],
+    } for r in rows]
+    spec_draft = {
+        "draft_name": draft_name,
+        "source_dir": material,
+        "ending_dir": ending_dir,
+        "drafts_root": spec.get("draftOutputDir") or "",
+        "canvas": canvas,
+        "fps": fps,
+        "source_pattern": "{n}.mp4",
+        "ending_pattern": "{n}.mp4",
+        "rows": spec_rows,
+    }
+    with open(os.path.join(work_dir, "spec_draft.json"), "w", encoding="utf-8") as fp:
+        json.dump(spec_draft, fp, ensure_ascii=False, indent=1)
+    return {"rows": rows, "warnings": warnings}

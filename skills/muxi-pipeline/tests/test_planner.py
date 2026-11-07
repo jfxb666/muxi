@@ -1,0 +1,528 @@
+# -*- coding: utf-8 -*-
+"""T5 auto_planner 单测(严格 TDD)。
+
+纪律:
+  - 全部注入合成 analyze_window,不碰真 ffmpeg / 真音频;
+  - 片尾时长探测注入假函数;
+  - 阈值判据零重写:只断言 auto_planner 复用 04 的 speech_runs/group_sentences。
+运行:
+  cd "E:\\zcode workspace\\MUXI" && tools/pyenv/.venv/Scripts/python.exe -m unittest skills/muxi-pipeline/tests/test_planner -v
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_PKG = os.path.dirname(_HERE)                       # skills/muxi-pipeline
+_SCRIPTS_04 = os.path.normpath(os.path.join(_PKG, os.pardir, "duanju-cut-planning", "scripts"))
+for _p in (_PKG, _SCRIPTS_04):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import auto_planner  # noqa: E402
+
+
+# ---------------------------------------------------------------- 夹具构造
+
+def build_files(durs=(90.0, 90.0, 90.0, 90.0), wh=(1080, 1920), fps=30.0):
+    """offsets.json 的 files 结构:4 个文件各 90s,start 累计 0/90/180/270。"""
+    files, acc = [], 0.0
+    for i, d in enumerate(durs):
+        files.append({"n": i + 1, "dur": d, "start": round(acc, 2),
+                      "name": "%d.mp4" % (i + 1), "w": wh[0], "h": wh[1], "fps": fps,
+                      "audio": "aac", "audio_n": 1})
+        acc += d
+    return files
+
+
+ONSETS = (0.0, 13.0, 24.0, 35.0, 46.0, 57.0)     # 首句 0–4.2,句间隔 8–15s
+DURS = (4.2, 2.0, 2.0, 2.0, 2.0, 2.0)
+
+
+def std_pairs(n):
+    """每文件 6 句(首句 0–4.2s,间隔 8.8~9s),文本中文。"""
+    return [(a, d, "第%d集第%02d句:合成台词测试" % (n, j + 1))
+            for j, (a, d) in enumerate(zip(ONSETS, DURS))]
+
+
+def make_subs(files, per_file=None):
+    """subs_abs.tsv 行结构 (n, a, b, a_abs, b_abs, text)。per_file: {n: [(a,dur,text)]}。"""
+    start_by_n = {int(f["n"]): float(f["start"]) for f in files}
+    rows = []
+    for n in sorted(start_by_n):
+        pairs = (per_file or {}).get(n, std_pairs(n))
+        s = start_by_n[n]
+        for (a, d, text) in pairs:
+            rows.append((n, a, a + d, round(s + a, 3), round(s + a + d, 3), text))
+    return rows
+
+
+def synth_audio(files, subs, bgm_ns=(), bgm_cov=0.05):
+    """合成 analyze 数据:runs=句区间 90% 覆盖(句尾留静音),sentences=句表。
+    bgm_ns 里的文件人声覆盖率压到 bgm_cov(判 BGM 集)。"""
+    runs, sents = {}, {}
+    for (n, a, b, _aa, _bb, text) in subs:
+        if n in bgm_ns:
+            continue
+        rb = a + (b - a) * 0.9
+        runs.setdefault(n, []).append((a, rb))
+        sents.setdefault(n, []).append((a, rb, text))
+    dur_by = {int(f["n"]): float(f["dur"]) for f in files}
+    for n in bgm_ns:
+        d = dur_by[n] * bgm_cov
+        runs[n] = [(0.0, d)]
+        sents[n] = [(0.0, d, "")]
+    return runs, sents
+
+
+def fake_analyze(runs_by_n, sent_by_n):
+    """注入用 analyze_window(file_n, ss, dur) -> {runs, sentences}(忽略窗口,返全文件)。"""
+    def analyze(file_n, ss, dur):
+        return {"runs": list(runs_by_n.get(int(file_n), [])),
+                "sentences": list(sent_by_n.get(int(file_n), []))}
+    return analyze
+
+
+TAILS = {"t1": 2.0, "t2": 2.3, "t3": 2.6, "t4": 2.9, "t5": 3.1, "t6": 3.3}  # 6 段各 2.0–3.3s
+
+
+def base_params(**kw):
+    p = {"timeline_count": 4, "min_total": 8.0, "max_total": 20.0, "max_overlap_pct": 65.0,
+         "end_pad": 0.35, "start_lead": 0.04, "tail_durations": dict(TAILS),
+         "fps": 30.0, "draft_name": "测试剧"}
+    p.update(kw)
+    return p
+
+
+# ---------------------------------------------------------------- a) abs_to_file_at
+
+class TestAbsToFileAt(unittest.TestCase):
+    def setUp(self):
+        self.files = build_files()
+
+    def test_basic_mapping(self):
+        self.assertEqual(auto_planner.abs_to_file_at(0.0, self.files), (1, 0.0))
+        self.assertEqual(auto_planner.abs_to_file_at(89.5, self.files), (1, 89.5))
+        self.assertEqual(auto_planner.abs_to_file_at(90.0, self.files), (2, 0.0))
+        self.assertEqual(auto_planner.abs_to_file_at(271.0, self.files), (4, 1.0))
+
+    def test_total_boundary_is_out_of_range(self):
+        # 定死:恰好等于全剧总长(360)即越界,返回 None(半开区间,右端不归最后文件)
+        self.assertIsNone(auto_planner.abs_to_file_at(360.0, self.files))
+        self.assertIsNone(auto_planner.abs_to_file_at(500.0, self.files))
+
+    def test_negative_raises(self):
+        with self.assertRaises(ValueError):
+            auto_planner.abs_to_file_at(-0.1, self.files)
+
+    def test_boundary_tolerance(self):
+        # 边界容差 1e-6:贴着文件末尾的绝对秒归下一文件开头
+        self.assertEqual(auto_planner.abs_to_file_at(89.9999995, self.files), (2, 0.0))
+
+
+# ---------------------------------------------------------------- b) allocate_endings
+
+class TestAllocateEndings(unittest.TestCase):
+    def test_20_over_6(self):
+        out = auto_planner.allocate_endings(20, 6)
+        self.assertEqual(out, [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2])
+        counts = [out.count(k) for k in range(1, 7)]
+        self.assertEqual(counts, [4, 4, 3, 3, 3, 3])
+        self.assertTrue(all(out[k] != out[k + 1] for k in range(len(out) - 1)))
+
+    def test_small_cases(self):
+        self.assertEqual(auto_planner.allocate_endings(2, 2), [1, 2])
+        out = auto_planner.allocate_endings(5, 3)
+        self.assertEqual(out, [1, 2, 3, 1, 2])
+        self.assertEqual([out.count(1), out.count(2), out.count(3)], [2, 2, 1])
+        self.assertTrue(all(out[k] != out[k + 1] for k in range(len(out) - 1)))
+
+
+# ---------------------------------------------------------------- c) pick_end
+
+class TestPickEnd(unittest.TestCase):
+    def test_normal_closure_with_frame_comp(self):
+        # 句尾 12.0s,end_pad 0.35 → 止点 = 12.0+0.35+0.068 = 12.418,且 < 下一句开口 13.0
+        runs = [(2.0, 12.0), (13.0, 16.0)]
+        sents = [(2.0, 12.0, "甲"), (13.0, 16.0, "乙")]
+        end = auto_planner.pick_end(runs, sents, 1, 18.0, 10.0, 0.35, fps=30)
+        self.assertGreaterEqual(end, 12.418)
+        self.assertLessEqual(end, 12.43)
+        self.assertLess(end, 13.0)
+
+    def test_tight_gap_returns_none_within_window(self):
+        # 定死:本句收口距下一句开口仅 0.2s(<end_pad),窗口内再无合法收口 → None
+        runs = [(2.0, 12.0), (12.2, 15.0)]
+        sents = [(2.0, 12.0, "甲"), (12.2, 15.0, "乙")]
+        end = auto_planner.pick_end(runs, sents, 1, 13.5, 10.0, 0.35, fps=30)
+        self.assertIsNone(end)
+
+    def test_skips_to_next_valid_closure(self):
+        # 定死:本句贴下一句开口不可用 → 内部顺延到下一句的收口
+        runs = [(2.0, 12.0), (12.2, 15.0)]
+        sents = [(2.0, 12.0, "甲"), (12.2, 15.0, "乙")]
+        end = auto_planner.pick_end(runs, sents, 1, 20.0, 10.0, 0.35, fps=30)
+        self.assertAlmostEqual(end, 15.0 + 0.35 + 0.068, places=6)
+
+    def test_respects_window_dur(self):
+        runs = [(2.0, 12.0)]
+        sents = [(2.0, 12.0, "甲")]
+        self.assertIsNone(auto_planner.pick_end(runs, sents, 1, 12.3, 10.0, 0.35, fps=30))
+
+    def test_no_closure_after_t_min(self):
+        runs = [(2.0, 8.0)]
+        sents = [(2.0, 8.0, "甲")]
+        self.assertIsNone(auto_planner.pick_end(runs, sents, 1, 30.0, 10.0, 0.35, fps=30))
+
+
+# ---------------------------------------------------------------- d) pick_start
+
+class TestPickStart(unittest.TestCase):
+    def setUp(self):
+        self.spans = [(1, 10.0, 14.0, "甲", 10.0, 14.0),
+                      (1, 0.0, 4.2, "零", 0.0, 4.2),
+                      (2, 5.0, 7.0, "乙", 95.0, 97.0)]
+        self.spans.sort(key=lambda s: s[4])
+
+    def test_lead(self):
+        start_at, sent = auto_planner.pick_start(self.spans, 1, 8.0, 0.04)
+        self.assertAlmostEqual(start_at, 9.96, places=6)
+        self.assertEqual(sent[3], "甲")
+
+    def test_file_head_clamped(self):
+        start_at, _sent = auto_planner.pick_start(self.spans, 1, 0.0, 0.04)
+        self.assertEqual(start_at, 0.0)
+
+    def test_none_when_no_onset(self):
+        self.assertIsNone(auto_planner.pick_start(self.spans, 1, 50.0, 0.04))
+
+    def test_filters_by_file(self):
+        start_at, sent = auto_planner.pick_start(self.spans, 2, 0.0, 0.04)
+        self.assertAlmostEqual(start_at, 4.96, places=6)
+        self.assertEqual(sent[3], "乙")
+
+
+# ---------------------------------------------------------------- e) plan_windows 主流程
+
+class TestPlanWindowsBase(unittest.TestCase):
+    def setUp(self):
+        self.files = build_files()
+        self.subs = make_subs(self.files)
+
+
+class TestPlanWindows(TestPlanWindowsBase):
+    """e) 4 条;重叠 ≤65%;成片 ∈[8,20];止点在句尾收口后;止点不落 BGM 集(文件3)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.runs, self.sents = synth_audio(self.files, self.subs, bgm_ns=(3,))
+
+    def test_four_rows_with_constraints(self):
+        res = auto_planner.plan_windows(self.files, self.subs, base_params(),
+                                        fake_analyze(self.runs, self.sents))
+        rows = res["rows"]
+        self.assertEqual(len(rows), 4)
+        # 定死的排布(合成句界下可复算)
+        self.assertAlmostEqual(rows[0]["start_abs"], 0.0, places=3)
+        self.assertAlmostEqual(rows[1]["start_abs"], 12.96, places=3)
+        self.assertAlmostEqual(rows[2]["start_abs"], 23.96, places=3)
+        self.assertAlmostEqual(rows[3]["start_abs"], 34.96, places=3)
+        prev = None
+        for r in rows:
+            self.assertGreaterEqual(r["expected_s"], 8.0)
+            self.assertLessEqual(r["expected_s"], 20.0)
+            self.assertNotEqual(r["end_file"], 3)          # 收尾文件非 BGM 集
+            # 止点 = 该文件某句尾收口 + end_pad + 帧补偿,且不越下一句开口
+            clos = [b for (_a, b) in self.runs[r["end_file"]]]
+            hit = [c for c in clos if abs((r["end_at"] - 0.418) - c) < 1e-6]
+            self.assertTrue(hit, "止点 %r 不在任何句尾收口后" % r["end_at"])
+            c = hit[0]
+            self.assertGreaterEqual(r["end_at"] - c, 0.35)  # 收口后静音 ≥0.35
+            nxt = [a for (a, _b) in self.runs[r["end_file"]] if a > c + 1e-6]
+            if nxt:
+                self.assertLess(r["end_at"], nxt[0])
+            # 起点贴句开口(−0.04,不越文件头)
+            self.assertAlmostEqual(r["start_at"], max(0.0, r["start_at"] + 0.04) - 0.04, places=6)
+            self.assertTrue(r["open"])
+            self.assertTrue(r["endq"])
+            self.assertEqual(r["title"], "测试剧-%02d" % r["no"])
+            if prev is not None:
+                self.assertGreater(r["start_abs"], prev["start_abs"])
+                gap = r["start_abs"] - prev["start_abs"]
+                ov = (prev["end_abs"] - prev["start_abs"]) - gap
+                mn = min(prev["end_abs"] - prev["start_abs"], r["end_abs"] - r["start_abs"])
+                self.assertLessEqual(ov / mn * 100.0, 65.0)
+            prev = r
+        # BGM 集有告警
+        self.assertTrue(any("BGM" in w for w in res["warnings"]), res["warnings"])
+
+    def test_bgm_file_ends_are_avoided(self):
+        # 4 文件各 30s、文件2 BGM、文件1 只有 1 句 → 行1 的止点必须越过文件2 落到文件3
+        files = build_files(durs=(30.0, 30.0, 30.0, 30.0))
+        subs = make_subs(files, per_file={
+            1: [(0.0, 4.2, "第一句")],
+            2: std_pairs(2),
+            3: std_pairs(3),
+            4: std_pairs(4),
+        })
+        runs, sents = synth_audio(files, subs, bgm_ns=(2,))
+        res = auto_planner.plan_windows(
+            files, subs, base_params(timeline_count=2, max_total=100.0,
+                                     tail_durations={"t1": 2.0, "t2": 2.3}),
+            fake_analyze(runs, sents))
+        rows = res["rows"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["end_file"], 3)   # 未做 BGM 避让时会落在文件2(33.78)
+        self.assertEqual(rows[1]["end_file"], 3)
+        self.assertTrue(all(r["end_file"] != 2 for r in rows))
+        # 起点可以落在 BGM 集(字幕分组不依赖语音),这里起点随句界自然走
+        self.assertIn(rows[1]["start_file"], (1, 2, 3))
+
+    def test_all_bgm_fallback(self):
+        # 全部集 BGM → 告警「整剧无人声」,止点避让解除,仍尽力出条
+        runs, sents = synth_audio(self.files, self.subs,
+                                  bgm_ns=(1, 2, 3, 4))
+        res = auto_planner.plan_windows(
+            self.files, self.subs, base_params(timeline_count=1, max_total=100.0,
+                                               tail_durations={"t1": 2.0}),
+            fake_analyze(runs, sents))
+        self.assertTrue(any("整剧无人声" in w for w in res["warnings"]), res["warnings"])
+        self.assertEqual(len(res["rows"]), 1)
+
+
+# ---------------------------------------------------------------- f) 65.5% 回退
+
+class TestOverlapPullback(TestPlanWindowsBase):
+    def test_pullback_over_65(self):
+        # 上一条主片 ≈102.2s;本条自然起点(37.44 开口)造成 ≈66% 重叠(04 口径)
+        # → plan_windows 内部把起点后移 ≥1.1s,终态重叠 ≤65%。
+        files = build_files()
+        subs = make_subs(files, per_file={
+            1: [(0.0, 4.2, "开场句"),
+                (13.0, 2.0, "甲"), (24.0, 2.0, "乙"), (37.44, 2.0, "丙"),
+                (47.44, 2.0, "丁"), (58.44, 2.0, "戊"), (69.44, 2.0, "己"), (80.44, 2.0, "庚")],
+            2: [(10.0, 2.0, "A"), (21.0, 2.0, "B"), (32.0, 2.0, "C"), (43.0, 2.0, "D"),
+                (54.0, 2.0, "E"), (65.0, 2.0, "F"), (76.0, 2.0, "G"), (87.0, 2.0, "H")],
+        })
+        runs, sents = synth_audio(files, subs)
+        res = auto_planner.plan_windows(
+            files, subs,
+            base_params(timeline_count=2, min_total=98.0, max_total=130.0,
+                        tail_durations={"t1": 2.0, "t2": 2.0}),
+            fake_analyze(runs, sents))
+        rows = res["rows"]
+        self.assertEqual(len(rows), 2)
+        natural_start = 37.44 - 0.04          # 未修正时本条起点(首个 ≥下限的开口)
+        self.assertGreaterEqual(rows[1]["start_abs"], natural_start + 1.1)
+        # 终态相邻重叠(04 口径:重叠/较短主片)≤ 65%
+        d0 = rows[0]["end_abs"] - rows[0]["start_abs"]
+        d1 = rows[1]["end_abs"] - rows[1]["start_abs"]
+        ov = d0 - (rows[1]["start_abs"] - rows[0]["start_abs"])
+        self.assertLessEqual(ov / min(d0, d1) * 100.0, 65.0)
+        for r in rows:
+            self.assertGreaterEqual(r["expected_s"], 98.0)
+            self.assertLessEqual(r["expected_s"], 130.0)
+
+
+# ---------------------------------------------------------------- g) build_plan 端到端
+
+class TestBuildPlanEndToEnd(unittest.TestCase):
+    def test_end_to_end_writes_files(self):
+        files = build_files()
+        subs = make_subs(files)
+        runs, sents = synth_audio(files, subs, bgm_ns=(3,))
+        tmp = tempfile.mkdtemp(prefix="muxi_plan_")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with open(os.path.join(tmp, "offsets.json"), "w", encoding="utf-8") as fp:
+            json.dump({"total": 360.0, "files": files}, fp, ensure_ascii=False)
+        with open(os.path.join(tmp, "subs_abs.tsv"), "w", encoding="utf-8") as fp:
+            fp.write("n\ta\tb\ta_abs\tb_abs\ttext\n")
+            for (n, a, b, aa, bb, text) in subs:
+                fp.write("%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\n" % (n, a, b, aa, bb, text))
+        spec = {"jobId": "t5", "draftName": "测试剧", "materialDir": "M:\\mat",
+                "endingDir": "E:\\end", "draftOutputDir": "D:\\draft",
+                "timelineCount": 4, "minTotal": 8, "maxTotal": 20, "maxOverlapPct": 65,
+                "endPad": 0.35, "startLead": 0.04, "endingSegmentCount": 6,
+                "ffmpegPath": "ffmpeg"}
+
+        start_by_n = {int(f["n"]): float(f["start"]) for f in files}
+
+        def fake_probe(ending_dir, ffprobe):
+            self.assertEqual(ending_dir, "E:\\end")
+            return dict(TAILS)
+
+        def fake_make(ff, src_dir, files_arg):
+            return fake_analyze(runs, sents)
+
+        with mock.patch.object(auto_planner, "probe_tail_durations", fake_probe), \
+             mock.patch.object(auto_planner, "make_analyze_window", fake_make):
+            ret = auto_planner.build_plan(tmp, spec)
+
+        self.assertEqual(len(ret["rows"]), 4)
+        self.assertIsInstance(ret["warnings"], list)
+
+        # plan.tsv:表头 + 行数 + 内容
+        with open(os.path.join(tmp, "plan.tsv"), encoding="utf-8") as fp:
+            lines = fp.read().splitlines()
+        self.assertEqual(lines[0], "no\tstart\tend\ttail\ttitle\topen\tendq")
+        self.assertEqual(len(lines), 5)
+        plan_rows = [dict(zip(lines[0].split("\t"), ln.split("\t"))) for ln in lines[1:]]
+
+        # spec_draft.json:rows 与 plan.tsv 一一对应,绝对秒 ↔ file@at_s 往返一致
+        with open(os.path.join(tmp, "spec_draft.json"), encoding="utf-8") as fp:
+            sd = json.load(fp)
+        self.assertEqual(sd["draft_name"], "测试剧")
+        self.assertEqual(sd["source_dir"], "M:\\mat")
+        self.assertEqual(sd["ending_dir"], "E:\\end")
+        self.assertEqual(sd["drafts_root"], "D:\\draft")
+        self.assertEqual(sd["canvas"], {"width": 1080, "height": 1920})
+        self.assertEqual(sd["fps"], 30.0)
+        self.assertEqual(sd["source_pattern"], "{n}.mp4")
+        self.assertEqual(sd["ending_pattern"], "{n}.mp4")
+        self.assertEqual(len(sd["rows"]), len(plan_rows))
+        for sr, pr in zip(sd["rows"], plan_rows):
+            self.assertEqual(sr["idx"], int(pr["no"]))
+            self.assertEqual("t%d" % sr["ending"], pr["tail"])
+            abs_start = start_by_n[sr["start"]["file"]] + sr["start"]["at_s"]
+            abs_end = start_by_n[sr["end"]["file"]] + sr["end"]["at_s"]
+            self.assertAlmostEqual(abs_start, float(pr["start"]), delta=0.011)
+            self.assertAlmostEqual(abs_end, float(pr["end"]), delta=0.011)
+            self.assertGreaterEqual(sr["expected_s"], 8.0)
+            self.assertLessEqual(sr["expected_s"], 20.0)
+            self.assertTrue(pr["title"].startswith("测试剧-"))
+            self.assertTrue(pr["open"])
+            self.assertTrue(pr["endq"])
+
+    def test_probe_failure_falls_back(self):
+        # 片尾探测不到 → 记 warning,回退 04 默认片尾时长,段数用 spec 值
+        files = build_files()
+        subs = make_subs(files)
+        runs, sents = synth_audio(files, subs)
+        tmp = tempfile.mkdtemp(prefix="muxi_plan_")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with open(os.path.join(tmp, "offsets.json"), "w", encoding="utf-8") as fp:
+            json.dump({"total": 360.0, "files": files}, fp, ensure_ascii=False)
+        with open(os.path.join(tmp, "subs_abs.tsv"), "w", encoding="utf-8") as fp:
+            fp.write("n\ta\tb\ta_abs\tb_abs\ttext\n")
+            for (n, a, b, aa, bb, text) in subs:
+                fp.write("%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\n" % (n, a, b, aa, bb, text))
+        spec = {"draftName": "测试剧", "materialDir": "M:\\mat", "endingDir": "E:\\missing",
+                "draftOutputDir": "D:\\draft", "timelineCount": 4, "minTotal": 8,
+                "maxTotal": 20, "maxOverlapPct": 65, "endingSegmentCount": 6}
+
+        def fail_probe(ending_dir, ffprobe):
+            return {}
+
+        with mock.patch.object(auto_planner, "probe_tail_durations", fail_probe), \
+             mock.patch.object(auto_planner, "make_analyze_window",
+                               lambda ff, src, fs: fake_analyze(runs, sents)):
+            ret = auto_planner.build_plan(tmp, spec)
+        self.assertEqual(len(ret["rows"]), 4)
+        self.assertTrue(any("片尾" in w for w in ret["warnings"]), ret["warnings"])
+        with open(os.path.join(tmp, "plan.tsv"), encoding="utf-8") as fp:
+            lines = fp.read().splitlines()
+        self.assertEqual(len(lines), 5)
+
+
+# ---------------------------------------------------------------- h) adjust_after_report
+
+class TestAdjustAfterReport(unittest.TestCase):
+    SAMPLE_OVERLAP = (
+        "mode=quality  单条 120–300s  相邻重叠上限 65%  高重叠阈值 70%\n"
+        "1   0.00     245.35   242.08  3.27   245.35  F1@0.0    F2@65.4   0.0%    0.0% (第1条)\n"
+        "\n❌ 违规 1 项:\n"
+        "  - 第4条 与上条重叠 65.5% > 65%(起点需后移 ≥0.9s 至 512.30)\n"
+    )
+    SAMPLE_TOTAL_LO = (
+        "\n❌ 违规 1 项:\n"
+        "  - 第7条 成片 118.20s < 120s(下限 2 分钟),止点需后移 1.8\n"
+    )
+    SAMPLE_TOTAL_HI = (
+        "\n❌ 违规 1 项:\n"
+        "  - 第2条 成片 301.00s > 300s(上限 5 分钟),止点需前移 1.0\n"
+    )
+
+    def test_overlap_sample_shifts(self):
+        inst = auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 1)
+        self.assertEqual(inst, {"shift_start_after": 4, "min_gap_s": 1.1})
+
+    def test_total_low_rescans(self):
+        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_LO, 1),
+                         {"rescan_end": 7})
+
+    def test_total_high_rescans(self):
+        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_HI, 2),
+                         {"rescan_end": 2})
+
+    def test_empty_and_unparsable(self):
+        self.assertEqual(auto_planner.adjust_after_report("", 1), {})
+        self.assertEqual(auto_planner.adjust_after_report("一切正常 ✅", 1), {})
+
+    def test_round_cap(self):
+        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 4), {})
+
+
+# ---------------------------------------------------------------- 补充:零重写证据
+
+class TestVoiceForWindowDelegates(unittest.TestCase):
+    def test_delegates_to_04(self):
+        calls = []
+
+        def fake_speech_runs(ff, path, ss, dur, *a, **kw):
+            calls.append((ff, path, ss, dur))
+            return [(0.0, 1.0), (1.2, 2.0)], -99.0   # 0.2s 气口 ≤0.60 → 同句
+
+        files = [{"n": 3, "dur": 90.0, "start": 180.0}]
+        with mock.patch.object(auto_planner, "speech_runs", fake_speech_runs):
+            runs, sents = auto_planner.voice_for_window("ff.exe", "M:\\x", 3, 4.0, 6.0,
+                                                        file_dur=90.0)
+        self.assertEqual(calls, [("ff.exe", os.path.join("M:\\x", "3.mp4"), 4.0, 6.0)])
+        self.assertEqual(runs, [(0.0, 1.0), (1.2, 2.0)])
+        self.assertEqual(sents, [(0.0, 2.0)])        # group_sentences(0.60) 归并生效
+
+    def test_dur_capped_by_file_remainder(self):
+        captured = []
+
+        def fake_speech_runs(ff, path, ss, dur, *a, **kw):
+            captured.append(dur)
+            return [], -99.0
+
+        with mock.patch.object(auto_planner, "speech_runs", fake_speech_runs):
+            auto_planner.voice_for_window("ff", "M:\\x", 1, 88.0, 6.0, file_dur=90.0)
+        self.assertAlmostEqual(captured[0], 2.0, places=6)
+
+
+# ---------------------------------------------------------------- build_plan 应用修正指令
+
+class TestBuildPlanCorrections(unittest.TestCase):
+    def test_shift_correction_applied(self):
+        # 稠密句界:基础 hint ≈2.60 吸附到开口 3.2;+1.1s 后 hint ≈3.70 越过它吸附到 6.0
+        # (句须够密使人声覆盖 ≥10%,否则文件会被误判 BGM 集)
+        files = build_files()
+        subs = make_subs(files, per_file={
+            1: [(0.0, 1.0, "甲"), (2.5, 1.0, "乙"), (3.2, 1.0, "丙"), (6.0, 1.0, "丁"),
+                (7.5, 1.0, "戊"), (9.0, 1.0, "己"), (10.5, 1.0, "庚"), (12.0, 1.0, "辛"),
+                (13.5, 1.0, "壬"), (15.0, 1.0, "癸"), (16.5, 1.0, "子")],
+        })
+        runs, sents = synth_audio(files, subs)
+        base = auto_planner.plan_windows(
+            files, subs,
+            base_params(timeline_count=2, tail_durations={"t1": 2.0, "t2": 2.0}),
+            fake_analyze(runs, sents))
+        self.assertAlmostEqual(base["rows"][1]["start_abs"], 3.16, places=3)
+        shifted = auto_planner.plan_windows(
+            files, subs,
+            base_params(timeline_count=2, tail_durations={"t1": 2.0, "t2": 2.0},
+                        corrections={"shift_start_after": 2, "min_gap_s": 1.1}),
+            fake_analyze(runs, sents))
+        self.assertGreaterEqual(shifted["rows"][1]["start_abs"],
+                                base["rows"][1]["start_abs"] + 1.1 - 1e-6)
+        self.assertAlmostEqual(shifted["rows"][1]["start_abs"], 5.96, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()
