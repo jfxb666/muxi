@@ -9,7 +9,12 @@
              ([4i+0.25, 4i+2.25]),句间静音 ≥2.0s、句尾静音 ≥1.75s,
              保证 auto_planner.pick_end(止点=句尾+endPad0.35+帧补偿0.068)能找到收口;
   片尾  <out>/ending/{1,2}.mp4     1080×1920 / 30fps / 2.5s、2.0s,纯色 + 静音 aac 轨
-        (builder 对片尾音轨不敏感,带静音轨更稳)。
+        (builder 对片尾音轨不敏感,带静音轨更稳);
+  模板  <out>/template.mp4         1080×1920 / 30fps / 2s,纯黑底 0x000000 + 白色描边
+        矩形 + 白字元素,全部集中在画面顶部 y∈[200,600](避开字幕带 y∈[1497,1824]
+        即画布 78%–95% 带,保证 template_extract bandOk=true);libx264/yuv420p
+        与真模板同 format —— 无 alpha,走 template_extract 的 black-key 抠图路线
+        (T24,build_fixtures(with_template=True) 默认生成,--no-template 关闭)。
 
 时间轴设计(与 02/03/04/planner 的判据逐项对齐,帧步进 0.5s、02 的 t=帧时刻+0.25、
 03 外扩 0.25s —— 三者恰好抵消,subs_abs 句 i ≈ [4i, 4i+3.0],人声 [4i+0.25, 4i+2.25]):
@@ -23,7 +28,7 @@
 自检:生成后 ffprobe 逐文件校验时长(24s±0.5)与分辨率(1080×1920),失败 exit 1。
 
 CLI:
-    python make_fixtures.py <outDir>
+    python make_fixtures.py <outDir> [--no-template]
 """
 import json
 import os
@@ -51,6 +56,17 @@ TEXT_Y = 1250                                         # 必须 ∈ [1200, 1460)(
 BG_COLOR = "0x101018"
 ENDING_COLORS = ["0x1b2a4a", "0x3a1b2a"]
 ENDING_DURS = [2.5, 2.0]
+
+# 合成模板(T24):纯黑底 + 白描边矩形/白字,元素集中顶部 y∈[200,600]。
+# 字幕带 y∈[0.78H,0.95H]=[1497.6,1824] —— 元素最底 ≈ TPL_TEXT_Y+TPL_TEXT_SIZE*1.2
+# ≈ 517,距带上缘 980px,bandOk 必为 true。
+TPL_DUR = 2.0                                         # 模板时长(s)
+TPL_BG = "0x000000"                                   # 纯黑底(亮度 0 ≤ 20 → bg 簇,走 black-key)
+TPL_BOX = {"x": 120, "y": 220, "w": 840, "h": 160, "t": 10}   # 白描边矩形:y∈[220,380]
+TPL_TEXT = "幕析模板元素"                              # 白字元素(6 CJK 字,居中)
+TPL_TEXT_SIZE = 64
+TPL_TEXT_Y = 440                                      # 文字顶:y∈[440,~517] ⊂ [200,600]
+TPL_TEXTFILE = "template_text.txt"                    # drawtext textfile(UTF-8,绕 argv 编码坑)
 
 # 短剧风台词(纯中文 —— 02 默认 has_cjk 过滤,禁拉丁)
 LINES = [
@@ -183,17 +199,51 @@ def build_endings(out_dir, ffmpeg):
         ])
 
 
-def self_check(out_dir, ffprobe):
+def template_drawtext_chain():
+    """模板元素 -vf 链:白描边矩形(drawbox t=只画边框)+ 白字(drawtext),全静态。
+
+    字体/文本用相对名,依赖 cwd=assets_dir(同正片 drawtext 的字体坑规避)。
+    """
+    b = TPL_BOX
+    return ",".join([
+        "drawbox=x=%(x)d:y=%(y)d:w=%(w)d:h=%(h)d:color=white:t=%(t)d" % b,
+        "drawtext=fontfile=%(font)s:textfile=%(txt)s"
+        ":fontsize=%(size)d:fontcolor=white:x=(w-text_w)/2:y=%(y)d"
+        % dict(font=FONT_NAME[0], txt=TPL_TEXTFILE, size=TPL_TEXT_SIZE, y=TPL_TEXT_Y),
+    ])
+
+
+def build_template(out_dir, ffmpeg):
+    """合成模板 template.mp4:纯黑底 + 白描边矩形/白字(顶部,避开字幕带)。
+
+    libx264/yuv420p 与真模板同 format —— 无 alpha 码流,template_extract 按纯黑底
+    判 black-key 抠图路线;无音频轨(提取只探 v:0)。
+    """
+    out = Path(out_dir) / "template.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(ffmpeg, [
+        "-y", "-v", "error",
+        "-f", "lavfi", "-i", "color=c=%s:s=%dx%d:r=%d:d=%.2f" % (TPL_BG, W, H, FPS, TPL_DUR),
+        "-vf", template_drawtext_chain(),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        str(out),
+    ], cwd=str(Path(out_dir) / "_assets"))
+
+
+def self_check(out_dir, ffprobe, with_template=True):
     """ffprobe 逐文件自检并打印;不达标抛 SystemExit(1)。"""
-    expect = [("material", k, DUR) for k in (1, 2, 3)] + \
-             [("ending", k, ENDING_DURS[k - 1]) for k in (1, 2)]
+    expect = [("material/%d.mp4" % k, DUR) for k in (1, 2, 3)] + \
+             [("ending/%d.mp4" % k, ENDING_DURS[k - 1]) for k in (1, 2)]
+    if with_template:
+        expect.append(("template.mp4", TPL_DUR))
     infos = {}
-    for sub, k, want in expect:
-        p = Path(out_dir) / sub / ("%d.mp4" % k)
+    for rel, want in expect:
+        p = Path(out_dir) / rel
         if not p.exists():
             raise SystemExit("自检失败: 缺文件 %s" % p)
         info = ffprobe_info(ffprobe, p)
-        infos["%s/%d.mp4" % (sub, k)] = info
+        infos[rel] = info
         ok_dur = abs(info["duration"] - want) <= DUR_TOL
         ok_res = info["width"] == W and info["height"] == H
         print("  %-18s dur=%.3fs (期望 %.1f±%.1f)  %dx%d  %s"
@@ -209,11 +259,13 @@ def self_check(out_dir, ffprobe):
     return infos
 
 
-def build_fixtures(out_dir, ffmpeg=None, ffprobe=None):
+def build_fixtures(out_dir, ffmpeg=None, ffprobe=None, with_template=True):
     """生成全部夹具并自检;返回 {相对名: {duration,width,height}}。
 
     out_dir 下产出:material/{1,2,3}.mp4、ending/{1,2}.mp4、_assets/(字体+文本,
-    drawtext 的 cwd 依赖,勿删)。
+    drawtext 的 cwd 依赖,勿删);with_template=True(默认,T24)另产 template.mp4
+    合成模板。向后兼容:既有调用(仅 ffmpeg/ffprobe 位置/关键字)行为不变,
+    仅多一个 template.mp4 产物;--no-template 可关。
     """
     ffmpeg = ffmpeg or default_ffmpeg()
     ffprobe = ffprobe or default_ffprobe()
@@ -238,8 +290,14 @@ def build_fixtures(out_dir, ffmpeg=None, ffprobe=None):
     build_material(out_dir, ffmpeg)
     print("生成片尾 ending/{1,2}.mp4 (%ss/%ss, 静音轨)..." % (ENDING_DURS[0], ENDING_DURS[1]))
     build_endings(out_dir, ffmpeg)
+    if with_template:
+        (assets / TPL_TEXTFILE).write_text(TPL_TEXT, encoding="utf-8", newline="")
+        print("生成合成模板 template.mp4 (%ss, 黑底+白描边矩形/白字, "
+              "元素 y∈[%d,%d] 避开字幕带 y78–95%%)..."
+              % (TPL_DUR, TPL_BOX["y"], TPL_TEXT_Y + int(TPL_TEXT_SIZE * 1.2)))
+        build_template(out_dir, ffmpeg)
     print("ffprobe 自检:")
-    return self_check(out_dir, ffprobe)
+    return self_check(out_dir, ffprobe, with_template=with_template)
 
 
 FONT_NAME = [None]                                # drawtext_chain 与 build_material 共享的字体文件名
@@ -251,10 +309,12 @@ def main(argv=None):
     except Exception:
         pass
     args = argv if argv is not None else sys.argv[1:]
+    no_tpl = "--no-template" in args                 # T24:默认生成模板,可显式关闭
+    args = [a for a in args if a != "--no-template"]
     if len(args) != 1:
-        print("用法: python make_fixtures.py <outDir>", file=sys.stderr)
+        print("用法: python make_fixtures.py <outDir> [--no-template]", file=sys.stderr)
         return 2
-    infos = build_fixtures(args[0])
+    infos = build_fixtures(args[0], with_template=not no_tpl)
     print("全部夹具就绪: %d 个文件" % len(infos))
     return 0
 
