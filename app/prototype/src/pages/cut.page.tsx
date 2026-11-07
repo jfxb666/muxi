@@ -3,6 +3,7 @@ import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { DraftModal } from '@components/draft-modal';
 import { navigateTo } from '../core/navigation';
+import { desktop } from '../desktop/bridge';
 import { AiWorkbench } from '../components/ai-workbench';
 import { ComposePreview } from '../components/compose-preview';
 import { SnapshotPanel } from '../components/snapshot-panel';
@@ -857,7 +858,15 @@ export default function CutPage() {
         onClose={() => store.toggleDraftModal(false)}
         onConfirm={() => {
           store.toggleDraftModal(false);
-          alert('演示弹窗:剪映草稿生成尚未接入(M2 范围外,草稿由导入页产线生成)');
+          // 草稿由导入页产线生成;此处按真实状态处置:有草稿 → 打开草稿目录,无 → 如实提示
+          void desktop?.getConfig().then((config) => {
+            const draftPath = config.pipeline?.lastResult?.draftPath;
+            if (draftPath) {
+              void desktop?.openPath(draftPath);
+            } else {
+              window.alert('尚未生成草稿:先在导入页运行产线(生成切点 → 建稿)');
+            }
+          });
         }}
       />
     </div>

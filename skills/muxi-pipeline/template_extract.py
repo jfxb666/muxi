@@ -51,11 +51,6 @@ KEY_LUMA_FULL = 60
 # 可抠判定·背景占比下限 —— 任务书 T18 定死;依据 §9.1 案例语义,真素材阶段按实测校准
 KEY_BG_RATIO_MIN = 0.30
 # 可抠判定·底色最大亮度上限 —— 任务书 T18 定死;依据 §9.1 案例语义,真素材阶段按实测校准。
-# 语义:maxLuma 取「背景簇(亮度≤BG_LUMA_MAX)内的最大亮度」= 底色亮度上界 —— §9.1 的两 stat
-# (背景像素占比、最大亮度)同属「确认底色」;背景簇按定义 ≤20,此 80 为安全余量门,
-# 实测超限即帧统计异常。刻意不取全帧最大亮度:烧死元素本身是亮的(白字 255),
-# 全帧口径会把 §9.1 三支真模板(白/黄元素)全部误拒,也与 T24「纯黑底+白字元素」夹具冲突。
-KEY_BG_MAX_LUMA = 80
 # 非透明包围盒统计的 alpha 阈值 —— 任务书 T18:按 alpha>10 阈值取 bbox
 ALPHA_BBOX_THRESH = 10
 # 字幕带(画布高占比)—— 任务书 T18 硬约束:非透明 bbox 侵入 y∈[78%,95%] → bandOk=false
@@ -111,12 +106,16 @@ def luma_to_alpha(luma):
 
 
 def judge_route(bg_ratio, max_luma, has_alpha):
-    """§9.1 三选一:带 alpha → 直取;纯黑底可抠(bgRatio≥0.30 且 maxLuma≤80)→ 抠图;
-    否则(整幅画面/底色不够黑)→ 拒绝,不硬做。阈值定死值见常量出处注释。
+    """§9.1 三选一:带 alpha → 直取;纯黑底可抠(bgRatio≥0.30)→ 抠图;
+    否则(整幅画面/底色不够黑)→ 拒绝,不硬做。
+
+    评审修正:maxLuma 门是恒真死门(frame_stats 的 maxLuma 定义为「背景簇内最大亮度」,
+    按定义 ≤20,永远过 ≤80 门)——删掉,底色黑度由 bg_ratio 单门承担;maxLuma 保留在
+    report 里仅供真素材阶段校准参考(语义:背景簇内最大亮度,恒 ≤ BG_LUMA_MAX)。
     """
     if has_alpha:
         return ROUTE_ALPHA
-    if bg_ratio >= KEY_BG_RATIO_MIN and max_luma <= KEY_BG_MAX_LUMA:
+    if bg_ratio >= KEY_BG_RATIO_MIN:
         return ROUTE_BLACK_KEY
     return ROUTE_REJECT
 
@@ -125,7 +124,9 @@ def frame_stats(rgb_arr):
     """§9.1「确认底色(背景像素占比、最大亮度)」两 stat。
 
     bgRatio  = P(亮度 ≤ BG_LUMA_MAX)(最暗像素占比);
-    maxLuma  = 背景簇内的最大亮度(底色亮度上界;烧死元素不在簇内,见 KEY_BG_MAX_LUMA 注)。
+    maxLuma  = 背景簇内的最大亮度(底色亮度上界,按定义 ≤ BG_LUMA_MAX=20;烧死元素不在簇内)。
+    刻意不取全帧最大亮度:烧死元素本身是亮的(白字 255),全帧口径会把 §9.1 三支真模板
+    (白/黄元素)全部误拒。该值仅供真素材阶段校准参考,不参与路线判定(评审修正)。
     无背景像素时 maxLuma=0(此时 bgRatio≈0 已说明是整幅画面)。
     """
     luma = luma_of(rgb_arr)
@@ -227,10 +228,7 @@ def extract_from_image(img, canvas_w, canvas_h, out_dir,
     }
 
     if route == ROUTE_REJECT:
-        if bg_ratio < KEY_BG_RATIO_MIN:
-            reason = "背景占比 %.2f < %.2f(整幅画面)" % (bg_ratio, KEY_BG_RATIO_MIN)
-        else:
-            reason = "底色最大亮度 %d > %d(底色不够黑)" % (bg_max, KEY_BG_MAX_LUMA)
+        reason = "背景占比 %.2f < %.2f(整幅画面/底色不够黑)" % (bg_ratio, KEY_BG_RATIO_MIN)
         report["error"] = ("route=reject: %s —— §9.1:不是纯黑底可抠素材,不能直接叠"
                            "(会整幅遮住正片),如实拒绝,不硬做" % reason)
         warnings.append("模板判为整幅画面已拒绝;请换带 alpha 或纯黑底的模板素材")
@@ -242,18 +240,24 @@ def extract_from_image(img, canvas_w, canvas_h, out_dir,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     png_path = out_dir / ("overlay_%dx%d.png" % (canvas_w, canvas_h))
-    out.save(str(png_path))
 
     bbox = alpha_bbox(out)
     band_ok = band_check(bbox, canvas_h)
-    if bbox is None:
-        warnings.append("提取后无可见元素(alpha 全空)——该帧可能没有模板元素")
     if not band_ok:
         warnings.append("非透明像素侵入字幕带 y∈[78%%,95%%](bandOk=false,由调用方处置)")
+    if bbox is None:
+        # 评审 P1 修正:alpha 全空说明解码丢 alpha(半透明帧经 ffmpeg 转换变全透明)
+        # 或该帧根本没有模板元素——注入就是「隐形模板」,必须如实失败,不硬做
+        report["ok"] = False
+        report["error"] = ("提取后无可见元素(alpha 全空):解码丢失 alpha 或该帧没有模板元素,"
+                           "不能当叠加素材(§9.1 如实回报,不硬做)")
+        _write_report(report_path, report)
+        return report
+    out.save(str(png_path))
     report.update({
         "ok": True,
         "pngPath": str(png_path),
-        "alphaBBox": [int(v) for v in bbox] if bbox else None,
+        "alphaBBox": [int(v) for v in bbox],
         "bandOk": bool(band_ok),
     })
     _write_report(report_path, report)
@@ -277,42 +281,57 @@ def probe_video(ffprobe, src):
         raise ExtractError("ffprobe 未探到视频流: %s" % src)
     s = streams[0]
     try:
+        duration = s.get("duration")
         return {"width": int(s["width"]), "height": int(s["height"]),
-                "pix_fmt": str(s.get("pix_fmt") or "")}
+                "pix_fmt": str(s.get("pix_fmt") or ""),
+                "duration": float(duration) if duration not in (None, "N/A") else None}
     except (KeyError, TypeError, ValueError) as exc:
         raise ExtractError("ffprobe 流信息缺字段: %s (%s)" % (s, exc))
 
 
-def extract_frame(ffmpeg, src, t, tmp_dir):
-    """抽帧到临时目录(任务书定式:-ss <t> -i in -frames:v 1 -f image2)。"""
-    frame = Path(tmp_dir) / "frame.png"
+def frame_from_raw(data, width, height):
+    """rawvideo RGBA 字节 → PIL Image(评审 P1 修正:image2 落盘链路会把
+    yuva→rgba 的半透明转成全透明;rawvideo 管道实测保留 alpha)。"""
+    expect = width * height * 4
+    if len(data) < expect:
+        raise ExtractError("rawvideo 帧字节数不足: %d < %d" % (len(data), expect))
+    arr = np.frombuffer(data[:expect], dtype=np.uint8).reshape((height, width, 4))
+    return Image.fromarray(arr, "RGBA")
+
+
+def extract_frame(ffmpeg, src, t, width, height):
+    """抽帧:rawvideo RGBA 管道直出内存,不经落盘(保 alpha)。"""
     argv = [str(ffmpeg), "-v", "error", "-ss", str(t), "-i", str(src),
-            "-frames:v", "1", "-f", "image2", "-y", str(frame)]
-    p = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace")
-    if p.returncode != 0 or not frame.is_file():
+            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]
+    p = subprocess.run(argv, capture_output=True)
+    if p.returncode != 0 or not p.stdout:
         raise ExtractError("ffmpeg 抽帧失败 (exit %d): %s"
-                           % (p.returncode, (p.stderr or "").strip()[-400:]))
-    return frame
+                           % (p.returncode, (p.stderr or b"").decode("utf-8", "replace").strip()[-400:]))
+    return frame_from_raw(p.stdout, width, height)
+
+
+def default_sample_t(duration):
+    """默认采样点:素材时长中段(评审 P2:§9.1 要求避开淡入首帧,t=0 是最差采样点)。"""
+    if not duration or duration <= 0:
+        return 0.0
+    return round(duration / 2.0, 3)
 
 
 def extract_from_video(src, canvas_w, canvas_h, out_dir, ffmpeg, ffprobe,
-                       t=0.0, report_path=None):
-    """视频链:ffprobe 探 pix_fmt → 抽帧(临时目录)→ extract_from_image 管线。
+                       t=None, report_path=None):
+    """视频链:ffprobe 探 pix_fmt/尺寸/时长 → rawvideo 抽帧(内存)→ extract_from_image 管线。
 
-    基础设施失败 raise ExtractError(CLI 层转 report);抽帧临时目录用完即清。
-    §9.1 建议抽 2-3 帧确认底色;当前实现取 --t 单帧,阈值常量可调,真素材阶段按实测校准。
+    基础设施失败 raise ExtractError(CLI 层转 report)。
+    §9.1 建议抽 2-3 帧确认底色;当前取 --t 单帧,t 缺省取时长中段(避开第 0 帧淡入),
+    阈值常量可调,真素材阶段按实测校准。
     """
-    tmp = tempfile.mkdtemp(prefix="muxi_textract_")
-    try:
-        info = probe_video(ffprobe, src)
-        pix_alpha = info["pix_fmt"] in ALPHA_PIX_FMTS
-        frame = extract_frame(ffmpeg, src, t, tmp)
-        img = Image.open(frame)
-        img.load()                                     # 读全像素,随后即可删临时目录
-        return extract_from_image(img, canvas_w, canvas_h, out_dir,
-                                  has_alpha_hint=pix_alpha, report_path=report_path)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    info = probe_video(ffprobe, src)
+    if t is None:
+        t = default_sample_t(info.get("duration"))
+    pix_alpha = info["pix_fmt"] in ALPHA_PIX_FMTS
+    img = extract_frame(ffmpeg, src, t, info["width"], info["height"])
+    return extract_from_image(img, canvas_w, canvas_h, out_dir,
+                              has_alpha_hint=pix_alpha, report_path=report_path)
 
 
 # ---------------------------------------------------------------- CLI
@@ -338,7 +357,7 @@ def main(argv=None):
     ap.add_argument("--template", help="模板素材(mp4 类视频或 png 等图片)")
     ap.add_argument("--canvas", help="画布尺寸 WxH,如 1080x1920")
     ap.add_argument("--out", help="输出目录(overlay_<W>x<H>.png 与默认 report.json 落这里)")
-    ap.add_argument("--t", default="0", help="抽帧时刻(秒),默认 0")
+    ap.add_argument("--t", default=None, help="抽帧时刻(秒),缺省取素材时长中段(避开第 0 帧淡入)")
     ap.add_argument("--report", default=None, help="report.json 路径(默认 <out>/report.json)")
     ap.add_argument("--ffmpeg", default=None,
                     help="ffmpeg 全路径(视频素材必传;铁律:不碰 PATH 老快照)")
@@ -371,10 +390,10 @@ def main(argv=None):
     canvas_w, canvas_h = int(m.group(1)), int(m.group(2))
 
     try:
-        t = float(args.t)
+        t = float(args.t) if args.t is not None else None
     except ValueError:
         return fail("--t 应为秒数,实得 %r" % args.t, dstW=canvas_w, dstH=canvas_h)
-    if t < 0:
+    if t is not None and t < 0:
         return fail("--t 应 ≥ 0,实得 %s" % t, dstW=canvas_w, dstH=canvas_h)
 
     src = Path(args.template)

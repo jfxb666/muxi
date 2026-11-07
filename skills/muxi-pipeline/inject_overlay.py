@@ -146,7 +146,8 @@ def remove_existing_overlay(content, png_key):
     mats = content.get("materials") or {}
     mats["videos"] = [
         v for v in mats.get("videos", [])
-        if not ((v.get("type") == "photo" and norm_path(v.get("path", "")) == png_key)
+        if not ((v.get("type") == "photo" and norm_path(v.get("path", "")) == png_key
+                 and v.get("id") not in remaining_mat_ids)
                 or (v.get("id") in overlay_mat_ids
                     and v.get("id") not in remaining_mat_ids))
     ]

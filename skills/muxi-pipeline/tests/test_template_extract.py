@@ -75,14 +75,17 @@ class TestJudgeRoute(unittest.TestCase):
         self.assertEqual(te.judge_route(0.97, 16, False), "black-key")
 
     def test_black_key_boundary_inclusive(self):
-        # 定死阈值 bgRatio≥0.30 且 maxLuma≤80,双边界含等号
+        # 定死阈值 bgRatio≥0.30,边界含等号(maxLuma 不再参与判定,见评审修正)
         self.assertEqual(te.judge_route(0.30, 80, False), "black-key")
 
     def test_reject_below_ratio_min(self):
         self.assertEqual(te.judge_route(0.29, 16, False), "reject")
 
-    def test_reject_above_bg_luma(self):
-        self.assertEqual(te.judge_route(0.97, 81, False), "reject")
+    def test_max_luma_no_longer_gates(self):
+        # 评审修正:maxLuma(背景簇内,恒≤20)不参与判定——亮元素(白字 255)的
+        # 纯黑底模板必须照常走抠图,不被误拒
+        self.assertEqual(te.judge_route(0.97, 81, False), "black-key")
+        self.assertEqual(te.judge_route(0.97, 255, False), "black-key")
 
     def test_reject_fullframe(self):
         self.assertEqual(te.judge_route(0.05, 180, False), "reject")
@@ -309,14 +312,24 @@ class TestExtractFromImage(unittest.TestCase):
         self.assertIs(report["bandOk"], False)
         self.assertTrue(report["warnings"], "bandOk=false 必须留 warnings 说明")
 
-    def test_empty_extraction_warns(self):
-        # 整幅全黑:可抠但无可见元素 → alphaBBox null + warning,bandOk 仍 true
+    def test_empty_extraction_fails(self):
+        # 评审 P1 修正:整幅全黑(可抠但无可见元素)→ alpha 全空注入即「隐形模板」,
+        # 必须 ok=false 如实失败,不硬做
         report = te.extract_from_image(Image.new("RGB", (W, H), (0, 0, 0)), W, H, self.out)
-        self.assertTrue(report["ok"], report)
+        self.assertFalse(report["ok"], report)
         self.assertEqual(report["route"], "black-key")
         self.assertIsNone(report["alphaBBox"])
-        self.assertIs(report["bandOk"], True)
-        self.assertTrue(any("无可见元素" in w for w in report["warnings"]))
+        self.assertIn("无可见元素", report["error"])
+        self.assertEqual(list(self.out.glob("overlay_*.png")), [], "失败不产 PNG")
+
+    def test_alpha_loss_fails(self):
+        # 评审 P1 主场景:全透明 RGBA(ffmpeg yuva→rgba 解码丢 alpha 的产物)
+        # → ok=false,不许静默注入隐形模板
+        report = te.extract_from_image(Image.new("RGBA", (W, H), (0, 0, 0, 0)), W, H,
+                                       self.out, has_alpha_hint=True)
+        self.assertFalse(report["ok"], report)
+        self.assertEqual(report["route"], "alpha")
+        self.assertIn("无可见元素", report["error"])
 
     def test_report_schema_fields_complete(self):
         report = te.extract_from_image(black_key_img(), W, H, self.out)
@@ -440,3 +453,32 @@ if __name__ == "__main__":
     except Exception:
         pass
     unittest.main(verbosity=2)
+
+
+# ---------------------------------------------------------------- 评审修复补充
+
+class TestRawFrameAndSampling(unittest.TestCase):
+    """评审 P1/P2:rawvideo RGBA 组帧、默认采样点取时长中段。"""
+
+    def test_frame_from_raw_roundtrip(self):
+        w, h = 4, 3
+        px = [(255, 0, 0, 255), (0, 255, 0, 128), (0, 0, 255, 0)] * (w * h // 3)
+        data = bytes(v for p in px for v in p)
+        img = te.frame_from_raw(data, w, h)
+        self.assertEqual(img.size, (w, h))
+        self.assertEqual(img.mode, "RGBA")
+        self.assertEqual(img.getpixel((0, 0)), (255, 0, 0, 255))
+        self.assertEqual(img.getpixel((1, 0)), (0, 255, 0, 128))
+
+    def test_frame_from_raw_short_data_raises(self):
+        with self.assertRaises(te.ExtractError):
+            te.frame_from_raw(b"\x00" * 10, 4, 3)
+
+    def test_default_sample_t_midpoint(self):
+        self.assertEqual(te.default_sample_t(2.0), 1.0)
+        self.assertEqual(te.default_sample_t(480.833), 240.417)
+
+    def test_default_sample_t_invalid(self):
+        self.assertEqual(te.default_sample_t(None), 0.0)
+        self.assertEqual(te.default_sample_t(0), 0.0)
+        self.assertEqual(te.default_sample_t(-1), 0.0)
