@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -14,6 +15,7 @@ const {
 } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
 const { collectArtifacts } = require('./lib/artifacts.cjs');
+const { computePreflight, probeEndings } = require('./lib/preflight.cjs');
 const envcheck = require('./lib/envcheck.cjs');
 const {
   buildMediaUrl,
@@ -376,6 +378,65 @@ const registerIpc = () => {
       return { ok: false, error: '尚未运行产线' };
     }
     return collectArtifacts(lastWorkDir);
+  });
+
+  // 预检真算(T15):素材 7 项 + 编排 3 项全部从产线产物实算,无演示数据。
+  // 数据收集在这里,纯算在 lib/preflight.cjs(computePreflight 缺数据折 warn/fail 不抛)。
+  ipcMain.handle('desktop:pipeline-preflight', async () => {
+    const config = getStore().get();
+    const paths = config.paths || {};
+    const lastWorkDir = config.pipeline?.lastWorkDir;
+    const artifacts = lastWorkDir
+      ? collectArtifacts(lastWorkDir)
+      : { ok: false, error: '尚未运行产线' };
+
+    // coverage.json(T11 落盘):缺文件/坏 JSON/非对象 → null,预检该项降级「数据缺失」
+    let coverage = null;
+    if (lastWorkDir) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(lastWorkDir, 'coverage.json'), 'utf-8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) coverage = parsed;
+      } catch {
+        coverage = null;
+      }
+    }
+
+    const ffStatus = detectFfmpeg(config);
+
+    // 片尾探测:endingRoot 存在才探 1..12.mp4,断号即止(与产线 probe_tail_durations 同口径)
+    const endingProbes = await probeEndings(paths.endingRoot || '', ffStatus.ffprobe.path || '');
+
+    // 环境位:草稿目录可写(自定义 draftOutput 优先,否则剪映默认根)+ 磁盘余量(repoRoot 所在盘)
+    const defaultDraftRoot = path.join(
+      os.homedir(),
+      'AppData',
+      'Local',
+      'JianyingPro',
+      'User Data',
+      'Projects',
+      'com.lveditor.draft',
+    );
+    const draftTarget = paths.draftOutput || defaultDraftRoot;
+    const draftCheck = checkDirectory(draftTarget, { writable: true });
+    let disk = null;
+    try {
+      const stats = fs.statfsSync(REPO_ROOT);
+      const freeGb = (Number(stats.bavail) * Number(stats.bsize)) / 1024 ** 3;
+      if (Number.isFinite(freeGb) && freeGb >= 0) disk = { freeGb };
+    } catch {
+      disk = null; // statfs 不可用 → 预检该项「数据缺失」
+    }
+
+    return computePreflight({
+      artifacts,
+      coverage,
+      endingProbes,
+      envBits: {
+        draftWritable: { ok: draftCheck.ok, error: draftCheck.error || '', dir: draftTarget },
+        disk,
+      },
+      ffprobePath: ffStatus.ffprobe.path || '',
+    });
   });
 
   ipcMain.handle('desktop:env-check', (_event, opts) =>

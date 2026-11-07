@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('desktop', {
   pipelineCancel: () => ipcRenderer.invoke('desktop:pipeline-cancel'),
   /** 上次产线 workDir 的产物汇总(plan/offsets/subs/spec_draft/result);没跑过 → {ok:false} */
   pipelineArtifacts: () => ipcRenderer.invoke('desktop:pipeline-artifacts'),
+  /** 预检真算(T15):素材 7 项 + 编排 3 项,从产线产物实算,返回 {items, summary} */
+  pipelinePreflight: () => ipcRenderer.invoke('desktop:pipeline-preflight'),
   envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
 
   /** 绝对路径 → media:/// 播放 URL(主进程过白名单;拒绝时 {ok:false, reason}) */

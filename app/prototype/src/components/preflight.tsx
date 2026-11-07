@@ -1,117 +1,97 @@
-import { useMemo } from 'react';
-import { useAppStore } from '../stores/app.store';
-import { useStartStore, ORIENTATION_LABEL } from '../stores/start.store';
-import { materialPreflightFor, preflightSummary, type PreflightItem } from '../data/preflight';
-import { AlertTriangle, ArrowRight, CheckCircle2, Info, ShieldAlert, X, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { desktop, type PreflightItem, type PreflightReport } from '../desktop/bridge';
+import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, ShieldAlert, X, XCircle } from 'lucide-react';
 
-const rangeOf = (epRange: string): [number, number] => {
-  const nums = epRange.match(/\d+/g);
-  if (!nums || nums.length === 0) return [0, 0];
-  const start = Number(nums[0]);
-  const end = nums.length > 1 ? Number(nums[1]) : start;
-  return [start, end];
+/** 预检项分组:items 前 7 项素材/环境类,后 3 项编排类(lib/preflight.cjs 固定顺序) */
+const GROUPS: { title: string; count: number }[] = [
+  { title: '素材与环境', count: 7 },
+  { title: '编排', count: 3 },
+];
+
+const SCOPE_BY_ID: Record<string, string> = {
+  'res-mix': '素材',
+  'ending-size': '片尾',
+  'bgm-sets': '素材',
+  'fps-mix': '素材',
+  'ending-portrait': '片尾',
+  'draft-writable': '环境',
+  disk: '环境',
+  'dup-endings': '排片',
+  overlap: '排片',
+  'tail-reuse': '排片',
 };
 
 interface PreflightProps {
   onClose: () => void;
   onContinue?: () => void;
-  /** 入口来源：导入页（开跑前）/ 剪辑页（建稿前复核） */
+  /** 入口来源:导入页(开跑前)/ 剪辑页(建稿前复核) */
   from: 'import' | 'cut';
 }
 
+const statusIcon = (status: PreflightItem['status']) =>
+  status === 'pass' ? (
+    <CheckCircle2 className="w-4 h-4 text-status-success" />
+  ) : status === 'warn' ? (
+    <AlertTriangle className="w-4 h-4 text-status-warning" />
+  ) : (
+    <XCircle className="w-4 h-4 text-status-error" />
+  );
+
+const statusTone = (status: PreflightItem['status']) =>
+  status === 'pass'
+    ? 'border-border-subtle bg-surface-base'
+    : status === 'warn'
+      ? 'border-status-warning/30 bg-status-warning/[0.06]'
+      : 'border-status-error/40 bg-status-error/10';
+
 export function Preflight({ onClose, onContinue, from }: PreflightProps) {
-  const cuts = useAppStore((s) => s.timelineCuts);
-  const orientation = useStartStore((s) => s.canvasOrientation);
+  const [report, setReport] = useState<PreflightReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  /** 桌面桥缺失 / IPC 失败:显示「未接」而不是补假数据 */
+  const [offlineReason, setOfflineReason] = useState<string | null>(null);
 
-  const items = useMemo<PreflightItem[]>(() => {
-    const material = materialPreflightFor(orientation);
-
-    const uniqueEndings = new Set(cuts.map((c) => c.endLine)).size;
-    const dupCount = cuts.length - uniqueEndings;
-    const dupRows = cuts.filter((c, i) => cuts.findIndex((o) => o.endLine === c.endLine) !== i);
-
-    let overlapCount = 0;
-    for (let i = 1; i < cuts.length; i += 1) {
-      const [, prevEnd] = rangeOf(cuts[i - 1].epRange);
-      const [nextStart] = rangeOf(cuts[i].epRange);
-      if (nextStart <= prevEnd) overlapCount += 1;
+  useEffect(() => {
+    let alive = true;
+    if (!desktop || typeof desktop.pipelinePreflight !== 'function') {
+      setLoading(false);
+      setOfflineReason('未接:浏览器预览没有桌面桥,预检需在桌面端读取产线产物后实算');
+      return;
     }
+    setLoading(true);
+    desktop
+      .pipelinePreflight()
+      .then((result) => {
+        if (!alive) return;
+        setReport(result);
+        setLoading(false);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setReport(null);
+        setLoading(false);
+        setOfflineReason(`未接:预检计算失败(${String(error && error.message ? error.message : error)})`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
-    const segments = new Set<number>();
-    cuts.forEach((c) => {
-      const [a, b] = rangeOf(c.epRange);
-      for (let n = a; n <= b; n += 1) segments.add(n);
-    });
-    const reuse = segments.size ? cuts.length / Math.max(1, segments.size / 3.3) : cuts.length;
-
-    const halfEnding = cuts.filter((c) => (c.statusText ?? '').includes('切半句'));
-
-    const editorial: PreflightItem[] = [
-      {
-        id: 'ending-unique',
-        title: '结尾句唯一性',
-        scope: '排片',
-        level: dupCount > 0 ? 'warn' : 'pass',
-        detail:
-          dupCount > 0
-            ? `${dupCount} 条结尾句重复（${dupRows.map((r) => `T${r.index}`).join('、')}）`
-            : `${uniqueEndings}/${cuts.length} 条结尾句互不重复`,
-        fallback:
-          dupCount > 0
-            ? '重复条目在切点表里改成「次选落点」，建稿前先换一句再建；不自动改写台词'
-            : '无需兜底；建稿时按此顺序写切点表',
-        annotation: dupCount > 0 ? `${dupCount} 条结尾句重复待改` : undefined,
-      },
-      {
-        id: 'adjacent-overlap',
-        title: '相邻条数集区间重叠',
-        scope: '排片',
-        level: overlapCount > 0 ? 'warn' : 'pass',
-        detail:
-          overlapCount > 0
-            ? `${overlapCount} 处相邻条共用同一集（同一集被切进两条）`
-            : `0 处相邻重叠（阈值 ≤ 1 处，当前 ${overlapCount} 处）`,
-        fallback:
-          overlapCount > 0
-            ? '重叠集只保留在前一条的结尾，后一条从下一集起切；避免两个版本互相剧透'
-            : '无需兜底',
-        annotation: overlapCount > 0 ? `${overlapCount} 处相邻重叠已收口` : undefined,
-      },
-      {
-        id: 'reuse-factor',
-        title: '素材复用倍数',
-        scope: '排片',
-        level: reuse > 4 ? 'warn' : 'pass',
-        detail: `15 条 / ${Array.from(segments).length} 集素材，平均复用 ${reuse.toFixed(1)}×（阈值 ≤ 4×）`,
-        fallback: reuse > 4 ? '复用超过 4× 会在同一天被平台判重；先扩充素材或减少条数' : '无需兜底',
-        annotation: reuse > 4 ? `复用 ${reuse.toFixed(1)}× 偏高` : undefined,
-      },
-      {
-        id: 'half-ending',
-        title: '结尾句被截半',
-        scope: '排片',
-        level: halfEnding.length > 0 ? 'warn' : 'pass',
-        detail:
-          halfEnding.length > 0
-            ? `${halfEnding.length} 条结尾停在半句（${halfEnding.map((r) => `T${r.index}`).join('、')}）`
-            : '0 条结尾被截半',
-        fallback:
-          halfEnding.length > 0
-            ? '在切点表里延长 0.5–1.2s 到句末；延不了就换落点，不允许硬切半句'
-            : '无需兜底',
-        annotation: halfEnding.length > 0 ? `${halfEnding.length} 条结尾半句待延` : undefined,
-      },
-    ];
-
-    return [...material, ...editorial];
-  }, [cuts, orientation]);
-
-  const summary = preflightSummary(items);
+  const items = report?.items ?? [];
+  const summary = report?.summary ?? { pass: 0, warn: 0, fail: 0, worst: 'fail' as const };
+  /** 失败项阻断(PRD E-1510);加载中先不给继续;未接时保留继续但明示「未接」 */
+  const blocked = loading || summary.fail > 0;
 
   const handleContinue = () => {
     onContinue?.();
     onClose();
   };
+
+  let cursor = 0;
+  const sections = GROUPS.map((group) => {
+    const rows = items.slice(cursor, cursor + group.count);
+    cursor += group.count;
+    return { ...group, rows };
+  }).filter((section) => section.rows.length > 0);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-base">
@@ -121,11 +101,12 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
         <header className="px-base py-snug border-b border-border-subtle flex items-start justify-between gap-base shrink-0">
           <div className="flex flex-col gap-micro min-w-0">
             <span className="text-caption text-text-muted">
-              {from === 'import' ? '开跑前预检' : '建稿前复核'} · {ORIENTATION_LABEL[orientation]}项目
+              {from === 'import' ? '开跑前预检' : '建稿前复核'} · 产线产物实算
             </span>
-            <span className="text-body font-semibold text-text-primary">预检清单与自动兜底</span>
+            <span className="text-body font-semibold text-text-primary">预检清单</span>
             <span className="text-micro text-text-muted leading-relaxed">
-              逐项给出通过 / 警告 / 失败。命中项写明会怎么兜底，兜底结果会标注到后续排片与建稿报告里；失败项会阻断开跑。
+              素材 7 项 + 编排 3 项全部真实计算(产物服务 / coverage.json / 片尾探测 / 环境位)。
+              数据缺失的项会如实标注,不会伪装成通过;失败项阻断继续。
             </span>
           </div>
           <button
@@ -146,12 +127,12 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
           <span className="text-border-strong">·</span>
           <span className="flex items-center gap-micro text-caption text-status-warning">
             <AlertTriangle className="w-3.5 h-3.5" />
-            {summary.warn} 警告（按兜底自动处理）
+            {summary.warn} 警告
           </span>
           <span className="text-border-strong">·</span>
           <span className="flex items-center gap-micro text-caption text-status-error">
             <XCircle className="w-3.5 h-3.5" />
-            {summary.fail} 失败（阻断）
+            {summary.fail} 失败(阻断)
           </span>
           <span className="ml-auto text-micro text-text-muted font-mono">
             共 {items.length} 项
@@ -159,61 +140,69 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-base flex flex-col gap-snug">
-          {items.map((item, i) => {
-            const icon =
-              item.level === 'pass' ? (
-                <CheckCircle2 className="w-4 h-4 text-status-success" />
-              ) : item.level === 'warn' ? (
-                <AlertTriangle className="w-4 h-4 text-status-warning" />
-              ) : (
-                <XCircle className="w-4 h-4 text-status-error" />
-              );
-            const tone =
-              item.level === 'pass'
-                ? 'border-border-subtle bg-surface-base'
-                : item.level === 'warn'
-                  ? 'border-status-warning/30 bg-status-warning/[0.06]'
-                  : 'border-status-error/40 bg-status-error/10';
-            return (
-              <div
-                key={item.id}
-                className={`u-stagger-in rounded-lg border px-snug py-snug flex flex-col gap-micro ${tone}`}
-                style={{ animationDelay: `${i * 22}ms` }}
-              >
-                <div className="flex items-center gap-snug">
-                  {icon}
-                  <span className="text-caption font-semibold text-text-primary flex-1 min-w-0">{item.title}</span>
-                  <span className="px-micro py-micro rounded border border-border-subtle text-micro text-text-muted">
-                    {item.scope}
-                  </span>
-                  {item.annotation && (
-                    <span className="px-micro py-micro rounded bg-brand-primary/15 border border-brand-primary/35 text-micro text-brand-primary">
-                      结果标注：{item.annotation}
-                    </span>
-                  )}
-                </div>
-                <span className="text-micro text-text-secondary leading-relaxed pl-[26px]">{item.detail}</span>
-                <span className="text-micro text-text-muted leading-relaxed pl-[26px] flex items-start gap-micro">
-                  <ArrowRight className="w-3 h-3 mt-micro shrink-0 text-brand-primary/80" />
-                  {item.fallback}
-                </span>
-              </div>
-            );
-          })}
+          {loading && (
+            <div className="rounded-lg border border-border-subtle bg-surface-base px-snug py-base flex flex-col items-center gap-micro">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-primary" />
+              <span className="text-caption text-text-secondary">正在实算预检(读取产物、探测片尾、检查环境)…</span>
+            </div>
+          )}
 
-          <div className="rounded-lg border border-border-subtle bg-surface-base px-snug py-tight flex items-start gap-snug">
-            <ShieldAlert className="w-3.5 h-3.5 text-brand-primary mt-micro shrink-0" />
-            <span className="text-micro text-text-muted leading-relaxed">
-              兜底不改变创作意图：对齐裁切只动 1–2px、片尾只加边不裁内容、BGM 集只是不能用于收口、帧率不同只重算时间基。
-              归一化副本与快照都会留档，建稿报告里逐项记录实际执行了什么。
-            </span>
-          </div>
+          {!loading && offlineReason && (
+            <div className="rounded-lg border border-status-warning/30 bg-status-warning/[0.06] px-snug py-snug flex items-start gap-snug">
+              <Info className="w-4 h-4 text-status-warning mt-micro shrink-0" />
+              <span className="text-caption text-text-secondary leading-relaxed">{offlineReason}</span>
+            </div>
+          )}
+
+          {sections.map((section) => (
+            <section key={section.title} className="flex flex-col gap-snug">
+              <span className="text-micro text-text-muted font-semibold tracking-wide">
+                {section.title}
+              </span>
+              {section.rows.map((item, i) => (
+                <div
+                  key={item.id}
+                  className={`u-stagger-in rounded-lg border px-snug py-snug flex flex-col gap-micro ${statusTone(item.status)}`}
+                  style={{ animationDelay: `${i * 22}ms` }}
+                >
+                  <div className="flex items-center gap-snug">
+                    {statusIcon(item.status)}
+                    <span className="text-caption font-semibold text-text-primary flex-1 min-w-0">
+                      {item.label}
+                    </span>
+                    <span className="px-micro py-micro rounded border border-border-subtle text-micro text-text-muted">
+                      {SCOPE_BY_ID[item.id] ?? '检查'}
+                    </span>
+                  </div>
+                  <span className="text-micro text-text-secondary leading-relaxed pl-[26px]">
+                    {item.detail}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+
+          {!loading && items.length > 0 && (
+            <div className="rounded-lg border border-border-subtle bg-surface-base px-snug py-tight flex items-start gap-snug">
+              <ShieldAlert className="w-3.5 h-3.5 text-brand-primary mt-micro shrink-0" />
+              <span className="text-micro text-text-muted leading-relaxed">
+                阈值口径:相邻切点重叠 ≤60% 警告 / &gt;65% 阻断;片尾复用 ≤6 次/段 警告 / &gt;8 次/段 阻断;
+                磁盘 ≥10GB;混档差 1–2px 走对齐裁切。警告项按兜底动作自动处理并标注到建稿报告。
+              </span>
+            </div>
+          )}
         </div>
 
         <footer className="px-base py-tight border-t border-border-subtle flex items-center justify-between gap-base shrink-0">
           <span className="text-micro text-text-muted flex items-center gap-micro">
             <Info className="w-3.5 h-3.5" />
-            {summary.fail > 0 ? '存在失败项，处理后再开跑' : '警告项将按上面的兜底自动执行'}
+            {loading
+              ? '预检计算中…'
+              : summary.fail > 0
+                ? '存在失败项,处理后再继续'
+                : offlineReason
+                  ? '未接桌面桥,无法判定阻断项'
+                  : '警告项将按兜底动作自动处理'}
           </span>
           <div className="flex items-center gap-snug">
             <button
@@ -225,15 +214,15 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
             </button>
             <button
               type="button"
-              disabled={summary.fail > 0}
+              disabled={blocked}
               onClick={handleContinue}
               className={`px-base py-tight rounded-md text-caption font-semibold flex items-center gap-micro transition-all ${
-                summary.fail > 0
+                blocked
                   ? 'bg-surface-elevated text-text-muted border border-border-subtle cursor-not-allowed opacity-60'
                   : 'bg-brand-primary text-text-inverse hover:brightness-110 active:scale-[0.98]'
               }`}
             >
-              {from === 'import' ? '继续，开始理解' : '继续，按此建稿'}
+              {from === 'import' ? '继续,开始理解' : '继续,按此建稿'}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

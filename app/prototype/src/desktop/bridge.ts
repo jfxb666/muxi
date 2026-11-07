@@ -218,6 +218,27 @@ export interface DesktopEnvCheckItem {
   detail: string;
 }
 
+/** 预检三态:pass 通过 / warn 警告(附兜底) / fail 阻断(02-PRD.md §17.1) */
+export type PreflightStatus = 'pass' | 'warn' | 'fail';
+
+/**
+ * desktop:pipeline-preflight 单项:lib/preflight.cjs computePreflight 产出。
+ * 素材 7 项(res-mix / ending-size / bgm-sets / fps-mix / ending-portrait / draft-writable / disk)
+ * + 编排 3 项(dup-endings / overlap / tail-reuse)。
+ */
+export interface PreflightItem {
+  id: string;
+  label: string;
+  status: PreflightStatus;
+  detail: string;
+}
+
+/** desktop:pipeline-preflight 结果:10 项实算 + 聚合;缺数据项折 warn/fail,绝不造 pass */
+export interface PreflightReport {
+  items: PreflightItem[];
+  summary: { pass: number; warn: number; fail: number; worst: PreflightStatus };
+}
+
 export interface DesktopEnvCheckOptions {
   ffmpegPath?: string;
   ffprobePath?: string;
@@ -280,6 +301,7 @@ export interface DesktopBridge {
   pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
   pipelineCancel(): Promise<boolean>;
   pipelineArtifacts(): Promise<PipelineArtifacts>;
+  pipelinePreflight(): Promise<PreflightReport>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
   mediaUrl(absPath: string): Promise<DesktopMediaUrlResult>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
