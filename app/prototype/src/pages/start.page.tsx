@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { AppTopbar } from '@components/app-topbar';
 import { RingProgress } from '@components/motion';
 import { navigateTo } from '../core/navigation';
@@ -6,6 +7,9 @@ import { TemplateImport } from '../components/template-import';
 import { SnapshotPanel } from '../components/snapshot-panel';
 import { desktop } from '../desktop/bridge';
 import { ORIENTATION_LABEL, useStartStore } from '../stores/start.store';
+import { EmptyState } from '../components/ui/empty-state';
+import { PathText } from '../components/ui/path-text';
+import { useUiMotionPresets } from '../components/ui/motion';
 import {
   FolderOpen,
   PlayCircle,
@@ -47,7 +51,7 @@ const ENTRIES: EntryCard[] = [
   {
     key: 'resume',
     title: '继续上次项目',
-    desc: '继续 真假千金归来 · 已理解 12/50 集',
+    desc: '回到最近一次打开的项目，接着理解与切片',
     icon: PlayCircle,
   },
   {
@@ -101,6 +105,7 @@ const HELP_STEPS = [
 const templateFileName = (path: string) => path.replace(/\\/g, '/').split('/').pop() ?? path;
 
 export default function StartPage() {
+  const motionPresets = useUiMotionPresets();
   const isHelpOpen = useStartStore((s) => s.isHelpOpen);
   const toastMessage = useStartStore((s) => s.toastMessage);
   const toggleHelp = useStartStore((s) => s.toggleHelp);
@@ -119,6 +124,8 @@ export default function StartPage() {
   const removeProject = useStartStore((s) => s.removeProject);
 
   const lastProject = projects[0];
+  /** 「继续上次项目」只在项目行真实存在时展示进度；hasLastProject 为真但项目库为空也如实显示「暂无上次项目」，不造回退数据 */
+  const resumeProject = hasLastProject ? lastProject : undefined;
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [snapshotProject, setSnapshotProject] = useState<{ id: string; title: string } | null>(null);
 
@@ -198,11 +205,11 @@ export default function StartPage() {
           {/* ---- 区块 A：五个入口 ---- */}
           <section className="flex flex-col gap-snug">
             <div className="flex items-baseline justify-between gap-base border-b border-border-subtle pb-tight">
-              <h2 className="font-semibold text-h3 text-text-primary tracking-tight">项目入口</h2>
+              <h2 className="font-semibold text-body-lg text-text-primary tracking-tight">项目入口</h2>
               <button
                 type="button"
                 onClick={() => setTemplateOpen(true)}
-                className="flex items-center gap-micro text-caption text-text-secondary hover:text-brand-primary u-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-micro py-micro"
+                className="flex items-center gap-micro text-caption text-text-secondary hover:text-brand-primary u-link-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-sm px-micro py-micro"
               >
                 <LayoutTemplate className="w-3.5 h-3.5" />
                 模板库
@@ -210,22 +217,30 @@ export default function StartPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-base">
+            {/* 首屏入口卡：listStagger 错峰进场（30ms/张，子项 ≤200ms；reduced-motion 只剩 opacity）。
+                hover 只做 border/亮度提升（u-card-hover 80ms），不做缩放晃动 */}
+            <motion.div
+              variants={motionPresets.listStagger}
+              initial="hidden"
+              animate="visible"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-base"
+            >
               {ENTRIES.map((entry) => {
                 const Icon = entry.icon;
                 const isNewGlowCard = entry.key === 'new';
                 const isResumeCard = entry.key === 'resume';
                 return (
-                  <button
+                  <motion.button
                     key={isNewGlowCard ? `new-${newGlowKey}` : entry.key}
+                    variants={motionPresets.pageVariants}
                     type="button"
                     onClick={() => handleEntry(entry.key)}
-                    className={`group u-card-hover u-press u-press-soft border rounded-xl flex flex-col gap-snug text-left shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
+                    className={`group u-card-hover border rounded-md flex flex-col gap-snug text-left shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
                       entry.main
                         ? 'lg:col-span-2 p-comfortable bg-gradient-to-br from-brand-primary/[0.10] via-surface-raised to-surface-raised'
                         : 'p-base bg-surface-raised'
                     } ${isNewGlowCard && newGlowKey > 0 ? 'u-glow-once ' : ''}${
-                      isResumeCard && !hasLastProject
+                      isResumeCard && !resumeProject
                         ? 'opacity-50 cursor-not-allowed '
                         : ''
                     }${
@@ -235,19 +250,19 @@ export default function StartPage() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-snug">
-                      <div className="u-icon-pop w-9 h-9 rounded-lg bg-brand-primary/15 text-brand-primary flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-sm bg-brand-primary/15 text-brand-primary flex items-center justify-center shrink-0">
                         <Icon className="w-4 h-4" />
                       </div>
                       {entry.main ? (
-                        <span className="px-micro py-micro rounded bg-brand-primary/15 text-brand-primary border border-brand-primary/30 text-caption font-medium">
+                        <span className="px-micro py-micro rounded-sm bg-brand-primary/15 text-brand-primary border border-brand-primary/30 text-caption font-medium">
                           推荐
                         </span>
                       ) : isResumeCard ? (
-                        hasLastProject ? (
+                        resumeProject ? (
                           <span className="flex items-center gap-micro">
                             <Clock className="w-3 h-3 text-text-muted" />
                             <span className="text-caption text-text-muted u-num">
-                              {lastProject?.lastOpened ?? '2 小时前'}
+                              {resumeProject.lastOpened}
                             </span>
                           </span>
                         ) : (
@@ -259,31 +274,27 @@ export default function StartPage() {
                         <ArrowRight className="w-4 h-4 text-text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
                       )}
                     </div>
-                    {isResumeCard && hasLastProject ? (
+                    {isResumeCard && resumeProject ? (
                       <div className="flex items-center justify-between gap-snug">
-                        <div className="flex flex-col gap-micro">
+                        <div className="flex flex-col gap-micro min-w-0">
                           <span className="font-semibold text-body text-text-primary">
                             {entry.title}
                           </span>
-                          <span className="text-caption leading-snug text-text-secondary">
-                            {`继续《${lastProject?.title ?? '夜色沉溺'}》· 已理解 ${
-                              lastProject?.understood ?? 12
-                            }/${lastProject?.totalEpisodes ?? 50} 集`}
+                          <span className="text-caption leading-snug text-text-secondary truncate">
+                            {`继续《${resumeProject.title}》· 已理解 ${resumeProject.understood}/${resumeProject.totalEpisodes} 集`}
                           </span>
                         </div>
                         <RingProgress
-                          percent={
-                            lastProject
-                              ? Math.round((lastProject.understood / lastProject.totalEpisodes) * 100)
-                              : 24
-                          }
+                          percent={Math.round(
+                            (resumeProject.understood / resumeProject.totalEpisodes) * 100
+                          )}
                           size={24}
                           strokeWidth={2}
                         />
                       </div>
                     ) : (
                       <div className="flex flex-col gap-micro">
-                        <span className={`font-semibold text-text-primary ${entry.main ? 'text-h3' : 'text-body'}`}>
+                        <span className={`font-semibold text-text-primary ${entry.main ? 'text-body-lg' : 'text-body'}`}>
                           {entry.title}
                         </span>
                         <span className="text-caption leading-snug text-text-secondary">
@@ -297,16 +308,16 @@ export default function StartPage() {
                         )}
                       </div>
                     )}
-                  </button>
+                  </motion.button>
                 );
               })}
-            </div>
+            </motion.div>
           </section>
 
           {/* ---- 区块 A2：项目库（「继续上次项目」背后的列表） ---- */}
           <section className="flex flex-col gap-snug">
             <div className="flex items-baseline justify-between gap-base border-b border-border-subtle pb-tight">
-              <h2 className="font-semibold text-h3 text-text-primary tracking-tight">
+              <h2 className="font-semibold text-body-lg text-text-primary tracking-tight">
                 项目库
               </h2>
               <span className="text-caption text-text-muted u-num">
@@ -315,18 +326,27 @@ export default function StartPage() {
             </div>
 
             {projects.length === 0 ? (
-              <div className="bg-surface-raised border border-border-subtle rounded-xl p-base flex flex-col gap-snug">
-                <span className="text-body text-text-secondary">项目库还是空的。</span>
-                <span className="text-caption text-text-muted">
-                  点上方「新建项目」把一部剧的 mp4 放进来，这里会出现历史项目。
-                </span>
-              </div>
+              <EmptyState
+                icon={<LibraryBig className="w-5 h-5" />}
+                title="项目库还是空的"
+                description="点上方「新建项目」把一部剧的 mp4 放进来，这里会出现历史项目。"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => handleEntry('new')}
+                    className="ui-btn ui-btn--primary"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    新建项目
+                  </button>
+                }
+              />
             ) : (
-              <div className="bg-surface-raised border border-border-subtle rounded-xl overflow-hidden">
+              <div className="bg-surface-raised border border-border-subtle rounded-md overflow-hidden">
                 <div className="grid grid-cols-[minmax(0,1.5fr)_110px_90px_88px_250px] gap-snug px-base py-micro text-caption text-text-muted border-b border-border-subtle bg-surface-elevated/40">
                   <span>剧名 / 模板版本</span>
                   <span>最后打开</span>
-                  <span className="u-num">条数</span>
+                  <span className="u-num text-right">条数</span>
                   <span>状态</span>
                   <span className="text-right">操作</span>
                 </div>
@@ -341,7 +361,7 @@ export default function StartPage() {
                         《{p.title}》
                       </span>
                       <span className="flex items-center gap-micro text-micro text-text-muted flex-wrap">
-                        <span className="px-micro rounded border border-border-subtle">
+                        <span className="px-micro rounded-sm border border-border-subtle">
                           {ORIENTATION_LABEL[p.orientation ?? 'landscape']}
                         </span>
                         <span className="font-mono">切点表 {p.cutTableVersion ?? 'v1'}</span>
@@ -352,12 +372,12 @@ export default function StartPage() {
                     <span className="text-caption text-text-muted u-num">
                       {p.lastOpened}
                     </span>
-                    <span className="text-caption text-text-secondary u-num">
+                    <span className="text-caption text-text-secondary u-num text-right">
                       {p.cuts} 条
                     </span>
                     <span>
                       <span
-                        className={`px-micro py-micro rounded text-caption border ${
+                        className={`px-micro py-micro rounded-sm text-caption border ${
                           p.status === '已出稿'
                             ? 'text-status-success border-status-success/30 bg-status-success/10'
                             : 'text-brand-primary border-brand-primary/30 bg-brand-primary/10'
@@ -376,14 +396,14 @@ export default function StartPage() {
                               removeProject(p.id);
                               setPendingDelete(null);
                             }}
-                            className="text-caption px-micro py-micro rounded text-status-error hover:bg-status-error/10 transition-colors"
+                            className="text-caption px-micro py-micro rounded-sm text-status-error hover:bg-status-error/10 transition-colors"
                           >
                             删除
                           </button>
                           <button
                             type="button"
                             onClick={() => setPendingDelete(null)}
-                            className="text-caption px-micro py-micro rounded text-text-secondary hover:bg-surface-elevated transition-colors"
+                            className="text-caption px-micro py-micro rounded-sm text-text-secondary hover:bg-surface-elevated transition-colors"
                           >
                             取消
                           </button>
@@ -396,7 +416,7 @@ export default function StartPage() {
                               openProject(p.id);
                               go('understand');
                             }}
-                            className="text-caption px-micro py-micro rounded text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
+                            className="text-caption px-micro py-micro rounded-sm text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
                           >
                             打开
                           </button>
@@ -404,7 +424,7 @@ export default function StartPage() {
                             type="button"
                             onClick={() => duplicateProject(p.id)}
                             title="复制项目参数、素材引用与模板选择；不复制已排好的切点，草稿名加「副本」"
-                            className="text-caption px-micro py-micro rounded text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
+                            className="text-caption px-micro py-micro rounded-sm text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
                           >
                             复制
                           </button>
@@ -412,7 +432,7 @@ export default function StartPage() {
                             type="button"
                             onClick={() => setSnapshotProject({ id: p.id, title: p.title })}
                             title="查看切点表版本与历史明文快照，基于某个版本整份重建（不覆盖旧草稿）"
-                            className="text-caption px-micro py-micro rounded text-brand-primary hover:bg-brand-primary/10 transition-colors flex items-center gap-micro"
+                            className="text-caption px-micro py-micro rounded-sm text-brand-primary hover:bg-brand-primary/10 transition-colors flex items-center gap-micro"
                           >
                             <RefreshCw className="w-3 h-3" />
                             重建
@@ -420,7 +440,7 @@ export default function StartPage() {
                           <button
                             type="button"
                             onClick={() => setPendingDelete(p.id)}
-                            className="text-caption px-micro py-micro rounded text-status-error/80 hover:text-status-error hover:bg-status-error/10 transition-colors"
+                            className="text-caption px-micro py-micro rounded-sm text-status-error/80 hover:text-status-error hover:bg-status-error/10 transition-colors"
                           >
                             删除
                           </button>
@@ -435,13 +455,13 @@ export default function StartPage() {
 
           {/* ---- 区块 B：帮助面板（默认收起） ---- */}
           {isHelpOpen && (
-            <section className="bg-surface-raised border border-border-subtle rounded-xl p-base space-y-snug shadow-sm">
+            <section className="bg-surface-raised border border-border-subtle rounded-md p-base space-y-snug shadow-sm">
               <div className="u-rise-in flex items-center justify-between gap-base">
-                <h2 className="font-semibold text-h3 text-text-primary">快速上手（4 步）</h2>
+                <h2 className="font-semibold text-body-lg text-text-primary">快速上手（4 步）</h2>
                 <button
                   type="button"
                   onClick={() => toggleHelp(false)}
-                  className="w-6 h-6 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
+                  className="w-6 h-6 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
                   title="收起帮助"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -470,7 +490,7 @@ export default function StartPage() {
           {/* ---- 区块 C：即将上线 ---- */}
           <section className="flex flex-col gap-snug">
             <div className="flex items-baseline justify-between gap-base border-b border-border-subtle pb-tight">
-              <h2 className="font-semibold text-h3 text-text-primary tracking-tight">即将上线</h2>
+              <h2 className="font-semibold text-body-lg text-text-primary tracking-tight">即将上线</h2>
               <span className="text-caption text-text-muted">规划中的能力</span>
             </div>
 
@@ -482,12 +502,12 @@ export default function StartPage() {
                     <button
                       type="button"
                       onClick={() => showUpcoming(item.key)}
-                      className="relative w-full bg-surface-raised/50 border border-dashed border-border-subtle rounded-xl p-base flex flex-col gap-snug opacity-70 cursor-pointer text-left transition-colors hover:bg-surface-raised hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base"
+                      className="relative w-full bg-surface-raised/50 border border-dashed border-border-subtle rounded-md p-base flex flex-col gap-snug opacity-70 cursor-pointer text-left transition-colors hover:bg-surface-raised hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base"
                     >
-                      <span className="absolute top-micro right-micro px-micro py-micro text-caption rounded bg-surface-elevated text-text-muted border border-border-subtle">
+                      <span className="absolute top-micro right-micro px-micro py-micro text-caption rounded-sm bg-surface-elevated text-text-muted border border-border-subtle">
                         待开发
                       </span>
-                      <div className="w-9 h-9 rounded-lg bg-surface-elevated text-text-secondary flex items-center justify-center border border-border-subtle">
+                      <div className="w-9 h-9 rounded-sm bg-surface-elevated text-text-secondary flex items-center justify-center border border-border-subtle">
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="flex flex-col gap-micro">
@@ -496,7 +516,7 @@ export default function StartPage() {
                       </div>
                     </button>
                     {upcomingToastKey === item.key && (
-                      <div className="u-rise-in mt-micro px-snug py-micro rounded-md bg-status-warning/10 border border-status-warning/30 text-status-warning text-caption flex items-center gap-tight">
+                      <div className="u-rise-in mt-micro px-snug py-micro rounded-sm bg-status-warning/10 border border-status-warning/30 text-status-warning text-caption flex items-center gap-tight">
                         <span>该功能开发中</span>
                       </div>
                     )}
@@ -529,7 +549,7 @@ export default function StartPage() {
               <button
                 type="button"
                 onClick={() => setTemplateOpen(false)}
-                className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
+                className="w-7 h-7 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
                 title="关闭模板"
               >
                 <X className="w-4 h-4" />
@@ -538,12 +558,13 @@ export default function StartPage() {
 
             <div className="flex-1 overflow-y-auto p-base flex flex-col gap-snug">
               {templateVideo.trim() ? (
-                <div className="u-rise-in rounded-lg border border-brand-primary/40 bg-brand-primary/5 px-snug py-snug flex flex-col gap-micro">
+                <div className="u-rise-in rounded-md border border-brand-primary/40 bg-brand-primary/5 px-snug py-snug flex flex-col gap-micro">
                   <span className="text-caption font-semibold text-text-primary flex items-center gap-micro">
                     <FileVideo className="w-3.5 h-3.5 text-brand-primary shrink-0" />
                     {templateFileName(templateVideo)}
                   </span>
-                  <span className="text-micro font-mono text-text-muted break-all leading-relaxed">{templateVideo}</span>
+                  {/* 真实状态 = config.template.video,路径用 PathText 中置省略,全文进 title */}
+                  <PathText path={templateVideo} maxChars={52} />
                   <span className="text-caption text-text-secondary">产线将叠加此模板</span>
                   <span className="text-micro text-text-muted leading-relaxed">
                     抠图与注入在产线运行时执行；模板元素侵入字幕区（画面下方 78%–95%）会在产线硬校验报错。要更换或清除，进模板导入。
@@ -554,13 +575,13 @@ export default function StartPage() {
                       setTemplateOpen(false);
                       setTemplateImportOpen(true);
                     }}
-                    className="self-start mt-micro px-snug py-micro rounded-md bg-brand-primary text-text-inverse text-caption font-semibold hover:brightness-110 transition-all"
+                    className="self-start mt-micro px-snug py-micro rounded-sm bg-brand-primary text-text-inverse text-caption font-semibold hover:brightness-110 transition-all"
                   >
                     去导入页设置
                   </button>
                 </div>
               ) : (
-                <div className="u-rise-in rounded-lg border border-dashed border-border-subtle bg-surface-base/60 p-base flex flex-col items-center gap-snug text-center">
+                <div className="u-rise-in rounded-md border border-dashed border-border-subtle bg-surface-base/60 p-base flex flex-col items-center gap-snug text-center">
                   <LayoutTemplate className="w-6 h-6 text-text-muted" />
                   <span className="text-caption font-semibold text-text-primary">未设置模板(可选)</span>
                   <span className="text-micro text-text-muted leading-relaxed max-w-[320px]">
@@ -572,7 +593,7 @@ export default function StartPage() {
                       setTemplateOpen(false);
                       setTemplateImportOpen(true);
                     }}
-                    className="mt-micro px-snug py-micro rounded-md bg-brand-primary text-text-inverse text-caption font-semibold hover:brightness-110 transition-all"
+                    className="mt-micro px-snug py-micro rounded-sm bg-brand-primary text-text-inverse text-caption font-semibold hover:brightness-110 transition-all"
                   >
                     去导入页设置
                   </button>
