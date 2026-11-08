@@ -309,6 +309,7 @@ def plan_windows(files, subs, params, analyze_window):
     bgm = {}
     coverage = []
     audio_rows = []
+    subs_spans = sentence_spans(subs, files_sorted)
     for f in files_sorted:
         n = int(f["n"])
         err = None
@@ -319,11 +320,19 @@ def plan_windows(files, subs, params, analyze_window):
             data = {}
             err = str(exc)
         runs = data.get("runs") or []
-        # 真素材适配:无内嵌字幕时,把整集 group_sentences 的语音句收成「音频句 spans」
-        if not subs:
-            fst = float(f["start"])
-            for a, b in (data.get("sentences") or []):
-                audio_rows.append((n, float(a), float(b), fst + float(a), fst + float(b), ""))
+        # 真素材适配:起点必须贴「人声开口」(字幕开口可晚于人声数秒,按字幕取起点
+        # 会吃句首——04 终审实测)。把整集 group_sentences 的语音句收成「音频句
+        # spans」作为起点候选;字幕 spans 只用于 open/endq 文本。
+        fst = float(f["start"])
+        for sent_row in (data.get("sentences") or []):
+            a, b = sent_row[0], sent_row[1]
+            abs_a, abs_b = fst + float(a), fst + float(b)
+            # 覆盖文本:取与音频句相交的字幕行(最后一条开口 ≤ 音频句尾的)
+            text = ""
+            for s in subs_spans:
+                if s[4] <= abs_b + 0.3 and s[5] >= abs_a - 0.3:
+                    text = s[3]
+            audio_rows.append((n, float(a), float(b), abs_a, abs_b, text))
         cov = sum(float(b) - float(a) for a, b in runs) / max(float(f["dur"]), _EPS)
         bgm[n] = cov < BGM_COVERAGE_MAX
         entry = {"n": n, "coverage": None if err is not None else round(cov, 2),
@@ -334,15 +343,17 @@ def plan_windows(files, subs, params, analyze_window):
     bgm_ns = sorted(n for n in bgm if bgm[n])
     all_bgm = len(bgm_ns) == len(bgm)
 
-    spans = sentence_spans(subs, files_sorted)
-    if not spans and audio_rows:
-        spans = sentence_spans(audio_rows, files_sorted)
-        warnings.append("素材无内嵌字幕:句界退化为纯音频包络判据(open/endq 留空,唯一性校验跳过)")
+    spans = sentence_spans(audio_rows, files_sorted)
     if not spans:
         return {"rows": [], "warnings": ["无字幕且无人声句,无法排条"],
                 "coverage": coverage, "all_bgm": all_bgm}
+    if not subs_spans:
+        warnings.append("素材无内嵌字幕:open/endq 留空,唯一性校验跳过(句界全按人声)")
     if all_bgm:
         warnings.append("整剧无人声,句尾判定不可靠(全部文件按 BGM 处理,止点避让解除)")
+    elif bgm_ns:
+        warnings.append("文件 %s 人声占比 <%.0f%%,判 BGM 集:止点避开、起点照常"
+                        % (",".join(str(x) for x in bgm_ns), BGM_COVERAGE_MAX * 100))
     elif bgm_ns:
         warnings.append("文件 %s 人声占比 <%.0f%%,判 BGM 集:止点避开、起点照常"
                         % (",".join(str(x) for x in bgm_ns), BGM_COVERAGE_MAX * 100))
@@ -638,7 +649,7 @@ def write_plan_tsv(path, rows, with_text=True):
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(header + LF)
         for r in rows:
-            cells = [str(r["no"]), "%.2f" % r["start"], "%.2f" % r["end"], r["tail"], _clean(r["title"])]
+            cells = [str(r["no"]), "%.3f" % r["start"], "%.3f" % r["end"], r["tail"], _clean(r["title"])]
             if with_text:
                 cells += [_clean(r["open"]), _clean(r["endq"])]
             f.write(sep.join(cells) + LF)
