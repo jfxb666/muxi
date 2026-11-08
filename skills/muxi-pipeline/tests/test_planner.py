@@ -609,14 +609,14 @@ class TestVoiceForWindowDelegates(unittest.TestCase):
 
         def fake_speech_runs(ff, path, ss, dur, *a, **kw):
             calls.append((ff, path, ss, dur))
-            return [(0.0, 1.0), (1.2, 2.0)], -99.0   # 0.2s 气口 ≤0.60 → 同句
+            return [(4.0, 5.0), (5.2, 6.0)], -99.0   # 文件内相对;0.2s 气口 ≤0.60 → 同句
 
         files = [{"n": 3, "dur": 90.0, "start": 180.0}]
         with mock.patch.object(auto_planner, "speech_runs", fake_speech_runs):
             runs, sents = auto_planner.voice_for_window("ff.exe", "M:\\x", 3, 4.0, 6.0,
                                                         file_dur=90.0)
         self.assertEqual(calls, [("ff.exe", os.path.join("M:\\x", "3.mp4"), 4.0, 6.0)])
-        self.assertEqual(runs, [(0.0, 1.0), (1.2, 2.0)])
+        self.assertEqual([(round(a, 6), round(b, 6)) for a, b in runs], [(0.0, 1.0), (1.2, 2.0)])
         self.assertEqual(sents, [(0.0, 2.0)])        # group_sentences(0.60) 归并生效
 
     def test_dur_capped_by_file_remainder(self):

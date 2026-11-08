@@ -132,10 +132,12 @@ def clip_text(s, n=28):
 # ---------------------------------------------------------------- 音频包络(真实现,判据复用 04)
 
 def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE_PAUSE_S):
-    """取 [ss, ss+dur] 窗的人声 runs 与句子边界(秒,文件内相对)。
+    """取 [ss, ss+dur] 窗的人声 runs 与句子边界(**秒,ss 起的窗口相对**)。
 
     真实现:04 的 speech_runs(默认 8% 分位/+10dB/160ms 归并,零重写)+
     group_sentences(pause=0.60,04 --sentence-pau 默认)。
+    speech_runs 返回文件内相对秒(其内部 t = ss + …),此处统一转成窗口相对秒
+    ——坐标契约:pick_end/search_end/first_speech_onset_after 全部按窗口相对消费。
     ss<0 截 0;dur 封顶文件剩余(file_dur 提供时)。
     """
     ss = max(0.0, float(ss))
@@ -146,6 +148,8 @@ def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE
         return [], []
     path = os.path.join(src_dir, "%d.mp4" % int(file_n))
     runs, _base = speech_runs(ff, path, ss, dur)
+    runs = [(max(0.0, float(a) - ss), min(dur, float(b) - ss))
+            for a, b in runs if float(b) - ss > 0.0]
     sentences = group_sentences(runs, pause)
     return ([(float(a), float(b)) for a, b in runs],
             [(float(a), float(b)) for a, b in sentences])

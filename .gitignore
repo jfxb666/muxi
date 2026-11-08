@@ -21,3 +21,4 @@ tools/ffmpeg/download/
 # 工作区运行产物
 work/
 *.log
+app/release-muxi/
