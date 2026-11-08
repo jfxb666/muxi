@@ -43,7 +43,7 @@ export function ComposePreview({ onClose, from }: ComposePreviewProps) {
               </div>
               <Dialog.Close
                 asChild
-                className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated shrink-0"
+                className="w-7 h-7 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated shrink-0"
               >
                 <button type="button" title="关闭合成预览" aria-label="关闭合成预览">
                   <X className="w-4 h-4" />

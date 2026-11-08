@@ -189,7 +189,7 @@ export default function StartPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none u-page-in">
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none ">
       <AppTopbar title="开始" subtitle="幕析工作台" />
 
       <main className="layout-safe flex-1 flex flex-col p-base gap-comfortable">
@@ -343,7 +343,7 @@ export default function StartPage() {
               />
             ) : (
               <div className="bg-surface-raised border border-border-subtle rounded-md overflow-hidden">
-                <div className="grid grid-cols-[minmax(0,1.5fr)_110px_90px_88px_250px] gap-snug px-base py-micro text-caption text-text-muted border-b border-border-subtle bg-surface-elevated/40">
+                <div className="grid grid-cols-[minmax(0,1.5fr)_110px_90px_88px_250px] gap-snug px-base h-8 items-center text-caption text-text-muted border-b border-border-subtle bg-surface-elevated/40">
                   <span>剧名 / 模板版本</span>
                   <span>最后打开</span>
                   <span className="u-num text-right">条数</span>

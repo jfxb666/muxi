@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { AlertDialog } from 'radix-ui';
 import { AppTopbar } from '@components/app-topbar';
 import { navigateTo } from '../core/navigation';
 import { useLibraryStore, type LibraryEndingSlot } from '../stores/library.store';
@@ -93,7 +94,7 @@ export default function LibraryPage() {
   const secondaryBtn = 'ui-btn ui-btn--secondary';
 
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none antialiased u-page-in">
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none antialiased ">
       <AppTopbar
         title="片尾素材库"
         subtitle="选一个片尾目录，逐文件探测后直接被各项目引用"
@@ -368,40 +369,58 @@ export default function LibraryPage() {
         </div>
       </main>
 
-      {/* 删除二次确认弹窗 */}
+      {/* 删除二次确认弹窗（Radix AlertDialog:Esc / 遮罩点击 = 取消,焦点圈定与 role/aria 由 Radix 承担） */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-base/55 u-overlay-in">
-          <div className="w-[420px] bg-surface-raised border border-border-strong rounded-lg shadow-2xl p-base flex flex-col gap-base u-modal-in">
-            <div className="flex items-center gap-snug">
-              <AlertTriangle className="w-4 h-4 text-status-error shrink-0" />
-              <span className="text-body font-semibold text-text-primary">
-                确认删除该片尾素材？
-              </span>
-            </div>
-            <div className="flex flex-col gap-micro">
-              <span className="text-body font-medium text-text-primary">{deleteTarget.name}</span>
-              <span className="text-caption text-text-muted leading-relaxed">
-                删除后相关项目的片尾分配会回到「自动均分」重新推导，需重新指定；此操作不可撤销。
-              </span>
-            </div>
-            <div className="flex items-center justify-end gap-snug">
-              <button
-                type="button"
-                onClick={cancelDelete}
-                className="u-press u-focus px-base py-tight bg-surface-raised text-text-primary border border-border-subtle rounded-sm text-caption font-medium hover:bg-surface-elevated transition-all duration-[80ms]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                className="u-press u-focus px-base py-tight bg-status-error text-text-inverse rounded-sm text-caption font-semibold hover:brightness-110 transition-all duration-[80ms]"
-              >
-                确认删除
-              </button>
-            </div>
-          </div>
-        </div>
+        <AlertDialog.Root
+          open
+          onOpenChange={(open) => {
+            if (!open) cancelDelete();
+          }}
+        >
+          <AlertDialog.Portal>
+            <AlertDialog.Overlay className="u-overlay-in fixed inset-0 z-50 bg-surface-base/55" />
+            <AlertDialog.Content
+              aria-describedby={undefined}
+              className="ui-dlg-panel fixed inset-0 z-50 flex items-center justify-center p-base pointer-events-none"
+            >
+              <div className="u-modal-in pointer-events-auto w-[420px] bg-surface-raised border border-border-strong rounded-lg shadow-2xl p-base flex flex-col gap-base">
+                <div className="flex items-center gap-snug">
+                  <AlertTriangle className="w-4 h-4 text-status-error shrink-0" />
+                  <AlertDialog.Title asChild>
+                    <span className="text-body font-semibold text-text-primary">
+                      确认删除该片尾素材？
+                    </span>
+                  </AlertDialog.Title>
+                </div>
+                <div className="flex flex-col gap-micro">
+                  <span className="text-body font-medium text-text-primary">{deleteTarget.name}</span>
+                  <span className="text-caption text-text-muted leading-relaxed">
+                    删除后相关项目的片尾分配会回到「自动均分」重新推导，需重新指定；此操作不可撤销。
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-snug">
+                  <AlertDialog.Cancel asChild>
+                    <button
+                      type="button"
+                      className="u-press u-focus px-base py-tight bg-surface-raised text-text-primary border border-border-subtle rounded-sm text-caption font-medium hover:bg-surface-elevated transition-all duration-[80ms]"
+                    >
+                      取消
+                    </button>
+                  </AlertDialog.Cancel>
+                  <AlertDialog.Action asChild>
+                    <button
+                      type="button"
+                      onClick={confirmDelete}
+                      className="u-press u-focus px-base py-tight bg-status-error text-text-inverse rounded-sm text-caption font-semibold hover:brightness-110 transition-all duration-[80ms]"
+                    >
+                      确认删除
+                    </button>
+                  </AlertDialog.Action>
+                </div>
+              </div>
+            </AlertDialog.Content>
+          </AlertDialog.Portal>
+        </AlertDialog.Root>
       )}
 
       {/* toast：与开始页 / 导入页同一套 */}

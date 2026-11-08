@@ -73,7 +73,7 @@ export function SettingsDrawer({
             </div>
             <Dialog.Close
               asChild
-              className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
+              className="w-7 h-7 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
             >
               <button type="button" title="关闭设置" aria-label="关闭设置">
                 <X className="w-4 h-4" />
@@ -133,12 +133,12 @@ export function SettingsDrawer({
                       type="text"
                       readOnly
                       value={materialPath}
-                      className="flex-1 bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption font-mono text-text-primary focus:outline-none"
+                      className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption font-mono text-text-primary focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleBrowse('素材根目录', materialPath)}
-                      className="px-snug py-micro bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-md text-caption border border-border-subtle transition-colors active:scale-[0.98]"
+                      className="px-snug py-micro bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-sm text-caption border border-border-subtle transition-colors active:scale-[0.98]"
                     >
                       浏览...
                     </button>
@@ -152,12 +152,12 @@ export function SettingsDrawer({
                       type="text"
                       readOnly
                       value={draftPath}
-                      className="flex-1 bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption font-mono text-text-primary focus:outline-none"
+                      className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption font-mono text-text-primary focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleBrowse('草稿根目录', draftPath)}
-                      className="px-snug py-micro bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-md text-caption border border-border-subtle transition-colors active:scale-[0.98]"
+                      className="px-snug py-micro bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-sm text-caption border border-border-subtle transition-colors active:scale-[0.98]"
                     >
                       浏览...
                     </button>
@@ -169,7 +169,7 @@ export function SettingsDrawer({
                     <label className="block text-caption text-text-secondary mb-micro">剪映版本适配</label>
                     <select
                       defaultValue="pro"
-                      className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption text-text-primary focus:outline-none"
+                      className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
                     >
                       <option value="pro">专业版 (国内版 6.2+)</option>
                       <option value="capcut">CapCut 国际版 (4.0+)</option>
@@ -180,7 +180,7 @@ export function SettingsDrawer({
                     <input
                       type="number"
                       defaultValue={logRetentionDays}
-                      className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption text-text-primary focus:outline-none"
+                      className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
                     />
                   </div>
                 </div>
@@ -273,7 +273,7 @@ export function SettingsDrawer({
                       ]);
                       setLocalNotice(`已新增模型配置槽位「自定义模型 ${seq}」（仅本地界面态，不落盘）`);
                     }}
-                    className="flex-1 py-tight border border-dashed border-border-strong rounded-md text-caption text-text-secondary hover:text-brand-primary hover:border-brand-primary flex items-center justify-center gap-micro transition-colors"
+                    className="flex-1 py-tight border border-dashed border-border-strong rounded-sm text-caption text-text-secondary hover:text-brand-primary hover:border-brand-primary flex items-center justify-center gap-micro transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     新增模型配置
@@ -345,7 +345,7 @@ export function SettingsDrawer({
                   <select
                     value={rolePickModel}
                     onChange={(e) => onSetRoleModel('pick', e.target.value)}
-                    className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption text-text-primary focus:outline-none"
+                    className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
                   >
                     <option value="model-1">GPT-4o (OpenAI 兼容 · 推荐)</option>
                     <option value="model-2">Qwen-VL (Ollama · 本地视听大模型)</option>
@@ -359,7 +359,7 @@ export function SettingsDrawer({
                   <select
                     value={roleCopyModel}
                     onChange={(e) => onSetRoleModel('copy', e.target.value)}
-                    className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption text-text-primary focus:outline-none"
+                    className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
                   >
                     <option value="model-2">Qwen-VL (Ollama · 本地)</option>
                     <option value="model-1">GPT-4o (OpenAI 兼容)</option>
@@ -373,7 +373,7 @@ export function SettingsDrawer({
                   <select
                     value={roleSubtitleModel}
                     onChange={(e) => onSetRoleModel('sub', e.target.value)}
-                    className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-caption text-text-primary focus:outline-none"
+                    className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
                   >
                     <option value="none">不启用（使用本地声画对齐规则）</option>
                     <option value="model-1">GPT-4o</option>
@@ -390,7 +390,7 @@ export function SettingsDrawer({
             <Dialog.Close asChild>
               <button
                 type="button"
-                className="px-base py-tight bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-md text-caption font-medium border border-border-subtle"
+                className="px-base py-tight bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-sm text-caption font-medium border border-border-subtle"
               >
                 保存并关闭
               </button>

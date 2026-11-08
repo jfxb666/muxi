@@ -98,14 +98,14 @@ body {
 
 /* ---------------------------------------------------------------
    动效：只保留四档时长 + 一条标准缓动
-   hover/press 80ms · 淡入位移 120ms · 面板/抽屉 200ms · 数字与扫过 300ms
+   hover/press 80ms · 淡入位移 120ms · 面板/抽屉 200ms · 数字与扫过 240ms
    一次性播放，不循环、不弹跳；所有类都有 prefers-reduced-motion 兜底
    --------------------------------------------------------------- */
 :root {
   --dur-hover: 80ms;
   --dur-fade: 120ms;
   --dur-panel: 200ms;
-  --dur-roll: 300ms;
+  --dur-roll: 240ms;
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -158,7 +158,7 @@ body {
 .u-toast-in { animation: u-enter-rise var(--dur-panel) var(--ease-standard) both; }
 .u-toast-out { animation: u-exit-fade var(--dur-fade) var(--ease-exit) both; }
 
-/* ---- 反馈：一次性，最高 300ms，不再有 glow / zoom / 闪烁 ---- */
+/* ---- 反馈：一次性，最高 240ms（全站反馈 ≤250ms），不再有 glow / zoom / 闪烁 ---- */
 @keyframes u-flash-once { 0% { background-color: hsl(var(--color-brand-primary) / 0.22); } 100% { background-color: hsl(var(--color-brand-primary) / 0); } }
 .u-flash-once { animation: u-flash-once var(--dur-panel) var(--ease-out-soft) 1 both; }
 @keyframes u-pulse-once { 0% { box-shadow: 0 0 0 0 hsl(var(--color-status-success) / 0.32); } 100% { box-shadow: 0 0 0 4px hsl(var(--color-status-success) / 0); } }
