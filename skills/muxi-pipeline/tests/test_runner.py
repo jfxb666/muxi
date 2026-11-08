@@ -481,8 +481,9 @@ class TestTemplateStep(RunStepsTestBase):
                             for w in result["warnings"]),
                         result["warnings"])
         phases = self.task_phases()
+        # 该用例未开 legacySplit → 无 legacy 起止事件
         order = ["probe", "ocr", "merge", "plan", "validate", "draft",
-                 "verify", "template", "snapshot", "legacy"]
+                 "verify", "template", "snapshot"]
         self.assertEqual([t for t, p in phases if p == "start"], order)
         tpl = [(e["phase"], e["percent"]) for e in self.events if e["task"] == "template"]
         self.assertEqual(tpl, [("start", 94), ("run", 95), ("run", 96), ("done", 96)])
