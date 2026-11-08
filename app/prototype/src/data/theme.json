@@ -13,15 +13,16 @@
       "display": 6
     },
     "rounded_px": {
-      "caption": 12,
+      "micro": 12,
+      "caption": 13,
       "body": 14,
-      "body-lg": 17,
+      "body-lg": 16,
       "h3": 20,
-      "h2": 24,
-      "h1": 29,
-      "display": 42
+      "h2": 20,
+      "h1": 20,
+      "display": 20
     },
-    "notes": "Utility desktop tool ratio. 14px body provides the vertical density required for 15-line waveform lists, while scaling up with restraint."
+    "notes": "Utility desktop tool fixed ladder 12/13/14/16/20. 14px body provides the vertical density required for 15-line waveform lists; headings collapse onto the 16/20 steps with weight carrying the hierarchy."
   },
   "_spacing_rhythm": {
     "base_px": 4,
@@ -68,15 +69,15 @@
     "brand-primary": "hsl(38 92% 50%)",
     "brand-accent": "hsl(38 92% 50%)",
     "surface-base": "hsl(20 10% 10%)",
-    "surface-raised": "hsl(20 10% 15%)",
+    "surface-raised": "hsl(20 10% 16%)",
     "surface-elevated": "hsl(20 10% 22%)",
-    "surface-glass": "hsl(20 10% 15%)",
-    "text-primary": "hsl(20 10% 94%)",
-    "text-secondary": "hsl(20 10% 72%)",
-    "text-muted": "hsl(20 10% 56%)",
+    "surface-glass": "hsl(20 10% 16%)",
+    "text-primary": "hsl(20 10% 96%)",
+    "text-secondary": "hsl(20 10% 76%)",
+    "text-muted": "hsl(20 10% 62%)",
     "text-inverse": "hsl(20 10% 10%)",
-    "border-subtle": "hsl(20 10% 26%)",
-    "border-strong": "hsl(20 10% 38%)",
+    "border-subtle": "hsl(20 10% 28%)",
+    "border-strong": "hsl(20 10% 42%)",
     "status-success": "hsl(142 60% 45%)",
     "status-warning": "hsl(38 92% 50%)",
     "status-error": "hsl(0 70% 50%)",
@@ -84,14 +85,14 @@
   },
   "fontSize": {
     "micro": [
-      "11px",
+      "12px",
       {
         "lineHeight": "1.4",
         "letterSpacing": "0.01em"
       }
     ],
     "caption": [
-      "12px",
+      "13px",
       {
         "lineHeight": "1.4",
         "letterSpacing": "0.01em"
@@ -105,7 +106,7 @@
       }
     ],
     "body-lg": [
-      "17px",
+      "16px",
       {
         "lineHeight": "1.5",
         "letterSpacing": "0"
@@ -120,7 +121,7 @@
       }
     ],
     "h2": [
-      "24px",
+      "20px",
       {
         "lineHeight": "1.25",
         "letterSpacing": "-0.01em",
@@ -128,35 +129,42 @@
       }
     ],
     "h1": [
-      "29px",
+      "20px",
       {
-        "lineHeight": "1.15",
+        "lineHeight": "1.2",
         "letterSpacing": "-0.015em",
         "fontWeight": "700"
       }
     ],
     "display": [
-      "42px",
+      "20px",
       {
-        "lineHeight": "1.05",
+        "lineHeight": "1.2",
         "letterSpacing": "-0.02em",
         "fontWeight": "700"
       }
     ]
   },
   "fontFamily": {
-    "display": [
-      "Manrope",
-      "ui-sans-serif",
+    "sans": [
+      "Segoe UI Variable Text",
+      "Segoe UI",
+      "Microsoft YaHei UI",
       "system-ui",
-      "-apple-system",
+      "sans-serif"
+    ],
+    "display": [
+      "Segoe UI Variable Text",
+      "Segoe UI",
+      "Microsoft YaHei UI",
+      "system-ui",
       "sans-serif"
     ],
     "body": [
-      "Manrope",
-      "ui-sans-serif",
+      "Segoe UI Variable Text",
+      "Segoe UI",
+      "Microsoft YaHei UI",
       "system-ui",
-      "-apple-system",
       "sans-serif"
     ],
     "mono": [
@@ -203,10 +211,10 @@
   },
   "borderRadius": {
     "none": "0px",
-    "sm": "6px",
-    "md": "8px",
-    "lg": "12px",
-    "xl": "12px",
+    "sm": "var(--r-sm, 8px)",
+    "md": "var(--r-md, 12px)",
+    "lg": "var(--r-lg, 16px)",
+    "xl": "var(--r-lg, 16px)",
     "full": "9999px"
   },
   "boxShadow": {

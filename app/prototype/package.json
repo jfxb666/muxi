@@ -13,9 +13,9 @@
     "preview": "tsx node_modules/@rspack/cli/bin/rspack preview"
   },
   "dependencies": {
-    "@workspace/api-client-react": "workspace:*",
     "@rspack/cli": "1.7.2",
     "@rspack/core": "1.7.2",
+    "@workspace/api-client-react": "workspace:*",
     "autoprefixer": "10.4.23",
     "clsx": "2.1.1",
     "css-loader": "7.1.2",
@@ -23,6 +23,7 @@
     "lucide-react": "0.562.0",
     "postcss": "8.5.6",
     "postcss-loader": "8.2.0",
+    "radix-ui": "^1.8.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "style-loader": "4.0.0",

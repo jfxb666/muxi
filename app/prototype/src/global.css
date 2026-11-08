@@ -16,12 +16,15 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* ---- 圆角只用 6/8/12（圆形单独用 full） ---- */
-  --radius-control: 6px;
-  --radius-chip: 6px;
-  --radius-field: 8px;
-  --radius-card: 12px;
-  --radius-panel: 12px;
+  /* ---- 圆角阶梯：控件 8 / 卡片 12 / 弹层 16（圆形单独用 full） ---- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --radius-control: var(--r-sm);
+  --radius-chip: var(--r-sm);
+  --radius-field: var(--r-sm);
+  --radius-card: var(--r-md);
+  --radius-panel: var(--r-lg);
 
   /* ---- 描边统一 1px ---- */
   --stroke-w: 1px;
@@ -30,12 +33,12 @@
   --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.28);
   --shadow-overlay: 0 16px 40px -12px rgba(0, 0, 0, 0.65);
 
-  /* ---- 字号阶梯（5 档）：页面标题 / 区块标题 / 正文 / 辅助 / 极小 ---- */
-  --text-page: 29px;
-  --text-section: 20px;
+  /* ---- 字号阶梯 12/13/14/16/20：页面标题 20 / 区块标题 16 / 正文 14 / 辅助 13 / 极小 12 ---- */
+  --text-page: 20px;
+  --text-section: 16px;
   --text-body: 14px;
-  --text-caption: 12px;
-  --text-micro: 11px;
+  --text-caption: 13px;
+  --text-micro: 12px;
 }
 
 body {
@@ -60,20 +63,37 @@ body {
   margin-inline: auto;
 }
 
-/* Custom subtle dark scrollbars */
+/* Custom subtle dark scrollbars：8px 细滚动条，thumb 走 surface-elevated、hover 加亮 */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: hsl(var(--color-surface-base));
 }
 ::-webkit-scrollbar-thumb {
-  background: hsl(var(--color-border-strong));
+  background: hsl(var(--color-surface-elevated));
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--color-text-muted));
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 全局键盘焦点环：2px 品牌色 + 2px offset（放 base 层，控件自己的 focus 样式可覆盖） */
+@layer base {
+  :focus-visible {
+    outline: 2px solid hsl(var(--color-focus-ring));
+    outline-offset: 2px;
+  }
+}
+
+/* Radix Dialog 面板本身是焦点圈定落点，不显示焦点环（环由内部控件承担） */
+.ui-dlg-panel:focus,
+.ui-dlg-panel:focus-visible {
+  outline: none;
 }
 
 /* ---------------------------------------------------------------
@@ -438,17 +458,31 @@ body {
   .ui-tt-wrap[data-bottom='true']:hover .ui-tt,
   .ui-tt-wrap[data-bottom='true']:focus-within .ui-tt { transform: translate(-50%, 0); }
 
-  /* toast：三页共用一套位置与外观 */
-  .ui-toast {
+  /* toast：三页共用一套位置与外观（Radix Toast：定位在 viewport，Root 只管外观与手势） */
+  .ui-toast-viewport {
     position: fixed;
     left: 50%;
     bottom: var(--space-6);
     transform: translateX(-50%);
     z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    width: max-content;
+    max-width: min(420px, calc(100vw - 32px));
+    margin: 0;
+    padding: 0;
+    border: 0;
+    list-style: none;
+    pointer-events: none;
+  }
+  .ui-toast {
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    max-width: min(420px, calc(100vw - 32px));
+    max-width: 100%;
     padding: var(--space-2) var(--space-4);
     border-radius: var(--radius-field);
     border: var(--stroke-w) solid hsl(var(--color-border-subtle));
@@ -457,6 +491,11 @@ body {
     font-size: var(--text-caption);
     box-shadow: var(--shadow-overlay);
     animation: u-toast-in var(--dur-panel) var(--ease-standard) both;
+    touch-action: none;
+  }
+  .ui-toast[data-state='closed'] {
+    animation: u-toast-out var(--dur-fade) var(--ease-exit) both;
+    pointer-events: none;
   }
 
   /* 数字滚动 */
@@ -487,6 +526,8 @@ body {
   .ui-btn[aria-busy='true']::before,
   .ui-skeleton::after,
   .ui-roll-digit { animation: none; }
+  .ui-toast,
+  .ui-toast[data-state='closed'] { animation: u-enter-fade var(--dur-fade) linear both; }
   .ui-btn,
   .ui-field,
   .ui-chip,

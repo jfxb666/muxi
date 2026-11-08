@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Dialog } from 'radix-ui';
 import { X, Film, Check, ShieldCheck } from 'lucide-react';
 
 interface DraftModalProps {
@@ -36,146 +37,165 @@ export function DraftModal({ isOpen, onClose, onConfirm }: DraftModalProps) {
   const [draftName, setDraftName] = useState('短剧切片_20260115_v1');
   const [isLegalConfirmed, setIsLegalConfirmed] = useState(false);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-base/70 backdrop-blur-md animate-in fade-in duration-150 p-base">
-      <div className="w-[560px] bg-surface-raised border border-border-strong rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-64px)]">
-        {/* Modal Header */}
-        <div className="px-base py-tight border-b border-border-subtle flex items-center justify-between bg-surface-base">
-          <div className="flex items-center gap-tight">
-            <div className="w-7 h-7 rounded-md bg-brand-primary/20 text-brand-primary flex items-center justify-center">
-              <Film className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-body-lg text-text-primary">生成剪映草稿</h3>
-              <p className="text-caption text-text-muted">写入本地剪映工程，保持无损画质</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="p-base space-y-base text-body flex-1 min-h-0 overflow-y-auto">
-          {/* Draft Name Input */}
-          <div>
-            <label className="block text-caption text-text-secondary mb-micro font-medium">草稿工程名称</label>
-            <input
-              type="text"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-body text-text-primary focus:border-brand-primary focus:ring-1 focus:ring-brand-primary focus:outline-none font-mono"
-            />
-          </div>
-
-          {/* Readonly Specs Table */}
-          <div className="bg-surface-base rounded-md border border-border-subtle p-snug space-y-tight text-caption">
-            <div className="flex justify-between items-center py-micro border-b border-border-subtle/50">
-              <span className="text-text-muted">输出时间线数量</span>
-              <span className="font-semibold text-text-primary font-mono">共 15 条切片草稿</span>
-            </div>
-            <div className="flex justify-between items-center py-micro border-b border-border-subtle/50">
-              <span className="text-text-muted">画布尺寸与降档策略</span>
-              <span className="text-text-secondary font-mono">1280×720 (自动降档至同剧最低规格，避免黑边)</span>
-            </div>
-            <div className="py-micro">
-              <span className="text-text-muted block mb-micro">片尾挂载分布详情</span>
-              <div className="grid grid-cols-2 gap-micro text-micro text-text-secondary font-mono">
-                <div className="p-micro bg-surface-raised rounded border border-border-subtle">
-                  第 1–4 条 → 片尾 1 (反转留钩子)
+    <Dialog.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="u-overlay-in fixed inset-0 z-50 bg-surface-base/70 backdrop-blur-md" />
+        {/* Content 只做全屏定位壳（pointer-events 穿透到遮罩）；面板由内层承担，焦点圈定范围是整层 */}
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="ui-dlg-panel u-overlay-in fixed inset-0 z-50 flex items-center justify-center p-base pointer-events-none"
+        >
+          <div className="u-modal-in pointer-events-auto w-[560px] max-w-[94vw] bg-surface-raised border border-border-strong rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-64px)]">
+            {/* Modal Header */}
+            <div className="px-base py-tight border-b border-border-subtle flex items-center justify-between bg-surface-base">
+              <div className="flex items-center gap-tight">
+                <div className="w-7 h-7 rounded-md bg-brand-primary/20 text-brand-primary flex items-center justify-center">
+                  <Film className="w-4 h-4" />
                 </div>
-                <div className="p-micro bg-surface-raised rounded border border-border-subtle">
-                  第 5–8 条 → 片尾 2 (热血打脸高燃)
-                </div>
-                <div className="p-micro bg-surface-raised rounded border border-border-subtle">
-                  第 9–12 条 → 片尾 3 (虐心情感告白)
-                </div>
-                <div className="p-micro bg-surface-raised rounded border border-border-subtle">
-                  第 13–15 条 → 片尾 4 (全剧完结高光)
+                <div>
+                  <Dialog.Title asChild>
+                    <h3 className="font-semibold text-body-lg text-text-primary">生成剪映草稿</h3>
+                  </Dialog.Title>
+                  <p className="text-caption text-text-muted">写入本地剪映工程，保持无损画质</p>
                 </div>
               </div>
+              <Dialog.Close
+                asChild
+                className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
+              >
+                <button type="button" title="关闭弹窗" aria-label="关闭弹窗">
+                  <X className="w-4 h-4" />
+                </button>
+              </Dialog.Close>
             </div>
-          </div>
 
-          {/* Scrollable Slice Draft Detail Preview (15 rows) */}
-          <div className="space-y-tight">
-            <div className="flex items-center justify-between">
-              <span className="text-caption font-semibold text-text-primary">切片草稿明细（15 条）</span>
-              <span className="text-micro text-text-muted font-mono">可滚动查看全部</span>
-            </div>
-            <div className="max-h-[160px] overflow-y-auto rounded-md border border-border-subtle divide-y divide-border-subtle">
-              {sliceDraftRows.map((row, i) => (
-                <div
-                  key={row.idx}
-                  className={`grid grid-cols-12 items-center py-tight px-micro text-caption gap-tight ${
-                    i % 2 === 0 ? 'bg-surface-base' : 'bg-surface-raised'
-                  }`}
-                >
-                  <div className="col-span-1 font-mono text-text-muted">{`#${row.idx}`}</div>
-                  <div className="col-span-6 text-text-secondary truncate" title={row.start}>
-                    {row.start}
-                  </div>
-                  <div className="col-span-3 text-brand-primary text-micro font-mono">{row.ending}</div>
-                  <div className="col-span-2 text-right font-mono text-text-muted">{row.dur}</div>
+            {/* Modal Body */}
+            <div className="p-base space-y-base text-body flex-1 min-h-0 overflow-y-auto">
+              {/* Draft Name Input */}
+              <div>
+                <label className="block text-caption text-text-secondary mb-micro font-medium" htmlFor="draft-modal-name">
+                  草稿工程名称
+                </label>
+                <input
+                  id="draft-modal-name"
+                  type="text"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  className="w-full bg-surface-base border border-border-subtle rounded-md px-snug py-micro text-body text-text-primary focus:border-brand-primary focus:ring-1 focus:ring-brand-primary focus:outline-none font-mono"
+                />
+              </div>
+
+              {/* Readonly Specs Table */}
+              <div className="bg-surface-base rounded-md border border-border-subtle p-snug space-y-tight text-caption">
+                <div className="flex justify-between items-center py-micro border-b border-border-subtle/50">
+                  <span className="text-text-muted">输出时间线数量</span>
+                  <span className="font-semibold text-text-primary font-mono">共 15 条切片草稿</span>
                 </div>
-              ))}
+                <div className="flex justify-between items-center py-micro border-b border-border-subtle/50">
+                  <span className="text-text-muted">画布尺寸与降档策略</span>
+                  <span className="text-text-secondary font-mono">1280×720 (自动降档至同剧最低规格，避免黑边)</span>
+                </div>
+                <div className="py-micro">
+                  <span className="text-text-muted block mb-micro">片尾挂载分布详情</span>
+                  <div className="grid grid-cols-2 gap-micro text-micro text-text-secondary font-mono">
+                    <div className="p-micro bg-surface-raised rounded border border-border-subtle">
+                      第 1–4 条 → 片尾 1 (反转留钩子)
+                    </div>
+                    <div className="p-micro bg-surface-raised rounded border border-border-subtle">
+                      第 5–8 条 → 片尾 2 (热血打脸高燃)
+                    </div>
+                    <div className="p-micro bg-surface-raised rounded border border-border-subtle">
+                      第 9–12 条 → 片尾 3 (虐心情感告白)
+                    </div>
+                    <div className="p-micro bg-surface-raised rounded border border-border-subtle">
+                      第 13–15 条 → 片尾 4 (全剧完结高光)
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Scrollable Slice Draft Detail Preview (15 rows) */}
+              <div className="space-y-tight">
+                <div className="flex items-center justify-between">
+                  <span className="text-caption font-semibold text-text-primary">切片草稿明细（15 条）</span>
+                  <span className="text-micro text-text-muted font-mono">可滚动查看全部</span>
+                </div>
+                <div className="max-h-[160px] overflow-y-auto rounded-md border border-border-subtle divide-y divide-border-subtle">
+                  {sliceDraftRows.map((row, i) => (
+                    <div
+                      key={row.idx}
+                      className={`grid grid-cols-12 items-center py-tight px-micro text-caption gap-tight ${
+                        i % 2 === 0 ? 'bg-surface-base' : 'bg-surface-raised'
+                      }`}
+                    >
+                      <div className="col-span-1 font-mono text-text-muted">{`#${row.idx}`}</div>
+                      <div className="col-span-6 text-text-secondary truncate" title={row.start}>
+                        {row.start}
+                      </div>
+                      <div className="col-span-3 text-brand-primary text-micro font-mono">{row.ending}</div>
+                      <div className="col-span-2 text-right font-mono text-text-muted">{row.dur}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Legal Checkbox */}
+              <label className="flex items-start gap-snug cursor-pointer select-none group p-snug rounded-md bg-surface-elevated/40 border border-border-subtle">
+                <input
+                  type="checkbox"
+                  checked={isLegalConfirmed}
+                  onChange={(e) => setIsLegalConfirmed(e.target.checked)}
+                  className="mt-1 rounded border-border-strong text-brand-primary focus:ring-brand-primary bg-surface-base"
+                />
+                <div className="text-caption text-text-secondary leading-snug group-hover:text-text-primary">
+                  <span className="font-medium text-text-primary flex items-center gap-micro">
+                    <ShieldCheck className="w-3.5 h-3.5 text-status-success" />
+                    我确认素材来源合法且拥有剪辑再分发授权
+                  </span>
+                  <p className="text-micro text-text-muted mt-micro">
+                    工具仅在本地执行音频理解与关键帧定位，不上传未经许可的短剧母带至公网。
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-base py-tight border-t border-border-subtle bg-surface-base flex justify-end gap-snug">
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="px-base py-tight bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-md text-caption font-medium border border-border-subtle transition-colors"
+                >
+                  取消
+                </button>
+              </Dialog.Close>
+              <button
+                type="button"
+                disabled={!isLegalConfirmed}
+                onClick={() => {
+                  if (isLegalConfirmed) {
+                    onConfirm();
+                  }
+                }}
+                className={`px-base py-tight rounded-md text-caption font-semibold flex items-center gap-micro transition-all ${
+                  isLegalConfirmed
+                    ? 'bg-brand-primary hover:brightness-110 text-text-inverse shadow-sm active:scale-[0.98]'
+                    : 'bg-surface-elevated text-text-muted border border-border-subtle cursor-not-allowed opacity-60'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" />
+                生成剪映草稿工程
+              </button>
             </div>
           </div>
-
-          {/* Legal Checkbox */}
-          <label className="flex items-start gap-snug cursor-pointer select-none group p-snug rounded-md bg-surface-elevated/40 border border-border-subtle">
-            <input
-              type="checkbox"
-              checked={isLegalConfirmed}
-              onChange={(e) => setIsLegalConfirmed(e.target.checked)}
-              className="mt-1 rounded border-border-strong text-brand-primary focus:ring-brand-primary bg-surface-base"
-            />
-            <div className="text-caption text-text-secondary leading-snug group-hover:text-text-primary">
-              <span className="font-medium text-text-primary flex items-center gap-micro">
-                <ShieldCheck className="w-3.5 h-3.5 text-status-success" />
-                我确认素材来源合法且拥有剪辑再分发授权
-              </span>
-              <p className="text-micro text-text-muted mt-micro">
-                工具仅在本地执行音频理解与关键帧定位，不上传未经许可的短剧母带至公网。
-              </p>
-            </div>
-          </label>
-        </div>
-
-        {/* Modal Footer */}
-        <div className="px-base py-tight border-t border-border-subtle bg-surface-base flex justify-end gap-snug">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-base py-tight bg-surface-elevated hover:bg-border-subtle text-text-primary rounded-md text-caption font-medium border border-border-subtle transition-colors"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            disabled={!isLegalConfirmed}
-            onClick={() => {
-              if (isLegalConfirmed) {
-                onConfirm();
-              }
-            }}
-            className={`px-base py-tight rounded-md text-caption font-semibold flex items-center gap-micro transition-all ${
-              isLegalConfirmed
-                ? 'bg-brand-primary hover:brightness-110 text-text-inverse shadow-sm active:scale-[0.98]'
-                : 'bg-surface-elevated text-text-muted border border-border-subtle cursor-not-allowed opacity-60'
-            }`}
-          >
-            <Check className="w-3.5 h-3.5" />
-            生成剪映草稿工程
-          </button>
-        </div>
-      </div>
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

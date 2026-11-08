@@ -2,8 +2,8 @@
 @import url("https://font.emtech.cc/css/chironHeiHK");
 
 :root {
-  --font-display: "Manrope", "chironHeiHK", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Manrope", "chironHeiHK", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-zh: "chironHeiHK", "PingFang SC", "Microsoft YaHei", sans-serif;
 }

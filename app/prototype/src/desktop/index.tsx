@@ -6,6 +6,7 @@
 import '../core/app';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AnimatePresence, motion } from 'framer-motion';
 
 import StartPage from '../pages/start.page';
 import ImportPage from '../pages/import.page';
@@ -14,6 +15,7 @@ import CutPage from '../pages/cut.page';
 import LibraryPage from '../pages/library.page';
 import SettingsPage from '../pages/settings.page';
 
+import { useUiMotionPresets } from '../components/ui/motion';
 import { desktop } from './bridge';
 
 const PAGE_IDS = ['start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
@@ -52,6 +54,8 @@ interface NavigateDetail {
 
 function DesktopShell() {
   const [page, setPage] = useState<DesktopPageId>('start');
+  // 页面切换动效预设：prefers-reduced-motion 时自动降级为 opacity-only
+  const motionPresets = useUiMotionPresets();
 
   useEffect(() => {
     // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
@@ -82,9 +86,21 @@ function DesktopShell() {
 
   const PageComponent = PAGE_COMPONENT[page];
 
+  // 只包渲染层：setPage / slicebench:navigate 导航逻辑零改动，页间跳转淡入淡出（mode="wait" 不叠页）
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
-      <PageComponent key={page} />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={page}
+          className="min-h-screen w-full bg-surface-base text-text-primary"
+          variants={motionPresets.pageVariants}
+          initial="hidden"
+          animate="visible"
+          exit="hidden"
+        >
+          <PageComponent key={page} />
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

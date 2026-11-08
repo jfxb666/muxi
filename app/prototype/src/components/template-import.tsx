@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Dialog } from 'radix-ui';
 import { desktop } from '../desktop/bridge';
 import { useStartStore } from '../stores/start.store';
 import { FileVideo, Info, Loader2, X } from 'lucide-react';
@@ -78,27 +79,39 @@ export function TemplateImport() {
 
   const hasVideo = videoPath.trim().length > 0;
 
+  // 页面按 isTemplateImportOpen 条件挂载本组件;Radix 承担焦点圈定 / Esc / 遮罩点击关闭
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-base">
-      <div className="u-overlay-in absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) setOpen(false);
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="u-overlay-in fixed inset-0 z-[60] bg-black/60" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="ui-dlg-panel fixed inset-0 z-[60] flex items-center justify-center p-base pointer-events-none"
+        >
+          <div className="u-modal-in pointer-events-auto relative w-[640px] max-w-[94vw] bg-surface-raised border border-border-subtle rounded-xl shadow-xl flex flex-col overflow-hidden">
+            <header className="px-base py-snug border-b border-border-subtle flex items-start justify-between gap-base shrink-0">
+              <div className="flex flex-col gap-micro min-w-0">
+                <span className="text-caption text-text-muted">模板导入 · 可选</span>
+                <Dialog.Title asChild>
+                  <span className="text-body font-semibold text-text-primary">选择模板视频，写入本机配置</span>
+                </Dialog.Title>
+              </div>
+              <Dialog.Close
+                asChild
+                className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated shrink-0"
+              >
+                <button type="button" title="关闭模板导入" aria-label="关闭模板导入">
+                  <X className="w-4 h-4" />
+                </button>
+              </Dialog.Close>
+            </header>
 
-      <div className="u-scale-in relative w-[640px] max-w-[94vw] bg-surface-raised border border-border-subtle rounded-xl shadow-xl flex flex-col overflow-hidden">
-        <header className="px-base py-snug border-b border-border-subtle flex items-start justify-between gap-base shrink-0">
-          <div className="flex flex-col gap-micro min-w-0">
-            <span className="text-caption text-text-muted">模板导入 · 可选</span>
-            <span className="text-body font-semibold text-text-primary">选择模板视频，写入本机配置</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="w-7 h-7 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated shrink-0"
-            title="关闭模板导入"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </header>
-
-        <div className="p-base flex flex-col gap-snug">
+            <div className="p-base flex flex-col gap-snug">
           {/* 卡片主区（沿用原素材卡位置与虚线卡样式）：整卡点击 = 系统文件选择器 */}
           <button
             type="button"
@@ -166,8 +179,10 @@ export function TemplateImport() {
               界面只保存模板视频的绝对路径，不做抠图预览、不做元素识别；产线运行时由 ffprobe 判定抠图路线并注入 Overlay 轨。
             </span>
           </div>
-        </div>
-      </div>
-    </div>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
