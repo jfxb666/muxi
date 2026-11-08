@@ -610,6 +610,6 @@ class TestWorkdirGuard(RunStepsTestBase):
 
     def test_same_drive_containment_still_blocked(self):
         spec = make_spec(self.root)
+        spec["workDir"] = str(self.root)
         spec["materialDir"] = str(self.root / "material")
-        spec["workDir"] = str(self.root / "material" / "inner")
         self.assertNotEqual(rp._workdir_ok(spec), "")
