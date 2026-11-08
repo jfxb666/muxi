@@ -295,7 +295,7 @@ export default function CutPage() {
     : null;
 
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none u-page-in lg:h-screen lg:overflow-hidden">
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none lg:h-screen lg:overflow-hidden">
       {/* Universal Header */}
       <WorkflowHeader
         currentStep={store.currentStep}
@@ -866,8 +866,8 @@ export default function CutPage() {
       {/* 快照 · 切点表 · 重建（页内弹层） */}
       {snapshotOpen && (
         <SnapshotPanel
-          projectId={project?.id ?? 'p-001'}
-          projectTitle={project?.title ?? '夜色沉溺'}
+          projectId={project?.id ?? ''}
+          projectTitle={project?.title ?? ''}
           onClose={() => setSnapshotOpen(false)}
         />
       )}
@@ -894,6 +894,20 @@ export default function CutPage() {
       {/* Draft Modal Confirmation Overlay */}
       <DraftModal
         isOpen={store.isDraftModalOpen}
+        cuts={store.timelineCuts.map((c) => ({
+          idx: c.no,
+          epRange: c.epRange,
+          duration: c.duration,
+          tail: c.tail,
+          endingExpected:
+            store.specDraftRows.find((r) => r.ending === c.endingSeg)?.expected_s ?? null,
+        }))}
+        draftName={store.draftInfo?.draftName ?? ''}
+        canvasText={
+          store.draftInfo?.canvas
+            ? `${store.draftInfo.canvas.width}×${store.draftInfo.canvas.height}`
+            : ''
+        }
         onClose={() => store.toggleDraftModal(false)}
         onConfirm={() => {
           store.toggleDraftModal(false);

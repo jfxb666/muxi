@@ -227,7 +227,7 @@ export default function ImportPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none u-page-in">
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none ">
       {/* Universal Workflow Header */}
       <WorkflowHeader
         currentStep={1}
@@ -255,6 +255,7 @@ export default function ImportPage() {
                 )}
                 <button
                   type="button"
+                  aria-current={isCurrent ? 'step' : undefined}
                   onClick={() => goToStep(step.id)}
                   className={`relative overflow-hidden flex-1 flex items-center justify-center gap-tight rounded-sm px-snug py-tight transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
                     isCurrent
@@ -550,7 +551,7 @@ export default function ImportPage() {
                   {isLoadingMode && (
                     <div className="h-[3px] w-full bg-surface-elevated rounded-full overflow-hidden mt-micro">
                       <div
-                        className="h-full bg-brand-primary rounded-full transition-all duration-500"
+                        className="h-full bg-brand-primary rounded-full transition-all duration-[240ms]"
                         style={{ width: '38%' }}
                       />
                     </div>
@@ -931,10 +932,32 @@ export default function ImportPage() {
       {/* Draft Modal Confirmation Overlay */}
       <DraftModal
         isOpen={store.isDraftModalOpen}
+        cuts={store.timelineCuts.map((c) => ({
+          idx: c.no,
+          epRange: c.epRange,
+          duration: c.duration,
+          tail: c.tail,
+          endingExpected:
+            store.specDraftRows.find((r) => r.ending === c.endingSeg)?.expected_s ?? null,
+        }))}
+        draftName={store.draftInfo?.draftName ?? ''}
+        canvasText={
+          store.draftInfo?.canvas
+            ? `${store.draftInfo.canvas.width}×${store.draftInfo.canvas.height}`
+            : ''
+        }
         onClose={() => store.toggleDraftModal(false)}
         onConfirm={() => {
           store.toggleDraftModal(false);
-          alert('剪映工程草稿写入成功！已生成 15 条切片工程。');
+          // 草稿由产线生成;按真实状态处置:有草稿 → 打开草稿目录,无 → 如实提示
+          void desktop?.getConfig().then((config) => {
+            const draftPath = config.pipeline?.lastResult?.draftPath;
+            if (draftPath) {
+              void desktop?.openPath(draftPath);
+            } else {
+              window.alert('尚未生成草稿:先运行产线(生成切点 → 建稿),再生成剪映草稿工程');
+            }
+          });
         }}
       />
 

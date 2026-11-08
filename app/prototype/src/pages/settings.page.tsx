@@ -341,7 +341,7 @@ export default function SettingsPage() {
   ) : null;
 
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans antialiased select-none u-page-in">
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans antialiased select-none ">
       <AppTopbar
         title="设置"
         subtitle="模型、输出与分配偏好"

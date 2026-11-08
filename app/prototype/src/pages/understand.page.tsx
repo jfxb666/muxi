@@ -134,7 +134,7 @@ export default function UnderstandPage() {
   };
 
   return (
-    <div className="h-screen w-full bg-surface-base text-text-primary flex flex-col antialiased select-none overflow-hidden u-page-in">
+    <div className="h-screen w-full bg-surface-base text-text-primary flex flex-col antialiased select-none overflow-hidden ">
       {/* Universal Header（demoState 演示态已删:页内不再持有,共享头部的演示切换对本页为 no-op） */}
       <WorkflowHeader
         currentStep={currentStep}

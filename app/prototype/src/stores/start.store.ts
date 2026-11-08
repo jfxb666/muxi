@@ -141,46 +141,8 @@ export const SAFE_MARGIN = 4;
 export const isInSubtitleZone = (element: TemplateElement) =>
   element.y >= SUBTITLE_ZONE.top && element.y <= SUBTITLE_ZONE.bottom;
 
-const INITIAL_PROJECTS: ProjectRow[] = [
-  {
-    id: 'p-001',
-    title: '夜色沉溺',
-    lastOpened: '2 小时前',
-    cuts: 15,
-    understood: 12,
-    totalEpisodes: 50,
-    status: '草稿',
-    templateId: 't-001',
-    orientation: 'landscape',
-    cutTableVersion: 'v3',
-    snapshotCount: 2,
-  },
-  {
-    id: 'p-002',
-    title: '她比星光璀璨',
-    lastOpened: '昨天 18:40',
-    cuts: 15,
-    understood: 50,
-    totalEpisodes: 50,
-    status: '已出稿',
-    templateId: 't-p03',
-    orientation: 'portrait',
-    cutTableVersion: 'v5',
-    snapshotCount: 1,
-  },
-  {
-    id: 'p-003',
-    title: '重生之我在都市当龙王',
-    lastOpened: '3 天前',
-    cuts: 0,
-    understood: 0,
-    totalEpisodes: 68,
-    status: '草稿',
-    orientation: 'landscape',
-    cutTableVersion: 'v1',
-    snapshotCount: 0,
-  },
-];
+// 项目库种子已清空(铁律:不预置虚构剧名);真实项目由「新建项目」流程创建
+const INITIAL_PROJECTS: ProjectRow[] = [];
 
 export interface StartPageState {
   isHelpOpen: boolean;

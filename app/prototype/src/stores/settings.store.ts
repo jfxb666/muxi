@@ -133,11 +133,11 @@ const desktopPaths = desktop?.initialConfig?.paths;
 export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   section: 'base',
 
-  materialPath: persistedSettings.materialPath || desktopPaths?.materialRoot || 'D:\\Dramas\\RawAssets\\真假千金归来',
+  materialPath: persistedSettings.materialPath || desktopPaths?.materialRoot || '',
   jianyingVersion: persistedSettings.jianyingVersion ?? 'pro',
   logRetentionDays: persistedSettings.logRetentionDays ?? 7,
   endingAllocation: persistedSettings.endingAllocation ?? 'auto',
-  outputDir: persistedSettings.outputDir || desktopPaths?.draftOutput || 'D:\\JianYingPro\\Projects\\Drafts',
+  outputDir: persistedSettings.outputDir || desktopPaths?.draftOutput || '',
   draftNamePattern: persistedSettings.draftNamePattern ?? '短剧切片_{date}_v{n}',
 
   models: defaultModels,

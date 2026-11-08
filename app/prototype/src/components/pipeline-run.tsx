@@ -294,7 +294,7 @@ export function PipelineRun({ materialDir }: { materialDir: string }) {
             percent={progress.percent}
             current={progress.total > 0 ? progress.current : undefined}
             total={progress.total > 0 ? progress.total : undefined}
-            phase="running"
+            phase="running" /* 此分支仅在 running 态渲染;done/error 各有独立结果区 */
           />
           <button
             type="button"
