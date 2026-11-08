@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { DraftModal } from '@components/draft-modal';
@@ -7,6 +8,9 @@ import { Preflight } from '../components/preflight';
 import { VideoPreview } from '../components/video-preview';
 import { PipelineRun } from '../components/pipeline-run';
 import { Toast } from '../components/ui/toast';
+import { EmptyState } from '../components/ui/empty-state';
+import { PathText } from '../components/ui/path-text';
+import { useUiMotionPresets } from '../components/ui/motion';
 import { navigateTo } from '../core/navigation';
 import { useAppStore } from '../stores/app.store';
 import { useStartStore, templateElementCount } from '../stores/start.store';
@@ -58,6 +62,7 @@ const nativeCanvas = '1280×720';
 
 export default function ImportPage() {
   const store = useAppStore();
+  const motionPresets = useUiMotionPresets();
   const endingAllocation = useSettingsStore((s) => s.endingAllocation);
   const appliedTemplateId = useStartStore((s) => s.appliedTemplateId);
   const templates = useStartStore((s) => s.templates);
@@ -251,7 +256,7 @@ export default function ImportPage() {
                 <button
                   type="button"
                   onClick={() => goToStep(step.id)}
-                  className={`relative overflow-hidden flex-1 flex items-center justify-center gap-tight rounded-md px-snug py-tight transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
+                  className={`relative overflow-hidden flex-1 flex items-center justify-center gap-tight rounded-sm px-snug py-tight transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
                     isCurrent
                       ? 'bg-surface-elevated border border-brand-primary/50'
                       : isDone
@@ -294,9 +299,9 @@ export default function ImportPage() {
           </span>
         </div>
 
-        {/* 模板已套用：显示元素数量与模式；锁定版不可改，可编辑版只允许改文字内容 */}
+        {/* 模板已套用：显示元素数量与模式；锁定版不可改，可编辑版只允许改文字内容（W1 已 Radix 化,这里只对齐圆角/间距） */}
         {appliedTemplate && (
-          <div className="bg-surface-raised border border-brand-primary/30 rounded-xl px-base py-tight shadow-sm">
+          <div className="bg-surface-raised border border-brand-primary/30 rounded-md px-base py-tight shadow-sm">
             <div className="flex items-center justify-between gap-base">
               <div className="flex items-center gap-tight min-w-0">
                 <Lock className="w-4 h-4 text-brand-primary shrink-0" />
@@ -347,7 +352,7 @@ export default function ImportPage() {
                       )}
                       <span className="text-micro text-text-primary truncate">{el.label}</span>
                       {el.bindTitle && (
-                        <span className="text-micro px-micro rounded bg-brand-primary/15 text-brand-primary">
+                        <span className="text-micro px-micro rounded-sm bg-brand-primary/15 text-brand-primary">
                           剧名变量
                         </span>
                       )}
@@ -360,7 +365,7 @@ export default function ImportPage() {
                       <input
                         value={appliedOverrides[el.id] ?? el.content}
                         onChange={(e) => setAppliedOverride(el.id, e.target.value)}
-                        className="flex-1 min-w-0 bg-surface-elevated border border-border-subtle rounded px-micro py-micro text-micro text-text-primary focus:outline-none focus:border-brand-primary"
+                        className="flex-1 min-w-0 bg-surface-elevated border border-border-subtle rounded-sm px-micro py-micro text-micro text-text-primary focus:outline-none focus:border-brand-primary"
                         title="可编辑版：仅允许修改文字内容，位置与样式随模板锁定"
                       />
                     ) : (
@@ -391,11 +396,18 @@ export default function ImportPage() {
 
         {/* Work Area Split: Left 60% Material / Right 40% Endings */}
         <div className="flex-1 flex gap-base min-h-[580px]">
-          {/* Left 60%: Step-conditional Work Area */}
+          {/* Left 60%: Step-conditional Work Area（步骤切换走 W1 page 变体,轻过渡 ≤200ms;reduced-motion 只剩 opacity） */}
           <section className="w-[60%] flex flex-col gap-base">
+            <motion.div
+              key={`${effectiveStep}-${isErrorMode ? 'error' : 'normal'}`}
+              variants={motionPresets.pageVariants}
+              initial="hidden"
+              animate="visible"
+              className="flex-1 flex flex-col gap-base min-h-0"
+            >
             {isErrorMode ? (
               /* Error Mode: Full Red Card Replacement */
-              <div className="flex-1 bg-surface-raised border-2 border-status-error/40 rounded-xl p-comfortable flex flex-col items-center justify-center text-center gap-base shadow-xl">
+              <div className="flex-1 bg-surface-raised border-2 border-status-error/40 rounded-md p-comfortable flex flex-col items-center justify-center text-center gap-base shadow-xl">
                 <div className="w-12 h-12 rounded-full bg-status-error/10 text-status-error flex items-center justify-center">
                   <AlertCircle className="w-7 h-7" />
                 </div>
@@ -429,7 +441,7 @@ export default function ImportPage() {
                   e.preventDefault();
                   setDragActive(false);
                 }}
-                className={`flex-1 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-base transition-all ${
+                className={`flex-1 rounded-md border-2 border-dashed flex flex-col items-center justify-center gap-base transition-all ${
                   dragActive
                     ? 'border-brand-primary bg-surface-elevated/60 shadow-lg'
                     : 'border-border-strong bg-surface-raised/40 hover:bg-surface-raised hover:border-brand-primary/60'
@@ -451,10 +463,10 @@ export default function ImportPage() {
                   选择文件夹
                 </button>
                 {nativeProbe.state === 'idle' ? (
-                  <div className="flex items-center gap-snug text-caption text-text-muted font-mono">
-                    <span className="text-text-secondary">已识别 50 集 · 共 52:48</span>
+                  <div className="flex items-center gap-snug text-caption text-text-muted font-mono max-w-[560px]">
+                    <span className="text-text-secondary">未探测 · 选择素材目录后显示逐集结果</span>
                     <span className="text-border-strong">|</span>
-                    <span className="text-text-muted">{store.settingsMaterialPath}</span>
+                    <PathText path={store.settingsMaterialPath} maxChars={48} />
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-micro text-caption font-mono max-w-[560px]">
@@ -478,7 +490,7 @@ export default function ImportPage() {
                       {nativeProbe.state === 'probing' && <span className="text-text-muted">{nativeProbe.percent}%</span>}
                     </div>
                     {materialDir && (
-                      <span className="text-text-muted break-all text-center">{materialDir}</span>
+                      <PathText path={materialDir} maxChars={56} />
                     )}
                   </div>
                 )}
@@ -505,7 +517,7 @@ export default function ImportPage() {
             ) : effectiveStep === 2 ? (
               /* ── Step 2 · 探测与转码(探测表 + 「生成切点 → 建稿」真跑区块) ── */
               <>
-              <div className="flex-1 bg-surface-base border border-border-subtle rounded-xl overflow-hidden flex flex-col shadow-sm">
+              <div className="flex-1 bg-surface-base border border-border-subtle rounded-md overflow-hidden flex flex-col shadow-sm">
                 {/* 预检兜底标注：开跑前预检的结论会落到结果里 */}
                 <div className="px-base py-tight border-b border-status-warning/25 bg-status-warning/[0.06] flex items-start gap-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-status-warning mt-micro shrink-0" />
@@ -545,40 +557,44 @@ export default function ImportPage() {
                   )}
                 </div>
 
-                {/* Table Headers */}
-                <div className="grid grid-cols-12 px-base py-tight bg-surface-base border-b border-border-subtle text-caption font-semibold text-text-muted">
+                {/* Table Headers（常驻在滚动区外,行滚动时表头始终可见 = sticky 语义;高度与行一致 32px） */}
+                <div className="grid grid-cols-12 px-base h-8 items-center bg-surface-base border-b border-border-subtle text-caption font-semibold text-text-muted">
                   <div className="col-span-2">集号</div>
-                  <div className="col-span-2">时长</div>
-                  <div className="col-span-3">分辨率</div>
-                  <div className="col-span-2">帧率</div>
+                  <div className="col-span-2 text-right">时长</div>
+                  <div className="col-span-3 text-right">分辨率</div>
+                  <div className="col-span-2 text-right">帧率</div>
                   <div className="col-span-3 text-right">转码处理</div>
                 </div>
 
-                {/* Table Scroll Rows */}
+                {/* Table Scroll Rows：行高 32 / 斑马纹 / 时长·分辨率·帧率右对齐等宽(u-num) */}
                 <div className="flex-1 overflow-y-auto divide-y divide-border-subtle font-mono text-caption">
                   {episodes.length === 0 && (
-                    <div className="px-base py-comfortable text-center text-text-muted font-sans">
-                      未探测:第 1 步选择素材目录后,这里显示逐集真实 ffprobe 结果
+                    <div className="px-base py-comfortable font-sans">
+                      <EmptyState
+                        icon={<FileVideo className="w-5 h-5" />}
+                        title="未探测"
+                        description="第 1 步选择素材目录后,这里显示逐集真实 ffprobe 结果;是否生成归一化副本由产线按画幅混档决定"
+                      />
                     </div>
                   )}
                   {episodes.map((ep, idx) => (
                     <div
                       key={ep.ep}
                       style={isLoadingMode ? { animationDelay: `${idx * 60}ms`, animationFillMode: 'backwards' } : undefined}
-                      className={`grid grid-cols-12 px-base py-tight items-center transition-colors cursor-default ${
+                      className={`grid grid-cols-12 px-base h-8 items-center transition-colors cursor-default ${
                         idx % 2 === 0 ? 'bg-surface-base' : 'bg-surface-raised'
                       } hover:bg-surface-elevated ${isLoadingMode ? 'animate-in fade-in duration-300' : ''}`}
                     >
-                      <div className="col-span-2 font-medium text-text-primary flex items-center gap-micro">
-                        <FileVideo className="w-3.5 h-3.5 text-text-muted" />
-                        <span>{ep.ep}</span>
+                      <div className="col-span-2 font-medium text-text-primary flex items-center gap-micro min-w-0">
+                        <FileVideo className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                        <span className="truncate">{ep.ep}</span>
                       </div>
-                      <div className="col-span-2 text-text-secondary">{ep.duration}</div>
-                      <div className="col-span-3 text-text-muted">{ep.resolution}</div>
-                      <div className="col-span-2 text-text-muted">{ep.fps}</div>
+                      <div className="col-span-2 text-right u-num text-text-secondary truncate" title={ep.duration}>{ep.duration}</div>
+                      <div className="col-span-3 text-right u-num text-text-muted truncate" title={ep.resolution}>{ep.resolution}</div>
+                      <div className="col-span-2 text-right u-num text-text-muted truncate" title={ep.fps}>{ep.fps}</div>
                       <div className="col-span-3 flex items-center justify-end gap-snug">
                         {ep.copy ? (
-                          <span className="px-snug py-micro rounded bg-surface-elevated text-text-muted border border-border-subtle text-micro font-sans">
+                          <span className="px-snug py-micro rounded-sm bg-surface-elevated text-text-muted border border-border-subtle text-micro font-sans">
                             将生成副本
                           </span>
                         ) : (
@@ -590,7 +606,7 @@ export default function ImportPage() {
                             setPreviewMedia(null);
                             setPreviewEp(ep);
                           }}
-                          className="u-press flex items-center gap-micro px-snug py-micro rounded border border-border-subtle bg-surface-elevated text-micro font-sans text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors shrink-0"
+                          className="u-press flex items-center gap-micro px-snug py-micro rounded-sm border border-border-subtle bg-surface-elevated text-micro font-sans text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors shrink-0"
                           title={`预览 ${ep.ep} · 播放器与剪辑页共用`}
                         >
                           <Eye className="w-3 h-3" />
@@ -605,14 +621,14 @@ export default function ImportPage() {
               </>
             ) : effectiveStep === 3 ? (
               /* ── Step 3 · 画布尺寸 ── */
-              <div className="flex-1 bg-surface-base border border-border-subtle rounded-xl p-base flex flex-col gap-base shadow-sm overflow-y-auto">
+              <div className="flex-1 bg-surface-base border border-border-subtle rounded-md p-base flex flex-col gap-base shadow-sm overflow-y-auto">
                 <div className="flex items-center gap-tight">
                   <Monitor className="w-4 h-4 text-brand-primary" />
                   <h3 className="font-semibold text-body text-text-primary">画布尺寸</h3>
                   <span className="text-caption text-text-muted">（自动读取素材原生尺寸，取最大档）</span>
                 </div>
 
-                <div className="bg-surface-raised border border-border-subtle rounded-lg px-base py-comfortable flex flex-col gap-tight">
+                <div className="bg-surface-raised border border-border-subtle rounded-md px-base py-comfortable flex flex-col gap-tight">
                   <span className="text-caption text-text-muted">画布 = 素材原生尺寸（取最大档）</span>
                   <div className="flex items-baseline gap-snug">
                     <span className="font-mono text-h1 font-semibold text-text-primary u-num">1280×720</span>
@@ -626,15 +642,16 @@ export default function ImportPage() {
                   <span className="text-brand-primary"> 补边（letterbox）</span>、不缩放、不裁切，原片文件不做任何改动。
                 </div>
 
-                <div className="bg-surface-raised border border-border-subtle rounded-md px-snug py-tight text-caption font-mono text-text-muted flex items-center gap-tight">
+                <div className="bg-surface-raised border border-border-subtle rounded-md px-snug py-tight text-caption font-mono text-text-muted flex items-center gap-tight flex-wrap">
                   <span>预计输出：</span>
-                  <span>50 集 → 15 条切片，统一</span>
+                  <span>全部分集统一</span>
                   <span className="text-brand-primary">1280×720</span>
+                  <span>，切片条数由产线排条决定</span>
                 </div>
               </div>
             ) : (
               /* ── Step 4 · 素材版权确认 ── */
-              <div className="flex-1 bg-surface-base border border-border-subtle rounded-xl p-base flex flex-col gap-base shadow-sm overflow-y-auto">
+              <div className="flex-1 bg-surface-base border border-border-subtle rounded-md p-base flex flex-col gap-base shadow-sm overflow-y-auto">
                 <div className="flex items-center gap-tight">
                   <ShieldCheck className="w-4 h-4 text-brand-primary" />
                   <h3 className="font-semibold text-body text-text-primary">素材版权与授权确认</h3>
@@ -647,7 +664,7 @@ export default function ImportPage() {
                 <button
                   type="button"
                   onClick={store.toggleCopyright}
-                  className={`w-full text-left px-base py-snug rounded-lg border flex items-center gap-snug transition-all focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
+                  className={`w-full text-left px-base py-snug rounded-md border flex items-center gap-snug transition-all focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base ${
                     store.copyrightConfirmed
                       ? 'border-brand-primary bg-brand-primary/10'
                       : 'border-border-subtle bg-surface-raised hover:border-border-strong'
@@ -678,9 +695,9 @@ export default function ImportPage() {
                 )}
 
                 <div className="flex flex-col gap-tight border-t border-border-subtle pt-snug">
-                  <div className="flex items-center justify-between text-caption">
-                    <span className="text-text-muted">素材目录</span>
-                    <span className="font-mono text-text-secondary">{store.settingsMaterialPath}</span>
+                  <div className="flex items-center justify-between gap-tight text-caption">
+                    <span className="text-text-muted shrink-0">素材目录</span>
+                    <PathText path={store.settingsMaterialPath} maxChars={48} />
                   </div>
                   <div className="flex items-center justify-between text-caption">
                     <span className="text-text-muted">片尾段数</span>
@@ -689,10 +706,11 @@ export default function ImportPage() {
                 </div>
               </div>
             )}
+            </motion.div>
           </section>
 
           {/* Right 40%: Ending Material Slots & Distribution Preview */}
-          <section className="w-[40%] bg-surface-base border border-border-subtle rounded-xl p-base flex flex-col justify-between shadow-sm">
+          <section className="w-[40%] bg-surface-base border border-border-subtle rounded-md p-base flex flex-col justify-between shadow-sm">
             <div className="space-y-base">
               {/* Header */}
               <div className="flex items-center justify-between border-b border-border-subtle pb-tight">
@@ -710,7 +728,7 @@ export default function ImportPage() {
                 {store.endingSlots.map((slot) => (
                   <div
                     key={slot.id}
-                    className="relative group bg-surface-raised hover:bg-surface-elevated border border-border-subtle rounded-lg p-micro flex flex-col gap-micro transition-all shadow-sm"
+                    className="relative group bg-surface-raised hover:bg-surface-elevated border border-border-subtle rounded-md p-micro flex flex-col gap-micro transition-all shadow-sm"
                   >
                     {/* Thumbnail slot */}
                     <div className="relative w-full h-[90px] rounded-md overflow-hidden bg-surface-base border border-border-subtle">
@@ -719,7 +737,7 @@ export default function ImportPage() {
                         alt={slot.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       />
-                      <span className="absolute bottom-1 left-1 px-micro py-micro bg-surface-base/80 backdrop-blur-sm rounded text-micro text-text-secondary font-mono">
+                      <span className="absolute bottom-1 left-1 px-micro py-micro bg-surface-base/80 backdrop-blur-sm rounded-sm text-micro text-text-secondary font-mono">
                         {slot.subtitle}
                       </span>
                     </div>
@@ -730,7 +748,7 @@ export default function ImportPage() {
                       <button
                         type="button"
                         onClick={() => handleRemoveEnding(slot.id, slot.name)}
-                        className="w-5 h-5 rounded hover:bg-status-error/20 hover:text-status-error text-text-muted flex items-center justify-center transition-colors"
+                        className="w-5 h-5 rounded-sm hover:bg-status-error/20 hover:text-status-error text-text-muted flex items-center justify-center transition-colors"
                         title="删除该片尾"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -740,14 +758,14 @@ export default function ImportPage() {
                 ))}
 
                 {/* 片尾素材的真实导入入口在片尾库(按目录导入);此处只展示已导入结果 */}
-                <div className="h-[126px] border border-dashed border-border-subtle rounded-lg flex flex-col items-center justify-center text-text-muted bg-surface-raised/30 gap-micro">
+                <div className="h-[126px] border border-dashed border-border-subtle rounded-md flex flex-col items-center justify-center text-text-muted bg-surface-raised/30 gap-micro">
                   <span className="text-caption">在「片尾库」按目录导入</span>
                   <span className="text-micro text-text-muted">导入后此处显示真实片尾段,不造演示槽</span>
                 </div>
               </div>
 
               {/* 片尾引用规则（不写死任何比例） */}
-              <div className="bg-surface-raised border border-border-subtle rounded-lg p-snug space-y-tight">
+              <div className="bg-surface-raised border border-border-subtle rounded-md p-snug space-y-tight">
                 <div className="flex items-center justify-between">
                   <span className="text-caption font-semibold text-text-primary flex items-center gap-micro">
                     <Sparkles className="w-3.5 h-3.5 text-brand-primary" />
@@ -768,15 +786,15 @@ export default function ImportPage() {
               </div>
             </div>
 
-            {/* Subtle storage advice */}
+            {/* Subtle storage advice（磁盘余量以系统实际为准,不写死数字;不足时预检会阻断） */}
             <div className="text-micro text-text-muted text-center pt-tight border-t border-border-subtle">
-              本地磁盘剩余空间：148.2 GB · 满足 50 集高码率无损缓存
+              原片与中间产物走本地磁盘缓存 · 剩余空间不足时开跑前预检会阻断
             </div>
           </section>
         </div>
 
         {/* Bottom Full-width Action Bar */}
-        <footer className="w-full bg-surface-raised border border-border-subtle rounded-xl px-base py-tight flex items-center justify-between gap-base shadow-md">
+        <footer className="w-full bg-surface-raised border border-border-subtle rounded-md px-base py-tight flex items-center justify-between gap-base shadow-md">
           {/* Left status hint + fixed read-only summary（画布 / 版权 / 片尾段数） */}
           <div className="flex items-center gap-comfortable min-w-0">
             <div className="flex items-center gap-snug text-caption font-mono">
@@ -935,7 +953,7 @@ export default function ImportPage() {
                 <span className="font-semibold text-caption text-text-primary truncate">
                   {previewEp.ep} 预览
                 </span>
-                <span className="text-micro font-mono px-micro py-micro rounded border border-border-subtle text-text-muted shrink-0">
+                <span className="text-micro font-mono px-micro py-micro rounded-sm border border-border-subtle text-text-muted shrink-0">
                   {previewEp.copy ? '待转码' : '原画直出'}
                 </span>
               </div>
@@ -971,7 +989,7 @@ export default function ImportPage() {
                     : previewEp.duration,
                 },
               ].map((item) => (
-                <div key={item.label} className="bg-surface-base border border-border-subtle rounded-lg px-snug py-tight">
+                <div key={item.label} className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight">
                   <div className="text-micro text-text-muted">{item.label}</div>
                   <div className="text-caption font-mono text-text-primary truncate">{item.value}</div>
                 </div>
@@ -984,7 +1002,7 @@ export default function ImportPage() {
             </p>
 
             {previewEp.copy && (
-              <div className="shrink-0 bg-surface-base border border-border-subtle rounded-xl p-snug">
+              <div className="shrink-0 bg-surface-base border border-border-subtle rounded-md p-snug">
                 <span className="text-micro text-text-muted">未接:转码前后帧对比(M3 随归一化链路提供,不造模拟帧)</span>
               </div>
             )}

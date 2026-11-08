@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { desktop, type PreflightItem, type PreflightReport } from '../desktop/bridge';
 import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, ShieldAlert, X, XCircle } from 'lucide-react';
+import { StatusDot } from './ui/status-dot';
 
 /** 预检项分组:items 前 7 项素材/环境类,后 3 项编排类(lib/preflight.cjs 固定顺序) */
 const GROUPS: { title: string; count: number }[] = [
@@ -27,15 +28,6 @@ interface PreflightProps {
   /** 入口来源:导入页(开跑前)/ 剪辑页(建稿前复核) */
   from: 'import' | 'cut';
 }
-
-const statusIcon = (status: PreflightItem['status']) =>
-  status === 'pass' ? (
-    <CheckCircle2 className="w-4 h-4 text-status-success" />
-  ) : status === 'warn' ? (
-    <AlertTriangle className="w-4 h-4 text-status-warning" />
-  ) : (
-    <XCircle className="w-4 h-4 text-status-error" />
-  );
 
 const statusTone = (status: PreflightItem['status']) =>
   status === 'pass'
@@ -141,14 +133,14 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
 
         <div className="flex-1 min-h-0 overflow-y-auto p-base flex flex-col gap-snug">
           {loading && (
-            <div className="rounded-lg border border-border-subtle bg-surface-base px-snug py-base flex flex-col items-center gap-micro">
+            <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-base flex flex-col items-center gap-micro">
               <Loader2 className="w-4 h-4 animate-spin text-brand-primary" />
               <span className="text-caption text-text-secondary">正在实算预检(读取产物、探测片尾、检查环境)…</span>
             </div>
           )}
 
           {!loading && offlineReason && (
-            <div className="rounded-lg border border-status-warning/30 bg-status-warning/[0.06] px-snug py-snug flex items-start gap-snug">
+            <div className="rounded-md border border-status-warning/30 bg-status-warning/[0.06] px-snug py-snug flex items-start gap-snug">
               <Info className="w-4 h-4 text-status-warning mt-micro shrink-0" />
               <span className="text-caption text-text-secondary leading-relaxed">{offlineReason}</span>
             </div>
@@ -156,25 +148,27 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
 
           {sections.map((section) => (
             <section key={section.title} className="flex flex-col gap-snug">
-              <span className="text-micro text-text-muted font-semibold tracking-wide">
+              <span className="text-caption text-text-secondary font-semibold tracking-wide">
                 {section.title}
               </span>
               {section.rows.map((item, i) => (
                 <div
                   key={item.id}
-                  className={`u-stagger-in rounded-lg border px-snug py-snug flex flex-col gap-micro ${statusTone(item.status)}`}
+                  className={`u-stagger-in rounded-md border px-snug py-snug flex flex-col gap-micro ${statusTone(item.status)}`}
                   style={{ animationDelay: `${i * 22}ms` }}
                 >
                   <div className="flex items-center gap-snug">
-                    {statusIcon(item.status)}
+                    <span className="shrink-0 flex items-center">
+                      <StatusDot status={item.status} />
+                    </span>
                     <span className="text-caption font-semibold text-text-primary flex-1 min-w-0">
                       {item.label}
                     </span>
-                    <span className="px-micro py-micro rounded border border-border-subtle text-micro text-text-muted">
+                    <span className="px-micro py-micro rounded-sm border border-border-subtle text-micro text-text-muted shrink-0">
                       {SCOPE_BY_ID[item.id] ?? '检查'}
                     </span>
                   </div>
-                  <span className="text-micro text-text-secondary leading-relaxed pl-[26px]">
+                  <span className="text-micro text-text-secondary leading-relaxed pl-[18px]">
                     {item.detail}
                   </span>
                 </div>
@@ -183,7 +177,7 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
           ))}
 
           {!loading && items.length > 0 && (
-            <div className="rounded-lg border border-border-subtle bg-surface-base px-snug py-tight flex items-start gap-snug">
+            <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight flex items-start gap-snug">
               <ShieldAlert className="w-3.5 h-3.5 text-brand-primary mt-micro shrink-0" />
               <span className="text-micro text-text-muted leading-relaxed">
                 阈值口径:相邻切点重叠 ≤60% 警告 / &gt;65% 阻断;片尾复用 ≤6 次/段 警告 / &gt;8 次/段 阻断;

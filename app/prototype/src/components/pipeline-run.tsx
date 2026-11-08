@@ -8,9 +8,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Play,
-  RefreshCw,
   Square,
 } from 'lucide-react';
+import { PipelineProgress } from './ui/pipeline-progress';
+import { StatusDot } from './ui/status-dot';
 
 /** 产线阶段中文映射(pipelineTask → 文案;映射不到就原样显示 id) */
 const PIPELINE_TASK_LABEL: Record<string, string> = {
@@ -285,25 +286,16 @@ export function PipelineRun({ materialDir }: { materialDir: string }) {
         )}
       </div>
 
-      {/* 运行中:进度条 + 当前阶段 + current/total + 取消 */}
+      {/* 运行中:统一进度组件(W1 pipeline-progress,spring 插值)+ 当前阶段 + current/total + 取消 */}
       {busy && (
         <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro">
-          <div className="flex items-center justify-between gap-base text-caption">
-            <span className="flex items-center gap-micro text-text-secondary font-mono min-w-0">
-              <RefreshCw className="w-3 h-3 animate-spin text-brand-primary shrink-0" />
-              <span className="truncate">{progress.label || '运行中'}</span>
-            </span>
-            <span className="text-micro font-mono text-text-muted shrink-0">
-              {progress.total > 0 ? `${progress.current}/${progress.total} · ` : ''}
-              {progress.percent}%
-            </span>
-          </div>
-          <div className="h-[3px] w-full bg-surface-elevated rounded-full overflow-hidden">
-            <div
-              className="h-full bg-brand-primary rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, progress.percent))}%` }}
-            />
-          </div>
+          <PipelineProgress
+            task={progress.label || '运行中'}
+            percent={progress.percent}
+            current={progress.total > 0 ? progress.current : undefined}
+            total={progress.total > 0 ? progress.total : undefined}
+            phase="running"
+          />
           <button
             type="button"
             onClick={() => void cancelRun()}
@@ -336,7 +328,9 @@ export function PipelineRun({ materialDir }: { materialDir: string }) {
                   key={`${i}-${warning.slice(0, 12)}`}
                   className="text-micro text-status-warning flex items-start gap-micro"
                 >
-                  <AlertTriangle className="w-3 h-3 mt-micro shrink-0" />
+                  <span className="mt-[4px] shrink-0">
+                    <StatusDot status="warn" />
+                  </span>
                   <span className="break-all">{warning}</span>
                 </span>
               ))}
@@ -400,10 +394,10 @@ export function PipelineRun({ materialDir }: { materialDir: string }) {
           )}
           {stderrTail && (
             <details className="text-micro">
-              <summary className="cursor-pointer select-none opacity-80 hover:opacity-100">
+              <summary className="cursor-pointer select-none rounded-sm px-micro py-micro -mx-micro hover:bg-surface-base/60 transition-colors">
                 查看错误输出尾部
               </summary>
-              <pre className="mt-micro max-h-[160px] overflow-auto whitespace-pre-wrap break-all font-mono bg-surface-base rounded-md p-snug border border-border-subtle text-text-secondary">
+              <pre className="mt-micro max-h-[160px] overflow-auto whitespace-pre-wrap break-all font-mono bg-surface-base rounded-sm p-snug border border-border-subtle text-text-secondary">
                 {stderrTail}
               </pre>
             </details>

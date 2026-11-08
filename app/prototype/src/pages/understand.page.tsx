@@ -1,8 +1,12 @@
 import React, { useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { navigateTo } from '../core/navigation';
 import { Skeleton } from '../components/ui/skeleton';
+import { EmptyState } from '../components/ui/empty-state';
+import { PathText } from '../components/ui/path-text';
+import { useUiMotionPresets } from '../components/ui/motion';
 import { useUnderstandStore } from '../stores/understand.store';
 import {
   episodesOf,
@@ -21,6 +25,7 @@ import { AlertCircle, ChevronRight, RefreshCw } from 'lucide-react';
  */
 export default function UnderstandPage() {
   /* ---- 状态：全部来自本页专属 store（快照可按字段注入） ---- */
+  const motionPresets = useUiMotionPresets();
   const currentStep = useUnderstandStore((s) => s.currentStep);
   const isSettingsOpen = useUnderstandStore((s) => s.isSettingsOpen);
   const artifacts = useUnderstandStore((s) => s.artifacts);
@@ -141,7 +146,7 @@ export default function UnderstandPage() {
       {/* Main Workspace Frame */}
       <main className="layout-safe w-full flex-1 flex flex-col p-base gap-base min-h-0 overflow-hidden">
         {!pipelineRan ? (
-          /* ---- 非就绪态:首次加载 / 未接桌面壳 / 尚未运行产线 ---- */
+          /* ---- 非就绪态:首次加载 / 未接桌面壳 / 尚未运行产线(空态走 EmptyState,不造数) ---- */
           <div className="flex-1 flex items-center justify-center">
             {!hasArtifacts && (loadStatus === 'none' || loadStatus === 'loading') ? (
               <div className="ui-card px-base py-base flex flex-col items-center gap-snug min-w-80">
@@ -150,40 +155,41 @@ export default function UnderstandPage() {
                 <Skeleton rows={2} className="w-56" />
               </div>
             ) : loadStatus === 'error' ? (
-              <div className="ui-card px-base py-base flex flex-col items-center gap-snug min-w-80">
-                <AlertCircle className="w-5 h-5 text-status-error" />
-                <span className="ui-text-caption text-text-secondary text-center leading-relaxed">
-                  {loadError || '读取产线产物失败'}
-                </span>
+              <div className="min-w-80 max-w-[520px]">
+                <EmptyState
+                  icon={<AlertCircle className="w-6 h-6 text-status-error" />}
+                  title="读取产线产物失败"
+                  description={loadError || '未接:需桌面应用——理解页数据来自本机产线产物,浏览器直开无法读取'}
+                />
               </div>
             ) : (
-              <div className="ui-empty min-h-40">
-                <AlertCircle className="w-6 h-6 text-status-warning" />
-                <span className="ui-text-caption">尚未运行产线——理解页数据来自产线产物（plan / offsets / subs_abs）</span>
-                {artifacts?.error ? (
-                  <span className="ui-text-micro text-text-muted">{artifacts.error}</span>
-                ) : null}
-                <button type="button" onClick={handleGoImport} className="ui-btn ui-btn--primary">
-                  去导入页运行产线
-                </button>
+              <div className="min-w-80 max-w-[520px]">
+                <EmptyState
+                  icon={<AlertCircle className="w-6 h-6 text-status-warning" />}
+                  title="尚未运行产线"
+                  description={`理解页数据来自产线产物（plan / offsets / subs_abs）${artifacts?.error ? ` · ${artifacts.error}` : ''}`}
+                  action={
+                    <button type="button" onClick={handleGoImport} className="ui-btn ui-btn--primary">
+                      去导入页运行产线
+                    </button>
+                  }
+                />
               </div>
             )}
           </div>
         ) : (
           <>
-            {/* 产物来源行(workDir 真实路径)+ 手动刷新 */}
-            <div className="shrink-0 flex items-center justify-between gap-base">
-              <span
-                className="text-micro font-mono text-text-muted truncate min-w-0"
-                title={artifacts?.workDir}
-              >
-                产物目录：{artifacts?.workDir}
+            {/* 产物来源行(workDir 真实路径,PathText 中置省略)+ 手动刷新 */}
+            <div className="shrink-0 flex items-center justify-between gap-base min-w-0">
+              <span className="text-caption text-text-muted truncate min-w-0 flex items-baseline gap-micro">
+                产物目录：
+                <PathText path={artifacts?.workDir ?? ''} maxChars={64} />
               </span>
               <button
                 type="button"
                 onClick={() => void loadFromArtifacts()}
                 disabled={isRefreshing}
-                className="shrink-0 px-snug py-micro bg-surface-raised text-text-secondary rounded text-caption border border-border-subtle flex items-center gap-micro font-medium transition-all duration-150 hover:bg-surface-elevated hover:text-text-primary active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base disabled:opacity-50 disabled:cursor-not-allowed"
+                className="shrink-0 px-snug py-micro bg-surface-raised text-text-secondary rounded-sm text-caption border border-border-subtle flex items-center gap-micro font-medium transition-all duration-150 hover:bg-surface-elevated hover:text-text-primary active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
                 <span>刷新产物</span>
@@ -208,16 +214,26 @@ export default function UnderstandPage() {
                   {cards.length} 条 · 无内容级判断
                 </span>
               </div>
-              <div className="max-h-56 overflow-y-auto p-snug grid grid-cols-2 gap-snug content-start">
+              {/* 首屏列表走 W1 listStagger(30ms 错峰,子项 ≤200ms;reduced-motion 只剩 opacity) */}
+              <motion.div
+                variants={motionPresets.listStagger}
+                initial="hidden"
+                animate="visible"
+                className="max-h-56 overflow-y-auto p-snug grid grid-cols-2 gap-snug content-start"
+              >
                 {cards.length === 0 ? (
-                  <div className="col-span-2 ui-empty min-h-24">
-                    <AlertCircle className="w-5 h-5 text-status-warning" />
-                    <span className="ui-text-caption">未生成切点</span>
+                  <div className="col-span-2 min-h-24">
+                    <EmptyState
+                      icon={<AlertCircle className="w-5 h-5 text-status-warning" />}
+                      title="未生成切点"
+                      description="产线 plan.tsv 尚未输出切点;运行产线后这里显示机制级候选"
+                    />
                   </div>
                 ) : (
                   cards.map((card) => (
-                    <button
+                    <motion.button
                       key={card.no}
+                      variants={motionPresets.pageVariants}
                       type="button"
                       onClick={() => focusSubtitleByOpen(card.open)}
                       title="定位到开头句所在台词行"
@@ -227,11 +243,11 @@ export default function UnderstandPage() {
                         <span className="text-caption font-semibold text-text-primary truncate">
                           第 <span className="u-num font-mono">{card.no}</span> 条 · {card.title || '—'}
                         </span>
-                        <span className="text-micro font-mono text-text-muted shrink-0">
+                        <span className="text-micro font-mono text-text-muted shrink-0 u-num">
                           {card.startPoint}
                         </span>
                       </span>
-                      <span className="text-caption text-text-secondary leading-relaxed">
+                      <span className="text-caption text-text-primary leading-relaxed">
                         <span className="text-text-muted">开头句：</span>
                         {card.open || '—'}
                       </span>
@@ -239,11 +255,11 @@ export default function UnderstandPage() {
                         <span className="text-text-muted">结尾句：</span>
                         {card.endq || '—'}
                       </span>
-                      <span className="text-micro font-mono text-text-muted">终点 {card.endPoint}</span>
-                    </button>
+                      <span className="text-micro font-mono text-text-muted u-num">终点 {card.endPoint}</span>
+                    </motion.button>
                   ))
                 )}
-              </div>
+              </motion.div>
             </section>
 
             {/* 句分布图 ← subs_abs 按选中集实算(明确标注非语音波形,不造波形数据) */}
@@ -272,7 +288,9 @@ export default function UnderstandPage() {
                     <div
                       key={index}
                       style={{ height: `${Math.max(2, Math.round(value * 36))}px` }}
-                      className={`flex-1 rounded-full ${value > 0 ? 'bg-brand-primary' : 'bg-border-subtle'}`}
+                      className={`flex-1 rounded-full transition-colors ${
+                        value > 0 ? 'bg-brand-primary/40 hover:bg-brand-primary/75' : 'bg-border-subtle'
+                      }`}
                     />
                   ))}
                 </div>
@@ -303,7 +321,7 @@ export default function UnderstandPage() {
                         type="button"
                         onClick={() => setEpisodeFilter(f)}
                         aria-pressed={isSelected}
-                        className={`u-t-fade py-micro rounded border text-center flex flex-col items-center justify-center leading-tight font-medium transition-colors active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised ${
+                        className={`u-t-fade py-micro rounded-sm border text-center flex flex-col items-center justify-center leading-tight font-medium transition-colors active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised ${
                           isSelected
                             ? 'border-brand-primary bg-brand-primary/10 text-brand-primary'
                             : 'border-border-subtle bg-surface-base text-text-secondary hover:border-border-strong'
@@ -321,7 +339,14 @@ export default function UnderstandPage() {
                   <span className="mx-micro text-border-strong">/</span>
                   未用 <span className="u-num font-mono">{episodes.length - usedEpisodes}</span> 集
                 </div>
-                <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle/50 font-mono text-caption">
+                {/* 集列表同样走 listStagger:筛选切换(全/已/未)重挂载后重放错峰入场 */}
+                <motion.div
+                  key={episodeFilter}
+                  variants={motionPresets.listStagger}
+                  initial="hidden"
+                  animate="visible"
+                  className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle/50 font-mono text-caption"
+                >
                   {episodes.length === 0 ? (
                     <div className="px-snug py-tight text-text-muted text-caption font-body leading-relaxed">
                       无集数据（产物缺 offsets.json）
@@ -331,17 +356,17 @@ export default function UnderstandPage() {
                       无符合条件的集
                     </div>
                   ) : (
-                    visibleEpisodes.map((ep, idx) => {
+                    visibleEpisodes.map((ep) => {
                       const epId = String(ep.n);
                       const isSelected = epId === selectedEpisodeId;
                       const isUnused = ep.usedCount === 0;
                       return (
-                        <button
+                        <motion.button
                           key={epId}
+                          variants={motionPresets.pageVariants}
                           type="button"
                           onClick={() => selectEpisode(epId)}
-                          style={{ animationDelay: `${Math.min(idx, 11) * 30}ms` }}
-                          className={`u-row-in w-full py-micro px-snug text-left transition-colors flex items-center justify-between gap-micro focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised ${
+                          className={`w-full py-micro px-snug text-left transition-colors flex items-center justify-between gap-micro focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised ${
                             isSelected
                               ? 'bg-brand-primary text-text-inverse font-bold'
                               : isUnused
@@ -360,11 +385,11 @@ export default function UnderstandPage() {
                           ) : isUnused ? (
                             <span className="w-1.5 h-1.5 rounded-full bg-text-muted/50 shrink-0"></span>
                           ) : null}
-                        </button>
+                        </motion.button>
                       );
                     })
                   )}
-                </div>
+                </motion.div>
               </aside>
 
               {/* Right Subtitle Rows sorted by timecode */}
@@ -385,10 +410,11 @@ export default function UnderstandPage() {
                   )}
                   {subs.length === 0 ? (
                     /* 空态:产线 subs_abs.tsv 未输出该集(不做假数据) */
-                    <div className="ui-empty min-h-40">
-                      <AlertCircle className="w-6 h-6 text-status-warning" />
-                      <span className="ui-text-caption">本集无字幕数据（subs_abs.tsv 未输出该集）</span>
-                    </div>
+                    <EmptyState
+                      icon={<AlertCircle className="w-6 h-6 text-status-warning" />}
+                      title="本集无字幕数据"
+                      description="subs_abs.tsv 未输出该集;运行产线后按集展示真实分句"
+                    />
                   ) : (
                     subs.map((sub, index) => {
                       const id = subIdOf(index);
@@ -398,14 +424,14 @@ export default function UnderstandPage() {
                           key={id}
                           data-sub={id}
                           onClick={() => selectSubtitle(id)}
-                          className={`p-snug rounded-md border transition-all cursor-pointer flex items-center gap-base ${
+                          className={`h-8 px-snug rounded-md border transition-all cursor-pointer flex items-center gap-base ${
                             isActive
-                              ? 'bg-brand-primary/15 border-brand-primary text-text-primary font-medium shadow-sm'
+                              ? 'bg-brand-primary/15 border-brand-primary/50 text-text-primary font-medium shadow-sm'
                               : 'bg-surface-base border-border-subtle text-text-secondary hover:bg-surface-raised hover:text-text-primary'
                           }`}
                         >
-                          {/* 时间码取文件内 a(分:秒.s);03_merge 不输出置信度,不设 conf 列 */}
-                          <span className="font-mono text-caption text-brand-primary shrink-0 font-medium">
+                          {/* 时间码取文件内 a(分:秒.s)等宽右对齐;03_merge 不输出置信度,不设 conf 列 */}
+                          <span className="font-mono text-caption text-brand-primary shrink-0 font-medium w-16 text-right u-num">
                             {formatClipped(sub.a)}
                           </span>
                           <span className="text-body truncate">{sub.text}</span>
