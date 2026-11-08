@@ -46,10 +46,10 @@ export function WorkflowHeader({
             </button>
           )}
           <div className="w-6 h-6 rounded-md bg-brand-primary flex items-center justify-center text-text-inverse font-bold text-caption shadow-sm">
-            短
+            幕
           </div>
           <span className="font-semibold text-body text-text-primary tracking-tight">
-            短剧切片工具
+            幕析
           </span>
           <span className="text-caption text-text-muted px-micro py-micro bg-surface-raised rounded border border-border-subtle font-mono">
             桌面版

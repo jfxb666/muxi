@@ -6,8 +6,8 @@
 #   (见 electron/main.cjs,那里是唯一知道打包态的地方)。
 # - 有意不打包:python venv(rapidocr)与剪映本体——打包后产线 OCR/建稿依赖设置页配置的
 #   外部 python 或目标机自建 venv,envcheck 会如实报告。这是有意决策,不是遗漏。
-appId: com.muxi.shortdramaslicer
-productName: 短剧切片工具
+appId: com.muxi.desktop
+productName: 幕析
 directories:
   output: release
 files:
@@ -33,4 +33,4 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: 短剧切片工具-Setup-${version}.${ext}
+  artifactName: muxi-Setup-${version}.${ext}

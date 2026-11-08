@@ -217,7 +217,7 @@ const htmlPlugins = [
           filename: 'desktop.html',
           chunks: ['desktop'],
           inject: 'body',
-          templateParameters: { title: '短剧切片工具' },
+          templateParameters: { title: '幕析' },
           minify: !isDev,
         }),
       ]

@@ -25,9 +25,9 @@ const {
   isAllowedMediaPath,
 } = require('./lib/media-protocol.cjs');
 
-const APP_NAME = '短剧切片工具';
-/** Windows 上 userData 目录按这个名字落盘：%APPDATA%/ShortDramaSlicer */
-app.setName('ShortDramaSlicer');
+const APP_NAME = '幕析';
+/** Windows 上 userData 目录按这个名字落盘：%APPDATA%/Muxi(2026-11-08 更名幕析,配置目录全新,不迁移旧 ShortDramaSlicer 数据) */
+app.setName('Muxi');
 
 /**
  * 仓库根(放 skills/ 与 tools/)。

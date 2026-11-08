@@ -183,7 +183,7 @@ export default function StartPage() {
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col font-sans select-none u-page-in">
-      <AppTopbar title="开始" subtitle="短剧切片工作台" />
+      <AppTopbar title="开始" subtitle="幕析工作台" />
 
       <main className="layout-safe flex-1 flex flex-col p-base gap-comfortable">
         <div className="layout-content flex flex-col gap-comfortable">

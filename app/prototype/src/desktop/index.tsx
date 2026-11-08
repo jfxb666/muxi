@@ -76,7 +76,7 @@ function DesktopShell() {
 
   useEffect(() => {
     const label = PAGE_LABEL[page];
-    document.title = `短剧切片工具 — ${label}`;
+    document.title = `幕析 — ${label}`;
     desktop?.setPage(page);
   }, [page]);
 
