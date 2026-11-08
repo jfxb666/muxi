@@ -81,10 +81,21 @@ def synth_audio(files, subs, bgm_ns=(), bgm_cov=0.05):
 
 
 def fake_analyze(runs_by_n, sent_by_n):
-    """注入用 analyze_window(file_n, ss, dur) -> {runs, sentences}(忽略窗口,返全文件)。"""
+    """注入用 analyze_window(file_n, ss, dur) -> {runs, sentences}。
+
+    契约与真实现(make_analyze_window)及坐标修正后的 search_end/起点回贴一致:
+    只返回 [ss, ss+dur] 窗内的句/人声,坐标 = ss 起的窗口相对秒(裁剪到 dur)。
+    旧版「忽略窗口,返全文件」在止点坐标修正后会泄漏窗外句——起点回贴
+    (first_speech_onset_after)与止点定位(pick_end)全被平移,排布失真。
+    """
     def analyze(file_n, ss, dur):
-        return {"runs": list(runs_by_n.get(int(file_n), [])),
-                "sentences": list(sent_by_n.get(int(file_n), []))}
+        n = int(file_n)
+        return {
+            "runs": [(max(0.0, a - ss), min(dur, b - ss))
+                     for a, b in runs_by_n.get(n, []) if b > ss and a < ss + dur],
+            "sentences": [(max(0.0, a - ss), min(dur, b - ss))
+                          for a, b, _t in sent_by_n.get(n, []) if b > ss and a < ss + dur],
+        }
     return analyze
 
 
@@ -227,7 +238,8 @@ class TestPlanWindows(TestPlanWindowsBase):
                                         fake_analyze(self.runs, self.sents))
         rows = res["rows"]
         self.assertEqual(len(rows), 4)
-        # 定死的排布(合成句界下可复算)
+        # 定死的排布(合成句界下可复算;坐标修正+夹具按窗口契约裁剪后逐行复核不变:
+        # 旧代码的坐标混用恰与本夹具的「返全文件」泄漏相抵,新代码+合规夹具排布一致)
         self.assertAlmostEqual(rows[0]["start_abs"], 0.0, places=3)
         self.assertAlmostEqual(rows[1]["start_abs"], 12.96, places=3)
         self.assertAlmostEqual(rows[2]["start_abs"], 23.96, places=3)
@@ -572,12 +584,14 @@ class TestAdjustAfterReport(unittest.TestCase):
         self.assertEqual(inst, {"shift_start_after": 4, "min_gap_s": 1.1})
 
     def test_total_low_rescans(self):
+        # 契约更新(坐标修正批次):成片越界 → end_fix[no]=None 占位,
+        # 语义 = 该条止点延长 0.15s 重扫,由 plan_windows 消费(不再有 rescan_end)
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_LO, 1),
-                         {"rescan_end": 7})
+                         {"end_fix": {"7": None}})
 
     def test_total_high_rescans(self):
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_HI, 2),
-                         {"rescan_end": 2})
+                         {"end_fix": {"2": None}})
 
     def test_empty_and_unparsable(self):
         self.assertEqual(auto_planner.adjust_after_report("", 1), {})
@@ -714,3 +728,107 @@ class TestNoSubsAudioFallback(unittest.TestCase):
         self.assertFalse(any("无内嵌字幕" in w for w in res["warnings"]))
         plan_text = (root / "plan.tsv").read_text(encoding="utf-8")
         self.assertIn("open\tendq", plan_text.splitlines()[0])
+
+# ---------------------------------------------------------------- 质量迭代:吃句首/唯一性/边界余量
+
+class TestQualityGaps(unittest.TestCase):
+    """真素材 04 终审暴露的四类缺口。夹具:2 集 × 90s,句子和上一夹具同构。"""
+
+    def _setup(self, subs_extra_text="", vary_text=False):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        files = [
+            {"n": 1, "dur": 90.0, "start": 0.0, "name": "1.mp4", "w": 1920, "h": 1080, "fps": 30.0},
+            {"n": 2, "dur": 90.0, "start": 90.0, "name": "2.mp4", "w": 1920, "h": 1080, "fps": 30.0},
+        ]
+        (root / "offsets.json").write_text(
+            json.dumps({"total": 180.0, "files": files}, ensure_ascii=False), encoding="utf-8")
+        # 字幕开口比人声开口晚 1.2s(真实素材实测),文本全部相同 → 唯一性压力。
+        # vary_text=True:句间可区分(苏奇0..3,跨集仍重复),供「需要 ≥2 条」的测试
+        # 在跨条开头唯一生效后仍能排满——全同文本夹具只能降级出 1 条。
+        subs = []
+        sents = []
+        for n in (1, 2):
+            base = (n - 1) * 90.0
+            for k, (a, b) in enumerate([(5.0, 12.0), (25.0, 32.0), (45.0, 52.0), (65.0, 72.0)]):
+                text = ("苏奇%d" % k) if vary_text else ("苏奇" + subs_extra_text)
+                subs.append((n, a + 1.2, b + 1.2, base + a + 1.2, base + b + 1.2, text))
+                sents.append((a, b))
+        (root / "subs_abs.tsv").write_text(
+            "n\ta\tb\ta_abs\tb_abs\ttext\n" +
+            "".join("%d\t%.2f\t%.2f\t%.2f\t%.2f\t%s\n" % r for r in subs), encoding="utf-8")
+
+        def analyze_window(n, ss, dur):
+            base = (n - 1) * 90.0
+            out_runs, out_sents = [], []
+            for a, b in sents:
+                rel_a, rel_b = max(0.0, a - ss), min(dur, b - ss)
+                if rel_b > rel_a + 0.2:
+                    out_runs.append((rel_a, rel_b))
+                    out_sents.append((rel_a, rel_b))
+            return {"runs": out_runs, "sentences": out_sents}
+
+        return root, files, analyze_window
+
+    def spec(self):
+        return {"timelineCount": 2, "minTotal": 8, "maxTotal": 20, "maxOverlapPct": 65,
+                "endPad": 0.35, "startLead": 0.04, "endingSegmentCount": 2,
+                "draftName": "t", "materialDir": "x", "endingDir": "y",
+                "draftOutputDir": "z", "ffmpegPath": "ffmpeg"}
+
+    def test_start_snaps_before_speech_onset(self):
+        """字幕开口晚于人声 1.2s:起点必须贴「人声开口 − 0.04」,不吃句首。
+
+        开头句唯一是跨条的,全同文本夹具会降级到 1 条;本测要 ≥2 条验回贴,
+        故用句间可区分(跨集仍重复)的文本,保留唯一性压力。"""
+        root, files, analyze = self._setup(vary_text=True)
+        res = auto_planner.build_plan(root, self.spec(), analyze_window=analyze,
+                                      probe_tail=lambda d, fp: {"t1": 2.0, "t2": 2.0})
+        self.assertGreaterEqual(len(res["rows"]), 2)
+        for r in res["rows"]:
+            n, at = r["start_file"], r["start_at"]
+            base = (n - 1) * 90.0
+            abs_start = base + at
+            # 人声句开口集合(绝对秒):起点必须 ≤ 某句开口+0.05(即没有咬进人声内部)
+            onsets = [base + 5.0, base + 25.0, base + 45.0, base + 65.0]
+            ok = any(abs_start <= o + 0.06 for o in onsets)
+            self.assertTrue(ok, "第%d条 起点 %.2f 咬进人声(最近开口 %s)" % (
+                r["no"], abs_start, min(onsets, key=lambda o: abs(o - abs_start))))
+
+    def test_opening_uniqueness_enforced(self):
+        """全部字幕同文本时,开头句必须互不相同(跳过已用开口,取下一句)。
+
+        开头唯一是跨条的(04 终审「第2/6条 开头相同:苏奇」):已用开口文本
+        全剧不再做起点。全剧同文本 → 第 2 条没有未用开口句可跳,按
+        「尽力而为」降级只出 1 条并告警,绝不重复开头。"""
+        root, files, analyze = self._setup()
+        res = auto_planner.build_plan(root, self.spec(), analyze_window=analyze,
+                                      probe_tail=lambda d, fp: {"t1": 2.0, "t2": 2.0})
+        opens = [r["open"] for r in res["rows"] if r["open"]]
+        self.assertEqual(len(opens), len(set(opens)), "开头句重复:%s" % opens)
+        # 跨条唯一生效的直接后果:全同文本素材第 2 条排条失败(无未用开口句),降级 1 条
+        self.assertEqual(len(res["rows"]), 1)
+        self.assertTrue(any("排条失败" in w for w in res["warnings"]), res["warnings"])
+
+    def test_min_duration_margin(self):
+        """任何一条的主片+片尾不得贴死下限(≥ minTotal + 0.1)。"""
+        root, files, analyze = self._setup()
+        res = auto_planner.build_plan(root, self.spec(), analyze_window=analyze,
+                                      probe_tail=lambda d, fp: {"t1": 2.0, "t2": 2.0})
+        for r in res["rows"]:
+            self.assertGreaterEqual(r["expected_s"], 8.1,
+                                    "第%d条 expected_s=%.2f 贴死下限" % (r["no"], r["expected_s"]))
+
+    def test_adjust_parses_speech_and_duplicate_violations(self):
+        report = ("❌ 违规 10 项:\n"
+                  "  - 第3条 起点 106.51 吃句首 0.19s（该句开口 106.36，应取 106.32）「地震能做到」\n"
+                  "  - 第2条 止点 181.30 静音仅 0.35s < 0.35s（该句语音结束 180.95，止点应 ≥ 181.30）「都累一上午了」\n"
+                  "  - 第20条 成片 119.90s < 120s（下限 2 分钟），止点需后移 0.1s\n"
+                  "  - 第2/6条 开头相同：苏奇\n")
+        inst = auto_planner.adjust_after_report(report, 1)
+        self.assertEqual(inst.get("start_fix", {}).get("3"), 106.32)
+        self.assertEqual(inst.get("end_fix", {}).get("2"), 181.30)
+        self.assertEqual(inst.get("end_fix", {}).get("20"), None)
+        # 成片越界 = end_fix 占位键(None=延长 0.15s 重扫),按键存在断言而非真值
+        self.assertIn("20", inst.get("end_fix", {}), "成片越界应有修正指令")

@@ -168,17 +168,43 @@ def make_analyze_window(ff, src_dir, files):
 
 # ---------------------------------------------------------------- 起点候选
 
-def pick_start(spans, file_n, t_hint, start_lead):
+def pick_start(spans, file_n, t_hint, start_lead, skip_texts=None):
     """该文件内 ≥t_hint 的第一个句开口;起点 = 开口 − start_lead(不小于 0)。
 
-    spans 为 sentence_spans 输出。返回 (起点文件内秒, 句 tuple);该文件没有更多句 → None。
+    spans 为 sentence_spans 输出。skip_texts:已用过的开头句文本(开头唯一性),
+    命中的句直接跳过。返回 (起点文件内秒, 句 tuple);该文件没有更多句 → None。
     """
+    skip = skip_texts or set()
     for s in spans:
         if s[0] != file_n:
+            continue
+        if s[3] and s[3] in skip:
             continue
         if s[1] >= float(t_hint) - _EPS:
             return (max(0.0, s[1] - float(start_lead)), s)
     return None
+
+
+def first_speech_onset_after(analyze_window, file_n, fdur, start_abs, back=2.5):
+    """start_abs 处(含覆盖它的那一句)之后的第一个人声开口(绝对秒)。
+
+    字幕开口常晚于人声开口(真素材实测 0.1~1.3s),按字幕取起点会「吃句首」
+    ——04 终审红线。本函数给出真实人声开口,调用方据此回退起点。
+    分析失败/窗口不足 → None(调用方保持原起点)。"""
+    ss = max(0.0, start_abs - back)
+    dur = min(fdur - ss, back + 5.0)
+    if dur < 0.5:
+        return None
+    try:
+        data = analyze_window(file_n, ss, dur) or {}
+    except Exception:
+        return None
+    best = None
+    for a, b in (data.get("runs") or []):
+        ra, rb = ss + float(a), ss + float(b)
+        if rb >= start_abs - 0.05 and (best is None or ra < best):
+            best = ra
+    return best
 
 
 # ---------------------------------------------------------------- 止点
@@ -323,7 +349,9 @@ def plan_windows(files, subs, params, analyze_window):
     def search_end(start_abs, tail_s):
         """从 start+minTotal−tail 起向后扫句尾收口;跳过 BGM 文件;主片不越上限。
         返回 (end_abs, file_n, at_s) 或 None。"""
-        t_min_abs = max(start_abs + min_total - tail_s, start_abs + 0.5)
+        # 真素材 04 回归:第20条 119.90<120——止点贴下限会被 plan.tsv 的 2 位小数
+        # 四舍五入吃掉边界,下限内缩 0.12s 余量
+        t_min_abs = max(start_abs + min_total - tail_s + MIN_TOTAL_MARGIN_S, start_abs + 0.5)
         upper_abs = start_abs + max_total - tail_s
         loc = abs_to_file_at(t_min_abs, files_sorted)
         if loc is None:
@@ -352,15 +380,20 @@ def plan_windows(files, subs, params, analyze_window):
             except Exception as exc:
                 warnings.append("文件%d 音频分析失败(%s)" % (n, exc))
                 continue
+            # 坐标修正:analyze/sentences 是 ss 起的窗口相对秒,pick_end 的 t_min/limit
+            # 必须同一坐标系(此前混用文件相对秒,小窗口下会把合法句尾全部跳过)
             end_at = pick_end(data.get("runs") or [], data.get("sentences") or [],
-                              n, win_end, at_min, end_pad, fps)
+                              n, win_end - ss, at_min - ss, end_pad, fps)
             if end_at is not None:
-                return (fst + end_at, n, end_at)
+                return (fst + ss + end_at, n, ss + end_at)
             # 本文件窗口内无合法收口 → 顺延下一文件(「最多 5 句」预算由 MAX_END_SLIDES 承担)
         return None
 
     rows = []
     prev = None
+    # 开头句唯一是跨条的(04 终审:「第2/6条 开头相同:苏奇」):已用开口文本全剧不再做起点。
+    # 全剧同文本、无未用句可跳时按「尽力而为」降级——该条排条失败并告警,绝不重复开头。
+    used_open = set()
     for i in range(tl):
         no = i + 1
         seg = endings[i] if i < len(endings) else 1
@@ -373,10 +406,15 @@ def plan_windows(files, subs, params, analyze_window):
             hint = prev["start_abs"] + prev["main_s"] * (1.0 - (max_ov - OV_MARGIN_PCT) / 100.0)
         if corr_no == no and corr_gap > 0:
             hint = (hint if prev is not None else spans[0][4]) + corr_gap
+        # 04 修正指令:吃句首的「应取 X」= 精确起点,直接作为 hint(X 已含 −start_lead)
+        corr_start_fix = (corr.get("start_fix") or {}).get(str(no))
+        if corr_start_fix:
+            hint = float(corr_start_fix)
 
         picked = None
         start_retries = 0
         ov_fixes = 0
+        used_endq = set()   # 结尾句唯一只约束本条重试(跨条收尾由片尾分段轮换避免重复)
         while True:
             loc = abs_to_file_at(hint, files_sorted)
             if loc is None:
@@ -387,7 +425,7 @@ def plan_windows(files, subs, params, analyze_window):
             for fi in range(pos_by_n[fn0], len(files_sorted)):
                 f = files_sorted[fi]
                 th = at_hint if fi == pos_by_n[fn0] else 0.0
-                got = pick_start(spans, int(f["n"]), th, start_lead)
+                got = pick_start(spans, int(f["n"]), th, start_lead, skip_texts=used_open)
                 if got:
                     ps, fn_use = got, int(f["n"])
                     break
@@ -395,6 +433,16 @@ def plan_windows(files, subs, params, analyze_window):
                 break                      # 后面没有句了
             start_at, sent = ps
             start_abs = float(files_sorted[pos_by_n[fn_use]]["start"]) + start_at
+
+            # 起点音频校验:字幕开口常晚于人声开口(真素材实测 0.1~1.3s),
+            # 按字幕取起点会「吃句首」——回退到该句人声开口 − start_lead
+            fdur_use = float(files_sorted[pos_by_n[fn_use]]["dur"])
+            onset = first_speech_onset_after(analyze_window, fn_use, fdur_use, start_abs)
+            if onset is not None and onset < start_abs - 0.05:
+                new_start = max(0.0, onset - start_lead)
+                if prev is None or new_start > prev["end_abs"] + 0.05:
+                    start_abs = new_start
+                    start_at = new_start - float(files_sorted[pos_by_n[fn_use]]["start"])
 
             end_info = search_end(start_abs, tail_s)
             if end_info is None:
@@ -404,7 +452,20 @@ def plan_windows(files, subs, params, analyze_window):
                 hint = start_abs + START_RETRY_STEP_S
                 continue
             end_abs, e_fn, e_at = end_info
+            # 04 修正指令:静音不足「止点应 ≥ X」→ 抬到 X+0.01;成片越界 → 止点延长 0.15s
+            corr_end_raw = (corr.get("end_fix") or {}).get(str(no))
+            if str(no) in (corr.get("end_fix") or {}):
+                end_abs = (end_abs + 0.15) if corr_end_raw is None else max(end_abs, float(corr_end_raw) + 0.01)
             main_s = end_abs - start_abs
+
+            # 唯一性:结尾句已用过 → 推迟到本句之后重挑(受重试预算约束)
+            eq_text = endq_text(spans, end_abs)
+            if eq_text and eq_text in used_endq:
+                start_retries += 1
+                if start_retries > MAX_START_RETRIES:
+                    break
+                hint = end_abs + 0.1
+                continue
 
             # 相邻重叠(04 口径:重叠 = d_prev − gap,分母取较短主片)+ 0.5% 余量
             if prev is not None:
@@ -431,12 +492,16 @@ def plan_windows(files, subs, params, analyze_window):
                 "no": no,
                 "start": round(start_abs, 2), "end": round(end_abs, 2),
                 "tail": tail_key, "title": "%s-%02d" % (draft_name, no),
-                "open": clip_text(sent[3]), "endq": clip_text(endq_text(spans, end_abs)),
+                "open": clip_text(sent[3]), "endq": clip_text(eq_text),
                 "start_file": fn_use, "start_at": round(start_at, 3),
                 "end_file": e_fn, "end_at": round(e_at, 3),
                 "ending": seg, "expected_s": round(main_s + tail_s, 2),
                 "main_s": main_s, "start_abs": start_abs, "end_abs": end_abs,
             }
+            if sent[3]:
+                used_open.add(sent[3])
+            if eq_text:
+                used_endq.add(eq_text)
             break
 
         if picked is not None:
@@ -483,24 +548,44 @@ def probe_tail_durations(ending_dir, ffprobe, max_segments=MAX_TAIL_SEGMENTS):
 _RE_OVERLAP = re.compile(r"第(\d+)条\s+与上条重叠\s+[\d.]+%")
 _RE_TOTAL_LO = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<")
 _RE_TOTAL_HI = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+>")
+# 真素材 04 回归新增:吃句首(带「应取 X」精确修正)/ 静音不足(带「止点应 ≥ X」)
+_RE_EAT_ONSET = re.compile(r"第(\d+)条\s+起点\s+[\d.]+s?\s*吃句首\s+[\d.]+s（该句开口\s+[\d.]+，应取\s+([\d.]+)）")
+_RE_END_FIX = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+静音仅\s+[\d.]+s\s+<\s+[\d.]+s（该句语音结束\s+[\d.]+，止点应\s+≥\s+([\d.]+)）")
+MIN_TOTAL_MARGIN_S = 0.12   # 下限内缩余量:防 2 位小数舍入吃掉边界(见 search_end)
 
 
 def adjust_after_report(report_text, round_no):
-    """解析 04_validate_plan stdout 的 ❌ 行 → 参数修正指令(重叠优先,只取首条;M1 最小实现)。
+    """解析 04_validate_plan stdout 的 ❌ 行 → 参数修正指令(精确修正值优先;M1 最小实现)。
 
-    重叠超限(「第N条 与上条重叠 …%」)→ {'shift_start_after': N, 'min_gap_s': 1.1};
-    时长越界(「第N条 成片 … < / > …」)→ {'rescan_end': N}(提示重扫);
+    吃句首(「应取 X」)→ {'start_fix': {N: X}};静音不足(「止点应 ≥ X」)→ end_fix[N]=X;
+    成片越界(「第N条 成片 … < / > …」)→ end_fix[N]=None(占位:止点延长 0.15s 重扫,
+    由 plan_windows 消费)。start_fix/end_fix 任一非空即直接返回;否则重叠超限
+    (「第N条 与上条重叠 …%」)→ {'shift_start_after': N, 'min_gap_s': 1.1};
     解析不出 / 轮次 > 3 → {}(放弃修正)。round_no 从 1 计。
     """
     if round_no is None or int(round_no) > _ADJUST_MAX_ROUND:
         return {}
     text = report_text or ""
+    # 优先吃句首/静音不足(报文自带「应取 X / 止点应 ≥ X」精确修正值)
+    start_fix, end_fix = {}, {}
+    for m in _RE_EAT_ONSET.finditer(text):
+        start_fix[str(int(m.group(1)))] = float(m.group(2))
+    for m in _RE_END_FIX.finditer(text):
+        end_fix[str(int(m.group(1)))] = float(m.group(2))
+    m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
+    if m and m.group(1) not in end_fix:
+        # 成片越界:该条止点后移 0.15s(下限贴边类),由下一轮 search_end 重扫
+        end_fix[str(int(m.group(1)))] = None  # 占位:rescan 语义
+    if start_fix or end_fix:
+        inst: dict = {}
+        if start_fix:
+            inst["start_fix"] = start_fix
+        if end_fix:
+            inst["end_fix"] = end_fix
+        return inst
     m = _RE_OVERLAP.search(text)
     if m:
         return {"shift_start_after": int(m.group(1)), "min_gap_s": CORRECTION_SHIFT_S}
-    m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
-    if m:
-        return {"rescan_end": int(m.group(1))}
     return {}
 
 
