@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTopbar } from '@components/app-topbar';
 import { usePrefersReducedMotion } from '@components/motion';
-import { desktop, type DesktopEnvCheckReport } from '../desktop/bridge';
+import {
+  desktop,
+  type DesktopEnvCheckReport,
+  type DesktopDraftInspectReport,
+  type DesktopDraftInfo,
+} from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
 import { PathText } from '../components/ui/path-text';
 import { StatusDot } from '../components/ui/status-dot';
@@ -23,6 +28,8 @@ import {
   AlertCircle,
   Search,
   X,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 /* 协议 / 状态 / 用途的中文映射（界面文案统一中文） */
@@ -112,6 +119,26 @@ const ENV_STATUS_TEXT: Record<'pass' | 'warn' | 'fail', string> = {
   warn: 'text-status-warning',
   fail: 'text-status-error',
 };
+
+/* 草稿检查:五态归一到 StatusDot 三态(明文绿 / 密文·多时间线黄 / 异常·空红) */
+const DRAFT_STATUS_DOT: Record<DesktopDraftInfo['status'], 'pass' | 'warn' | 'fail'> = {
+  plaintext: 'pass',
+  encrypted: 'warn',
+  multitimeline: 'warn',
+  broken: 'fail',
+  empty: 'fail',
+};
+
+const DRAFT_STATUS_LABEL: Record<DesktopDraftInfo['status'], string> = {
+  plaintext: '明文',
+  encrypted: '剪映已加密',
+  multitimeline: '多时间线',
+  broken: '异常',
+  empty: '空文件',
+};
+
+/** 微秒口径的 durationMs → 展示秒(1 位小数) */
+const formatDraftSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 export default function SettingsPage() {
   /* 单次订阅（useShallow）：避免每次渲染重建对象导致的多余订阅更新 */
@@ -223,6 +250,33 @@ export default function SettingsPage() {
     } finally {
       setEnvBusy(false);
     }
+  };
+
+  /* 草稿检查(桌面壳 draftInspect,只读扫描草稿根):不传 root = 主进程自动探测剪映默认草稿根;
+     结果只留在本页,零假数据——列表为空就如实显示「未发现草稿」 */
+  const [draftReport, setDraftReport] = useState<DesktopDraftInspectReport | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftError, setDraftError] = useState('');
+  /** 多时间线草稿的子时间线展开态(按草稿路径记,点行切换) */
+  const [mtExpanded, setMtExpanded] = useState<Record<string, boolean>>({});
+
+  const runDraftInspect = async () => {
+    if (!desktop?.draftInspect || draftBusy) return;
+    setDraftBusy(true);
+    setDraftError('');
+    try {
+      const report = await desktop.draftInspect();
+      setDraftReport(report);
+      setMtExpanded({});
+    } catch (err) {
+      setDraftError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const toggleMtExpanded = (draftPath: string) => {
+    setMtExpanded((prev) => ({ ...prev, [draftPath]: !prev[draftPath] }));
   };
 
   /* Python 解释器（T22）：展示 config.pipeline.pythonPath（手动指定）或 venv 默认。
@@ -680,6 +734,176 @@ export default function SettingsPage() {
                           </div>
                         ))}
                       </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* 卡片四:剪映草稿检查——只读巡检草稿根(明文/密文/结构),零假数据,不写任何文件 */}
+              <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-snug">
+                <div className="flex items-center justify-between gap-base">
+                  <span className="text-caption font-semibold text-text-primary">剪映草稿检查</span>
+                  <button
+                    type="button"
+                    onClick={() => void runDraftInspect()}
+                    disabled={draftBusy || !desktop?.draftInspect}
+                    className={SECONDARY_BTN}
+                  >
+                    检查草稿
+                  </button>
+                </div>
+                <div className="flex flex-col gap-micro text-caption">
+                  {!desktop?.draftInspect && (
+                    <span className="text-text-muted">未接:需在桌面应用内检查</span>
+                  )}
+                  {desktop?.draftInspect && draftBusy && (
+                    <span className="text-text-muted flex items-center gap-micro">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      正在检查草稿…(只读扫描草稿根,不写任何文件)
+                    </span>
+                  )}
+                  {desktop?.draftInspect && !draftBusy && !draftReport && !draftError && (
+                    <span className="text-text-muted">
+                      点「检查草稿」自动探测剪映草稿根,逐个查看草稿的明文/密文/结构状态
+                    </span>
+                  )}
+                  {draftError && (
+                    <span className="text-status-error flex items-center gap-micro">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      检查失败:{draftError}
+                    </span>
+                  )}
+                  {draftReport && !draftBusy && (
+                    <>
+                      {/* 草稿根:显示本次实际使用的 root(不传 root 时即主进程自动探测结果) */}
+                      <div className="flex flex-col gap-micro">
+                        <span className="text-text-muted">草稿根目录</span>
+                        <PathText path={draftReport.root} maxChars={96} />
+                      </div>
+                      {!draftReport.ok && (
+                        <span className="text-status-error flex items-center gap-micro">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          {draftReport.error || '草稿根不可用'}
+                        </span>
+                      )}
+                      {draftReport.ok && (
+                        <>
+                          {/* 顶部汇总:empty 状态没有独立桶,与 broken 一并计入「异常」 */}
+                          <span className="text-text-secondary">
+                            {draftReport.summary.total} 个草稿:明文 {draftReport.summary.plaintext} / 密文{' '}
+                            {draftReport.summary.encrypted} / 多时间线 {draftReport.summary.multitimeline} / 异常{' '}
+                            {draftReport.summary.broken +
+                              draftReport.drafts.filter((d) => d.status === 'empty').length}
+                          </span>
+                          {draftReport.drafts.length === 0 && (
+                            <span className="text-text-muted">未发现草稿</span>
+                          )}
+                          {draftReport.warnings.length > 0 && (
+                            <span className="text-status-warning leading-relaxed break-all">
+                              {draftReport.warnings.join('; ')}
+                            </span>
+                          )}
+                          {/* 逐草稿红黄绿:StatusDot + 状态词 + 草稿名 + 明细;多时间线可展开子时间线状态 */}
+                          <div className="flex flex-col divide-y divide-border-subtle">
+                            {draftReport.drafts.map((draft) => {
+                              const summary = draft.summary;
+                              const undecidableCount =
+                                draft.status === 'multitimeline' && draft.timelines
+                                  ? draft.timelines.count -
+                                    draft.timelines.plaintext -
+                                    draft.timelines.encrypted
+                                  : 0;
+                              return (
+                                <div
+                                  key={draft.path}
+                                  className="flex items-start gap-snug py-micro first:pt-0 last:pb-0"
+                                >
+                                  <span className="mt-micro shrink-0">
+                                    <StatusDot status={DRAFT_STATUS_DOT[draft.status]} />
+                                  </span>
+                                  <span
+                                    className={`w-[82px] shrink-0 font-medium ${
+                                      ENV_STATUS_TEXT[DRAFT_STATUS_DOT[draft.status]]
+                                    }`}
+                                  >
+                                    {DRAFT_STATUS_LABEL[draft.status]}
+                                  </span>
+                                  <div className="flex-1 min-w-0 flex flex-col gap-micro">
+                                    <span className="text-caption text-text-primary font-medium break-all">
+                                      {draft.name}
+                                    </span>
+                                    {draft.status === 'encrypted' && (
+                                      <span className="text-micro text-text-muted leading-relaxed break-all">
+                                        剪映已加密,可由产线重建
+                                      </span>
+                                    )}
+                                    {draft.status === 'broken' && (
+                                      <span className="text-micro text-text-muted leading-relaxed break-all">
+                                        缺 draft_content.json 或 JSON 解析失败
+                                      </span>
+                                    )}
+                                    {draft.status === 'empty' && (
+                                      <span className="text-micro text-text-muted leading-relaxed break-all">
+                                        draft_content.json 为空文件
+                                      </span>
+                                    )}
+                                    {summary && (
+                                      <span className="text-micro text-text-muted leading-relaxed break-all flex flex-wrap items-center gap-x-tight gap-y-micro">
+                                        {summary.durationMs !== null && (
+                                          <span>时长 {formatDraftSeconds(summary.durationMs)}</span>
+                                        )}
+                                        <span>视频轨 {summary.videoTracks}</span>
+                                        {summary.overlayTracks > 0 && (
+                                          <span>画中画轨 {summary.overlayTracks}</span>
+                                        )}
+                                        <span>音频轨 {summary.audioTracks}</span>
+                                        <span>文本轨 {summary.textTracks}</span>
+                                        <span>片段 {summary.segments}</span>
+                                        {summary.canvas && (
+                                          <span className="font-mono">
+                                            画布 {summary.canvas.width}×{summary.canvas.height}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={
+                                            summary.scaleViolations > 0 ? 'text-status-warning' : undefined
+                                          }
+                                        >
+                                          scale 违规 {summary.scaleViolations}
+                                        </span>
+                                        {draft.status === 'multitimeline' && draft.timelines && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleMtExpanded(draft.path)}
+                                            className="inline-flex items-center gap-micro text-text-secondary hover:text-brand-primary transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                            title="展开子时间线状态"
+                                          >
+                                            {mtExpanded[draft.path] ? (
+                                              <ChevronDown className="w-3 h-3" />
+                                            ) : (
+                                              <ChevronRight className="w-3 h-3" />
+                                            )}
+                                            子时间线 {draft.timelines.count} 条
+                                          </button>
+                                        )}
+                                      </span>
+                                    )}
+                                    {draft.status === 'multitimeline' &&
+                                      draft.timelines &&
+                                      mtExpanded[draft.path] && (
+                                        <span className="text-micro text-text-muted leading-relaxed break-all">
+                                          子时间线状态:明文 {draft.timelines.plaintext} / 密文{' '}
+                                          {draft.timelines.encrypted}
+                                          {undecidableCount > 0 ? ` / 不可判 ${undecidableCount}` : ''}
+                                        </span>
+                                      )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
                     </>
                   )}
                 </div>

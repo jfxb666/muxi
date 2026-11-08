@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('desktop', {
   /** 预检真算(T15):素材 7 项 + 编排 3 项,从产线产物实算,返回 {items, summary} */
   pipelinePreflight: () => ipcRenderer.invoke('desktop:pipeline-preflight'),
   envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
+  /** 草稿检查(只读):不传 root 时主进程自动探测剪映默认草稿根;返回 {ok, root, drafts, summary, warnings} */
+  draftInspect: (root) => ipcRenderer.invoke('desktop:draft-inspect', root),
 
   /** 绝对路径 → media:/// 播放 URL(主进程过白名单;拒绝时 {ok:false, reason}) */
   mediaUrl: (filePath) => ipcRenderer.invoke('desktop:media-url', filePath),

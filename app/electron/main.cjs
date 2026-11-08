@@ -16,6 +16,7 @@ const {
 } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
 const { collectArtifacts } = require('./lib/artifacts.cjs');
+const { inspectDraftsRoot, defaultDraftsRoot } = require('./lib/draft-inspect.cjs');
 const { computePreflight, probeEndings } = require('./lib/preflight.cjs');
 const envcheck = require('./lib/envcheck.cjs');
 const {
@@ -490,6 +491,13 @@ const registerIpc = () => {
       ...(opts && typeof opts === 'object' ? opts : {}),
       repoRoot: REPO_ROOT,
     }),
+  );
+
+  // 草稿检查(只读):root 缺省时自动探测剪映默认草稿根;lib 只 stat/readdir/read,不写盘
+  ipcMain.handle('desktop:draft-inspect', (_event, root) =>
+    inspectDraftsRoot(
+      typeof root === 'string' && root.trim() !== '' ? root.trim() : defaultDraftsRoot() || '',
+    ),
   );
 };
 

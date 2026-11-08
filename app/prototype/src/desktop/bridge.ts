@@ -256,6 +256,52 @@ export interface DesktopEnvCheckReport {
   generatedAt: string;
 }
 
+/**
+ * desktop:draft-inspect 单个草稿摘要:lib/draft-inspect.cjs summarizeDraft 产出。
+ * durationMs 由顶层 duration(微秒)折算;canvas 是 canvas_config(缺省回退顶层 canvas 字段);
+ * Overlay = name=="Overlay" 的 video 轨,单独计 overlayTracks 不重复计 videoTracks。
+ */
+export interface DesktopDraftSummary {
+  durationMs: number | null;
+  videoTracks: number;
+  audioTracks: number;
+  textTracks: number;
+  overlayTracks: number;
+  segments: number;
+  canvas: { width: number; height: number } | null;
+  fps: number | null;
+  scaleViolations: number;
+  timelines: number | null;
+}
+
+/** 多时间线子时间线盘点(11.x 草稿 Timelines/<uuid>/draft_content.json 逐个 classify) */
+export interface DesktopDraftTimelinesInfo {
+  count: number;
+  plaintext: number;
+  encrypted: number;
+}
+
+/** desktop:draft-inspect 单个草稿:status 决定 UI 红黄绿(plaintext 绿 / encrypted·multitimeline 黄 / broken·empty 红) */
+export interface DesktopDraftInfo {
+  name: string;
+  path: string;
+  status: 'plaintext' | 'encrypted' | 'empty' | 'broken' | 'multitimeline';
+  summary: DesktopDraftSummary | null;
+  timelines: DesktopDraftTimelinesInfo | null;
+  metaStatus: 'plaintext' | 'encrypted' | 'missing' | null;
+  mtimeMs: number;
+}
+
+/** desktop:draft-inspect 结果:ok=false 时 error 有值;empty 只进 total 不进其余桶 */
+export interface DesktopDraftInspectReport {
+  ok: boolean;
+  root: string;
+  drafts: DesktopDraftInfo[];
+  summary: { total: number; plaintext: number; encrypted: number; broken: number; multitimeline: number };
+  warnings: string[];
+  error?: string;
+}
+
 export interface DesktopAppInfo {
   name: string;
   version: string;
@@ -305,6 +351,8 @@ export interface DesktopBridge {
   pipelineArtifacts(): Promise<PipelineArtifacts>;
   pipelinePreflight(): Promise<PreflightReport>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
+  /** 草稿检查(只读):root 缺省时主进程自动探测剪映默认草稿根;inspectDraftsRoot 结果原样返回 */
+  draftInspect(root?: string): Promise<DesktopDraftInspectReport>;
   mediaUrl(absPath: string): Promise<DesktopMediaUrlResult>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
   setPage(pageId: string): void;
