@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -646,3 +647,70 @@ class TestBuildPlanCorrections(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# ---------------------------------------------------------------- 无字幕纯音频回退
+
+class TestNoSubsAudioFallback(unittest.TestCase):
+    """真素材适配:素材无内嵌字幕时,句界退化为整集语音 group_sentences,open/endq 留空。"""
+
+    def _setup_no_subs(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        files = [
+            {"n": 1, "dur": 90.0, "start": 0.0, "name": "1.mp4", "w": 1920, "h": 1080, "fps": 30.0},
+            {"n": 2, "dur": 90.0, "start": 90.0, "name": "2.mp4", "w": 1920, "h": 1080, "fps": 30.0},
+        ]
+        (root / "offsets.json").write_text(
+            json.dumps({"total": 180.0, "files": files}, ensure_ascii=False), encoding="utf-8")
+        # 故意不写 subs_abs.tsv → 无字幕
+        (root / "subs_abs.tsv").write_text("n\ta\tb\ta_abs\tb_abs\ttext\n", encoding="utf-8")
+        return root, files
+
+    def _analyze(self, files):
+        def analyze_window(n, ss, dur):
+            # 每集 3 句语音(0-10 / 20-30 / 40-50),句间静音充足
+            base = next(f["start"] for f in files if int(f["n"]) == n)
+            runs = [(0.0, 10.0), (20.0, 30.0), (40.0, 50.0)]
+            sents = [(0.0, 10.0), (20.0, 30.0), (40.0, 50.0)]
+            return {"runs": [(max(0.0, a - ss), min(dur, b - ss)) for a, b in runs if b > ss and a < ss + dur],
+                    "sentences": [(max(0.0, a - ss), min(dur, b - ss)) for a, b in sents if b > ss and a < ss + dur]}
+        return analyze_window
+
+    def test_no_subs_produces_rows_with_empty_text(self):
+        root, files = self._setup_no_subs()
+        spec = {"timelineCount": 2, "minTotal": 8, "maxTotal": 20, "maxOverlapPct": 65,
+                "endPad": 0.35, "startLead": 0.04, "endingSegmentCount": 2,
+                "draftName": "t", "materialDir": "x", "endingDir": "y",
+                "draftOutputDir": "z", "ffmpegPath": "ffmpeg"}
+        (root / "plan_out").mkdir()
+        # 片尾探测注入:2 段各 2s
+        res = auto_planner.build_plan(
+            root, spec, analyze_window=self._analyze(files),
+            probe_tail=lambda d, fp: {"t1": 2.0, "t2": 2.0})
+        self.assertGreaterEqual(len(res["rows"]), 2)
+        self.assertTrue(any("无内嵌字幕" in w for w in res["warnings"]), res["warnings"])
+        for r in res["rows"]:
+            self.assertEqual(r["open"], "")
+            self.assertEqual(r["endq"], "")
+        plan_text = (root / "plan.tsv").read_text(encoding="utf-8")
+        self.assertIn("no\tstart\tend\ttail\ttitle", plan_text.splitlines()[0])
+        self.assertNotIn("open", plan_text.splitlines()[0], "无字幕模式 plan.tsv 不应有 open/endq 列")
+
+    def test_with_subs_keeps_seven_columns(self):
+        root, files = self._setup_no_subs()
+        (root / "subs_abs.tsv").write_text(
+            "n\ta\tb\ta_abs\tb_abs\ttext\n1\t0.0\t10.0\t0.0\t10.0\t你好\n1\t20.0\t30.0\t20.0\t30.0\t世界\n"
+            "2\t0.0\t10.0\t90.0\t100.0\t再见\n2\t20.0\t30.0\t110.0\t120.0\t结束\n",
+            encoding="utf-8")
+        spec = {"timelineCount": 2, "minTotal": 8, "maxTotal": 20, "maxOverlapPct": 65,
+                "endPad": 0.35, "startLead": 0.04, "endingSegmentCount": 2,
+                "draftName": "t", "materialDir": "x", "endingDir": "y",
+                "draftOutputDir": "z", "ffmpegPath": "ffmpeg"}
+        res = auto_planner.build_plan(
+            root, spec, analyze_window=self._analyze(files),
+            probe_tail=lambda d, fp: {"t1": 2.0, "t2": 2.0})
+        self.assertGreaterEqual(len(res["rows"]), 2)
+        self.assertFalse(any("无内嵌字幕" in w for w in res["warnings"]))
+        plan_text = (root / "plan.tsv").read_text(encoding="utf-8")
+        self.assertIn("open\tendq", plan_text.splitlines()[0])

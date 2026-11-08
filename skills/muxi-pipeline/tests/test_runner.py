@@ -432,7 +432,7 @@ class TestTemplateStep(RunStepsTestBase):
         """权重表:verify 匀出后总和仍 100,_BASE 沿步骤顺序单调不减。"""
         self.assertEqual(sum(rp.WEIGHTS.values()), 100)
         ordered = ["probe", "ocr", "merge", "plan", "validate", "draft",
-                   "verify", "template", "snapshot"]
+                   "verify", "template", "snapshot", "legacy"]
         self.assertEqual(sorted(rp.WEIGHTS), sorted(ordered))
         bases = [rp._BASE[t] for t in ordered]
         self.assertEqual(bases, sorted(bases))
@@ -482,10 +482,10 @@ class TestTemplateStep(RunStepsTestBase):
                         result["warnings"])
         phases = self.task_phases()
         order = ["probe", "ocr", "merge", "plan", "validate", "draft",
-                 "verify", "template", "snapshot"]
+                 "verify", "template", "snapshot", "legacy"]
         self.assertEqual([t for t, p in phases if p == "start"], order)
         tpl = [(e["phase"], e["percent"]) for e in self.events if e["task"] == "template"]
-        self.assertEqual(tpl, [("start", 96), ("run", 97), ("run", 98), ("done", 98)])
+        self.assertEqual(tpl, [("start", 94), ("run", 95), ("run", 96), ("done", 96)])
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
         self.assertEqual(self.events[-1]["percent"], 100)
@@ -570,3 +570,27 @@ class TestTemplateStep(RunStepsTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# ---------------------------------------------------------------- legacy 拆分(8.9 适配)
+
+class TestLegacySplit(RunStepsTestBase):
+    def test_legacy_enabled_runs_after_verify_and_registers(self):
+        spec = make_spec(self.root, legacySplit=True)
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        seq = [os.path.basename(c[0][1]) for c in runner.calls]
+        self.assertIn("legacy_split.py", seq)
+        self.assertGreater(seq.index("legacy_split.py"), seq.index("multitimeline_builder.py"))
+        legacy = runner.argvs_of("legacy_split.py")[0]
+        self.assertEqual(legacy[legacy.index("--prefix") + 1], spec["draftName"])
+        self.assertIn("--register", legacy)
+        self.assertIn("--drafts-root", legacy)
+        self.assertTrue(any("legacy 拆分" in w for w in result.get("warnings", [])))
+        legacy_start = [e for e in self.events if e["task"] == "legacy" and e["phase"] == "start"]
+        self.assertEqual(len(legacy_start), 1)
+
+    def test_legacy_disabled_by_default(self):
+        spec = make_spec(self.root)
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn("legacy_split.py", [os.path.basename(c[0][1]) for c in runner.calls])

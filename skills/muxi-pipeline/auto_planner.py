@@ -272,16 +272,13 @@ def plan_windows(files, subs, params, analyze_window):
         warnings.append("无片尾时长,按 0s 片尾排条")
     endings = allocate_endings(tl, len(tails)) if tails else [1] * tl
 
-    spans = sentence_spans(subs, files_sorted)
-    if not spans:
-        return {"rows": [], "warnings": ["subs_abs 无字幕行,无法排条"],
-                "coverage": [], "all_bgm": False}
     pos_by_n = {int(f["n"]): k for k, f in enumerate(files_sorted)}
 
     # ---- BGM 判定:该文件 runs 总长/文件时长 < 10% → 不做收尾(起点照常)----
     # 同一批已算占比顺手收集为 coverage 条目(T11 落盘 coverage.json,不重算不注新阈值)
     bgm = {}
     coverage = []
+    audio_rows = []
     for f in files_sorted:
         n = int(f["n"])
         err = None
@@ -292,6 +289,11 @@ def plan_windows(files, subs, params, analyze_window):
             data = {}
             err = str(exc)
         runs = data.get("runs") or []
+        # 真素材适配:无内嵌字幕时,把整集 group_sentences 的语音句收成「音频句 spans」
+        if not subs:
+            fst = float(f["start"])
+            for a, b in (data.get("sentences") or []):
+                audio_rows.append((n, float(a), float(b), fst + float(a), fst + float(b), ""))
         cov = sum(float(b) - float(a) for a, b in runs) / max(float(f["dur"]), _EPS)
         bgm[n] = cov < BGM_COVERAGE_MAX
         entry = {"n": n, "coverage": None if err is not None else round(cov, 2),
@@ -301,6 +303,14 @@ def plan_windows(files, subs, params, analyze_window):
         coverage.append(entry)
     bgm_ns = sorted(n for n in bgm if bgm[n])
     all_bgm = len(bgm_ns) == len(bgm)
+
+    spans = sentence_spans(subs, files_sorted)
+    if not spans and audio_rows:
+        spans = sentence_spans(audio_rows, files_sorted)
+        warnings.append("素材无内嵌字幕:句界退化为纯音频包络判据(open/endq 留空,唯一性校验跳过)")
+    if not spans:
+        return {"rows": [], "warnings": ["无字幕且无人声句,无法排条"],
+                "coverage": coverage, "all_bgm": all_bgm}
     if all_bgm:
         warnings.append("整剧无人声,句尾判定不可靠(全部文件按 BGM 处理,止点避让解除)")
     elif bgm_ns:
@@ -527,17 +537,22 @@ def pick_canvas_fps(files):
     return {"width": w, "height": h}, float(fps)
 
 
-def write_plan_tsv(path, rows):
+def write_plan_tsv(path, rows, with_text=True):
+    TAB, CR, LF = chr(9), chr(13), chr(10)
     def _clean(v):
         # title 由 draftName 拼接而来,draftName 含制表符/换行会错位 TSV 列,统一压平
-        return str(v).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+        return str(v).replace(TAB, " ").replace(CR, " ").replace(LF, " ")
 
+    # 无字幕模式降为 5 列(缺 open/endq 列,04_validate 自动跳过唯一性校验)
+    sep = TAB
+    header = sep.join(["no", "start", "end", "tail", "title"] + (["open", "endq"] if with_text else []))
     with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write("no\tstart\tend\ttail\ttitle\topen\tendq\n")
+        f.write(header + LF)
         for r in rows:
-            f.write("%d\t%.2f\t%.2f\t%s\t%s\t%s\t%s\n"
-                    % (r["no"], r["start"], r["end"], r["tail"], _clean(r["title"]),
-                       _clean(r["open"]), _clean(r["endq"])))
+            cells = [str(r["no"]), "%.2f" % r["start"], "%.2f" % r["end"], r["tail"], _clean(r["title"])]
+            if with_text:
+                cells += [_clean(r["open"]), _clean(r["endq"])]
+            f.write(sep.join(cells) + LF)
 
 
 def _sibling_ffprobe(ff):
@@ -567,7 +582,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     with open(os.path.join(work_dir, "offsets.json"), encoding="utf-8") as fp:
         meta = json.load(fp)
     files = sorted(meta.get("files") or [], key=lambda f: float(f["start"]))
-    subs = load_subs_abs(os.path.join(work_dir, "subs_abs.tsv"))
+    subs_path = os.path.join(work_dir, "subs_abs.tsv")
+    subs = load_subs_abs(subs_path) if os.path.exists(subs_path) else []
 
     tl = int(spec.get("timelineCount", 20))
     min_total = float(spec.get("minTotal", 120.0))
@@ -614,7 +630,7 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         coverage_files = res.get("coverage") or []
         all_bgm = bool(res.get("all_bgm"))
 
-    write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows)
+    write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows, with_text=bool(subs))
 
     spec_rows = [{
         "idx": r["no"],

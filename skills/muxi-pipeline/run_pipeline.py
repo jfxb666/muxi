@@ -63,11 +63,12 @@ STDERR_TAIL_LINES = 200
 
 # 全管线累计进度权重(总和 100)。T20 新增 template 步:权重从 verify 匀出
 # (verify 3→1、template 2,其余不变)——保证无模板/有模板两条路径终值都恰为 100 且单调不减。
-WEIGHTS = {"probe": 5, "ocr": 45, "merge": 5, "plan": 10,
-           "validate": 15, "draft": 15, "verify": 1, "template": 2, "snapshot": 2}
+WEIGHTS = {"probe": 5, "ocr": 44, "merge": 5, "plan": 10,
+           "validate": 15, "draft": 14, "verify": 1, "template": 2, "snapshot": 1,
+           "legacy": 3}
 _BASE = {}
 _acc = 0
-for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template", "snapshot"]:
+for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template", "snapshot", "legacy"]:
     _BASE[_t] = _acc
     _acc += WEIGHTS[_t]
 
@@ -444,6 +445,20 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
             n_timelines = len(inject_report.get("timelines") or [])
             warnings.append("模板已注入 %d 条时间线(route=%s)" % (n_timelines, route))
             emit(_payload("template", "done", _BASE["snapshot"]))
+
+        # ---- legacy 拆分(可选,8.9 等旧版剪映兼容:每条时间线 → 独立单草稿并注册)----
+        # 拆分不修改多时间线草稿本体,快照语义不受影响
+        if spec.get("legacySplit"):
+            emit(_payload("legacy", "start", _BASE["legacy"]))
+            legacy_argv = [py, str(Path(__file__).resolve().parent / "legacy_split.py"),
+                           "--draft", str(draft_src), "--drafts-root", str(draft_out),
+                           "--prefix", spec["draftName"], "--register",
+                           "--report", str(work / "legacy_report.json")]
+            code, out, err = runner(legacy_argv, dict(env_base))
+            if code != 0:
+                raise StepFailure("legacy", "步骤 legacy 失败 (exit %d)" % code, err)
+            warnings.append("legacy 拆分:已按 8.9 经典布局生成 %s-01… 单草稿并注册索引" % spec["draftName"])
+            emit(_payload("legacy", "done", _BASE["snapshot"]))
 
         # ---- snapshot(整份明文快照 + 切点表)----
         emit(_payload("snapshot", "start", _BASE["snapshot"]))

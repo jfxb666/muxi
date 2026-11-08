@@ -78,6 +78,11 @@ const validateSpec = (spec) => {
     errors.push('spec.pythonPath 必须是字符串');
   }
 
+  // legacySplit 可选布尔(8.9 等旧版剪映兼容拆分),给了非布尔报错
+  if (!isMissing(spec.legacySplit) && typeof spec.legacySplit !== 'boolean') {
+    errors.push('spec.legacySplit 必须是布尔');
+  }
+
   // templateVideo 可选(T20 模板步):缺省/空串 = 不用模板,行为与无模板一致;
   // 给了就必须是字符串,否则坏值会一路传进产线子进程 argv
   if (!isMissing(spec.templateVideo) && typeof spec.templateVideo !== 'string') {
