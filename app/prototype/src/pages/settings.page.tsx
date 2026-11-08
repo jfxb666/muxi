@@ -4,6 +4,9 @@ import { AppTopbar } from '@components/app-topbar';
 import { usePrefersReducedMotion } from '@components/motion';
 import { desktop, type DesktopEnvCheckReport } from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
+import { PathText } from '../components/ui/path-text';
+import { StatusDot } from '../components/ui/status-dot';
+import { EmptyState } from '../components/ui/empty-state';
 import {
   useSettingsStore,
   type AiProtocol,
@@ -103,13 +106,7 @@ const ENV_CHECK_LABEL: Record<string, string> = {
   'ocr-env': 'OCR 运行时参数',
 };
 
-/* 红黄绿三态:状态点与文字都用语义 token 色 */
-const ENV_STATUS_DOT: Record<'pass' | 'warn' | 'fail', string> = {
-  pass: 'bg-status-success',
-  warn: 'bg-status-warning',
-  fail: 'bg-status-error',
-};
-
+/* 红黄绿三态:状态点走 StatusDot 组件,文字用语义 token 色 */
 const ENV_STATUS_TEXT: Record<'pass' | 'warn' | 'fail', string> = {
   pass: 'text-status-success',
   warn: 'text-status-warning',
@@ -335,7 +332,7 @@ export default function SettingsPage() {
       <button
         type="button"
         onClick={clearNotice}
-        className="w-4 h-4 rounded flex items-center justify-center text-status-success/70 hover:text-status-success transition-colors shrink-0"
+        className="w-4 h-4 rounded-sm flex items-center justify-center text-status-success/70 hover:text-status-success transition-colors shrink-0"
         title="关闭提示"
       >
         <X className="w-3.5 h-3.5" />
@@ -355,7 +352,7 @@ export default function SettingsPage() {
       <main className="layout-safe flex-1 flex flex-col p-base gap-base">
         <div className="layout-content flex flex-col gap-base">
           {/* 分区切换 */}
-          <div className="relative flex items-center gap-base bg-surface-raised border border-border-subtle rounded-xl px-base py-micro shadow-sm">
+          <div className="relative flex items-center gap-base bg-surface-raised border border-border-subtle rounded-md px-base py-micro shadow-sm">
             {tabs.map((tab, i) => {
               const Icon = tab.icon;
               const isActive = section === tab.key;
@@ -392,11 +389,14 @@ export default function SettingsPage() {
             />
           </div>
 
-          {/* ───────────────── 基础 ───────────────── */}
+          {/* ───────────────── 基础(三块卡片:基础路径 / 运行环境 / 环境检测,统一 rounded-md + 面板色) ───────────────── */}
           {section === 'base' && (
-            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-xl p-comfortable flex flex-col gap-base shadow-sm">
-              <div className="flex flex-col gap-micro">
-                <label className={LABEL_CLASS}>素材根目录</label>
+            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-base shadow-sm">
+              {/* 卡片一:基础路径 */}
+              <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-snug">
+                <span className="text-caption font-semibold text-text-primary">基础路径</span>
+                <div className="flex flex-col gap-micro">
+                  <label className={LABEL_CLASS}>素材根目录</label>
                 <div className="flex gap-tight">
                   <input
                     type="text"
@@ -494,108 +494,116 @@ export default function SettingsPage() {
                   )}
                 </div>
               </div>
-
-              <div className="flex flex-col gap-micro">
-                <div className="flex items-center justify-between gap-base">
-                  <label className={LABEL_CLASS}>运行环境（ffmpeg / ffprobe）</label>
-                  <div className="flex items-center gap-tight">
-                    <button
-                      type="button"
-                      onClick={() => void clearFfmpegPath()}
-                      disabled={ffmpegBusy || !desktop?.setFfmpegPath || ffmpeg?.source !== 'manual'}
-                      className={SECONDARY_BTN}
-                    >
-                      清除手动路径
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void chooseFfmpegPath()}
-                      disabled={ffmpegBusy}
-                      className={SECONDARY_BTN}
-                    >
-                      手动指定 ffmpeg 路径
-                    </button>
-                  </div>
-                </div>
-                <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
-                  {ffmpeg === null && (
-                    <span className="text-text-muted">
-                      未探测（浏览器预览不支持主进程探测，请用桌面版）
-                    </span>
-                  )}
-                  {ffmpeg !== null && ffmpeg.ready && (
-                    <>
-                      <span className="text-status-success flex items-center gap-micro">
-                        <CheckCircle2 className="w-3 h-3 shrink-0" />
-                        已就绪 · {ffmpeg.source === 'manual' ? '手动指定路径' : 'PATH 自动探测'}
-                      </span>
-                      <span className="text-text-muted font-mono break-all">{ffmpeg.ffmpeg.version || ffmpeg.ffmpeg.path}</span>
-                      <span className="text-text-muted font-mono break-all">{ffmpeg.ffprobe.path}</span>
-                    </>
-                  )}
-                  {ffmpeg !== null && !ffmpeg.ready && (
-                    <>
-                      <span className="text-status-error flex items-center gap-micro">
-                        <AlertCircle className="w-3 h-3 shrink-0" />
-                        缺少依赖：未在 PATH 上找到 {ffmpeg.ffmpeg.found ? 'ffprobe' : 'ffmpeg'}
-                      </span>
-                      <span className="text-text-muted leading-relaxed">
-                        请先安装 ffmpeg 并把它加入 PATH，或用上面的「手动指定 ffmpeg 路径」选中 ffmpeg.exe（同目录下的 ffprobe.exe 会自动带上）。探测分集与媒体信息都依赖它。
-                      </span>
-                    </>
-                  )}
-                </div>
               </div>
 
-              {/* Python 解释器（T22）：手动指定产线解释器；未指定时用产线 venv 默认，
-                  实际解析结果见「环境检测 → Python 解释器」项 */}
-              <div className="flex flex-col gap-micro">
-                <div className="flex items-center justify-between gap-base">
-                  <label className={LABEL_CLASS}>Python 解释器</label>
-                  <div className="flex items-center gap-tight">
-                    <button
-                      type="button"
-                      onClick={() => void resetPythonInterpreter()}
-                      disabled={pythonBusy || !desktop?.setConfig || !pythonPath}
-                      className={SECONDARY_BTN}
-                    >
-                      恢复默认（venv）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void choosePythonInterpreter()}
-                      disabled={pythonBusy || !desktop?.pickFile || !desktop?.setConfig}
-                      className={SECONDARY_BTN}
-                    >
-                      选择…
-                    </button>
-                  </div>
-                </div>
-                <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
-                  {!desktop?.setConfig && (
-                    <span className="text-text-muted">
-                      未接：需在桌面应用内选择（浏览器预览不提供文件选择与配置写入）
-                    </span>
-                  )}
-                  {desktop?.setConfig && (
-                    <>
-                      <span
-                        className={`font-mono break-all ${pythonPath ? 'text-text-primary' : 'text-text-muted'}`}
+              {/* 卡片二:运行环境(ffmpeg / Python) */}
+              <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-snug">
+                <span className="text-caption font-semibold text-text-primary">运行环境</span>
+                <div className="flex flex-col gap-micro">
+                  <div className="flex items-center justify-between gap-base">
+                    <label className={LABEL_CLASS}>ffmpeg / ffprobe</label>
+                    <div className="flex items-center gap-tight">
+                      <button
+                        type="button"
+                        onClick={() => void clearFfmpegPath()}
+                        disabled={ffmpegBusy || !desktop?.setFfmpegPath || ffmpeg?.source !== 'manual'}
+                        className={SECONDARY_BTN}
                       >
-                        {pythonPath || '未手动指定 · 使用产线 venv 内置解释器'}
+                        清除手动路径
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void chooseFfmpegPath()}
+                        disabled={ffmpegBusy}
+                        className={SECONDARY_BTN}
+                      >
+                        手动指定 ffmpeg 路径
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-micro text-caption">
+                    {ffmpeg === null && (
+                      <span className="text-text-muted">
+                        未探测（浏览器预览不支持主进程探测，请用桌面版）
                       </span>
-                      <span className="text-text-muted leading-relaxed">
-                        当前来源：{pythonPath ? '手动指定' : 'venv 默认'}。修改后需重启应用生效（主进程启动时解析一次解释器路径）。
+                    )}
+                    {ffmpeg !== null && ffmpeg.ready && (
+                      <>
+                        <span className="text-status-success flex items-center gap-micro">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          已就绪 · {ffmpeg.source === 'manual' ? '手动指定路径' : 'PATH 自动探测'}
+                          {ffmpeg.ffmpeg.version ? (
+                            <span className="text-text-muted font-mono">· {ffmpeg.ffmpeg.version}</span>
+                          ) : null}
+                        </span>
+                        <PathText path={ffmpeg.ffmpeg.path} maxChars={96} />
+                        <PathText path={ffmpeg.ffprobe.path} maxChars={96} />
+                      </>
+                    )}
+                    {ffmpeg !== null && !ffmpeg.ready && (
+                      <>
+                        <span className="text-status-error flex items-center gap-micro">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          缺少依赖：未在 PATH 上找到 {ffmpeg.ffmpeg.found ? 'ffprobe' : 'ffmpeg'}
+                        </span>
+                        <span className="text-text-muted leading-relaxed">
+                          请先安装 ffmpeg 并把它加入 PATH，或用上面的「手动指定 ffmpeg 路径」选中 ffmpeg.exe（同目录下的 ffprobe.exe 会自动带上）。探测分集与媒体信息都依赖它。
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Python 解释器（T22）：手动指定产线解释器；未指定时用产线 venv 默认，
+                    实际解析结果见「环境检测 → Python 解释器」项 */}
+                <div className="border-t border-border-subtle pt-snug flex flex-col gap-micro">
+                  <div className="flex items-center justify-between gap-base">
+                    <label className={LABEL_CLASS}>Python 解释器</label>
+                    <div className="flex items-center gap-tight">
+                      <button
+                        type="button"
+                        onClick={() => void resetPythonInterpreter()}
+                        disabled={pythonBusy || !desktop?.setConfig || !pythonPath}
+                        className={SECONDARY_BTN}
+                      >
+                        恢复默认（venv）
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void choosePythonInterpreter()}
+                        disabled={pythonBusy || !desktop?.pickFile || !desktop?.setConfig}
+                        className={SECONDARY_BTN}
+                      >
+                        选择…
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-micro text-caption">
+                    {!desktop?.setConfig && (
+                      <span className="text-text-muted">
+                        未接：需在桌面应用内选择（浏览器预览不提供文件选择与配置写入）
                       </span>
-                    </>
-                  )}
+                    )}
+                    {desktop?.setConfig && (
+                      <>
+                        {pythonPath ? (
+                          <PathText path={pythonPath} maxChars={96} />
+                        ) : (
+                          <span className="text-text-muted">未手动指定 · 使用产线 venv 内置解释器</span>
+                        )}
+                        <span className="text-text-muted leading-relaxed">
+                          当前来源：{pythonPath ? '手动指定' : 'venv 默认'}。修改后需重启应用生效（主进程启动时解析一次解释器路径）。
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* 环境检测:一次性体检剪映 / ffmpeg / Python / 目录 / 磁盘,红黄绿汇总(桌面壳 envCheck) */}
-              <div className="flex flex-col gap-micro">
+              {/* 卡片三:环境检测——一次性体检剪映 / ffmpeg / Python / 目录 / 磁盘,红黄绿汇总(桌面壳 envCheck) */}
+              <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-snug">
                 <div className="flex items-center justify-between gap-base">
-                  <label className={LABEL_CLASS}>环境检测</label>
+                  <span className="text-caption font-semibold text-text-primary">环境检测</span>
                   <button
                     type="button"
                     onClick={() => void runEnvCheck()}
@@ -605,7 +613,7 @@ export default function SettingsPage() {
                     运行检测
                   </button>
                 </div>
-                <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro text-caption">
+                <div className="flex flex-col gap-micro text-caption">
                   {!desktop?.envCheck && (
                     <span className="text-text-muted">
                       未接：需在桌面应用内运行
@@ -630,9 +638,15 @@ export default function SettingsPage() {
                   )}
                   {envReport && !envBusy && (
                     <>
-                      {/* 顶部汇总：按 worst 给一句结论（pass=就绪 / warn=警告 / fail=失败） */}
+                      {/* 顶部汇总徽标：按 worst 给一句结论（pass=就绪 / warn=警告 / fail=失败），语义色对齐 */}
                       <span
-                        className={`flex items-center gap-micro font-medium ${ENV_STATUS_TEXT[envReport.summary.worst]}`}
+                        className={`inline-flex w-fit items-center gap-micro rounded-sm border px-tight py-micro text-micro font-semibold ${
+                          envReport.summary.worst === 'pass'
+                            ? 'border-status-success/30 bg-status-success/10 text-status-success'
+                            : envReport.summary.worst === 'warn'
+                              ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
+                              : 'border-status-error/30 bg-status-error/10 text-status-error'
+                        }`}
                       >
                         {envReport.summary.worst === 'pass' ? (
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -645,16 +659,16 @@ export default function SettingsPage() {
                             ? `有警告 ${envReport.summary.warn} 项`
                             : `有失败 ${envReport.summary.fail} 项`}
                       </span>
-                      {/* 逐项红黄绿：状态点 + 中文标签 + detail 小字 */}
+                      {/* 逐项红黄绿：StatusDot 状态点 + 中文标签 + detail 小字 */}
                       <div className="flex flex-col divide-y divide-border-subtle">
                         {envReport.checks.map((item) => (
                           <div
                             key={item.id}
                             className="flex items-start gap-snug py-micro first:pt-0 last:pb-0"
                           >
-                            <span
-                              className={`w-2 h-2 rounded-full mt-micro shrink-0 ${ENV_STATUS_DOT[item.status]}`}
-                            />
+                            <span className="mt-micro shrink-0">
+                              <StatusDot status={item.status} />
+                            </span>
                             <span
                               className={`w-[110px] shrink-0 font-medium ${ENV_STATUS_TEXT[item.status]}`}
                             >
@@ -737,11 +751,13 @@ export default function SettingsPage() {
 
           {/* ───────────────── AI 模型 ───────────────── */}
           {section === 'models' && (
-            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-xl p-comfortable flex flex-col gap-snug shadow-sm">
+            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-snug shadow-sm">
               {models.length === 0 && (
-                <div className="p-snug bg-surface-base border border-dashed border-border-strong rounded-md text-caption text-text-muted text-center">
-                  暂无模型配置，请点击下方按钮新增
-                </div>
+                <EmptyState
+                  icon={<Cpu className="w-5 h-5 text-status-warning" />}
+                  title="暂无模型配置"
+                  description="AI 模型功能未接（产线为纯本地）；如需接入，点下方「新增模型」"
+                />
               )}
 
               {models.map((model) => (
@@ -758,11 +774,11 @@ export default function SettingsPage() {
                       <span className="font-semibold text-caption text-text-primary">
                         {model.name}
                       </span>
-                      <span className="text-caption px-micro py-micro bg-surface-elevated rounded text-text-secondary font-mono border border-border-subtle">
+                      <span className="text-caption px-micro py-micro bg-surface-elevated rounded-sm text-text-secondary font-mono border border-border-subtle">
                         {PROTOCOL_LABEL[model.protocol]}
                       </span>
                       {model.purpose !== 'none' && (
-                        <span className="text-caption px-micro py-micro bg-surface-elevated text-text-secondary rounded border border-border-subtle">
+                        <span className="text-caption px-micro py-micro bg-surface-elevated text-text-secondary rounded-sm border border-border-subtle">
                           {PURPOSE_LABEL[model.purpose]}
                         </span>
                       )}
@@ -783,14 +799,14 @@ export default function SettingsPage() {
                       onClick={() =>
                         startEditModel(editingModelId === model.id ? null : model.id)
                       }
-                      className="text-caption px-micro py-micro rounded text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
+                      className="text-caption px-micro py-micro rounded-sm text-text-secondary hover:text-brand-primary hover:bg-surface-elevated transition-colors"
                     >
                       {editingModelId === model.id ? '收起' : '编辑'}
                     </button>
                     <button
                       type="button"
                       onClick={() => removeModel(model.id)}
-                      className="text-caption px-micro py-micro rounded text-status-error/80 hover:text-status-error hover:bg-status-error/10 transition-colors"
+                      className="text-caption px-micro py-micro rounded-sm text-status-error/80 hover:text-status-error hover:bg-status-error/10 transition-colors"
                     >
                       删除
                     </button>
@@ -809,7 +825,7 @@ export default function SettingsPage() {
 
               {/* 编辑面板 */}
               {editingModel && (
-                <div className="bg-surface-base border border-border-subtle rounded-lg p-snug flex flex-col gap-snug">
+                <div className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-snug">
                   <div className="flex items-center justify-between">
                     <span className="text-caption font-semibold text-text-primary">
                       编辑模型 · {editingModel.name}
@@ -817,7 +833,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => startEditModel(null)}
-                      className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
+                      className="w-5 h-5 rounded-sm flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors"
                       title="关闭编辑面板"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -925,7 +941,7 @@ export default function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => testConnection()}
-                        className="px-base py-micro bg-brand-primary hover:brightness-110 text-text-inverse rounded-md text-caption font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base"
+                        className="ui-btn ui-btn--primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base"
                       >
                         测试连接
                       </button>
@@ -937,7 +953,7 @@ export default function SettingsPage() {
 
                   {modelListOpen && (
                     <div className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-tight">
-                      <div className="flex items-center gap-micro bg-surface-elevated border border-border-subtle rounded-md px-snug py-micro">
+                      <div className="flex items-center gap-micro bg-surface-elevated border border-border-subtle rounded-sm px-snug py-micro">
                         <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
                         <input
                           type="text"
@@ -958,7 +974,7 @@ export default function SettingsPage() {
                             key={m}
                             type="button"
                             onClick={() => updateModel(editingModel.id, { modelId: m })}
-                            className="text-left text-caption font-mono text-text-secondary hover:text-brand-primary hover:bg-surface-elevated rounded px-snug py-micro transition-colors"
+                            className="text-left text-caption font-mono text-text-secondary hover:text-brand-primary hover:bg-surface-elevated rounded-sm px-snug py-micro transition-colors"
                           >
                             {m}
                           </button>
@@ -1002,7 +1018,7 @@ export default function SettingsPage() {
 
           {/* ───────────────── 角色绑定 ───────────────── */}
           {section === 'roles' && (
-            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-xl p-comfortable flex flex-col gap-comfortable shadow-sm">
+            <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-comfortable shadow-sm">
               <div className="flex flex-col gap-snug">
                 <div className="flex flex-col gap-micro">
                   <h3 className="text-body font-semibold text-text-primary">模型用途绑定</h3>
@@ -1014,7 +1030,7 @@ export default function SettingsPage() {
                 {ROLES.map((role) => (
                   <div
                     key={role.key}
-                    className="bg-surface-base border border-border-subtle rounded-lg p-snug flex flex-col gap-micro"
+                    className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-micro"
                   >
                     <label className={LABEL_CLASS}>{role.label}</label>
                     <select

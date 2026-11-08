@@ -245,7 +245,7 @@ export function CutPlayer({
           setDragging(false);
         }}
         onPointerUp={() => setDragging(false)}
-        className="relative h-8 rounded-md bg-surface-base border border-border-subtle cursor-pointer select-none"
+        className="relative h-8 rounded-sm bg-surface-base border border-border-subtle cursor-pointer select-none"
         title="拖动或点击定位:高亮区为当前切点在本集内的范围"
       >
         {region && region.to > region.from && (
@@ -265,7 +265,7 @@ export function CutPlayer({
 
         {hoverAt && total > 0 && (
           <div
-            className="absolute -top-micro -translate-y-full px-micro py-micro rounded bg-black/85 border border-white/20 text-micro font-mono text-white whitespace-nowrap pointer-events-none z-10"
+            className="absolute -top-micro -translate-y-full px-micro py-micro rounded-sm bg-black/85 border border-white/20 text-micro font-mono text-white whitespace-nowrap pointer-events-none z-10"
             style={{ left: `min(calc(${hoverAt.x}px), calc(100% - 110px))` }}
           >
             {fileNameFor(playFileNo ?? 0) ?? '未接文件'} · {fmtTime(hoverAt.ratio * total)}

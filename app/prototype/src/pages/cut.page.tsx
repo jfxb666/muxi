@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { DraftModal } from '@components/draft-modal';
@@ -11,6 +12,9 @@ import { CutPlayer } from '../components/cut-player';
 import { fmtTime } from '../components/video-preview';
 import { fmtMMSS } from '../utils/cut-mapping';
 import { AnimatedNumber } from '@components/motion';
+import { EmptyState } from '../components/ui/empty-state';
+import { StatusDot } from '../components/ui/status-dot';
+import { useUiMotionPresets } from '../components/ui/motion';
 import { useAppStore } from '../stores/app.store';
 import { useAiStore } from '../stores/ai.store';
 import { useStartStore } from '../stores/start.store';
@@ -19,6 +23,7 @@ import {
   Unlock,
   CheckCircle2,
   AlertTriangle,
+  AlertCircle,
   Copy,
   Sparkles,
   PlayCircle,
@@ -29,6 +34,7 @@ import {
 
 export default function CutPage() {
   const store = useAppStore();
+  const motionPresets = useUiMotionPresets();
   const aiRunning = useAiStore((s) => s.batchRunning);
   const appliedTemplateId = useStartStore((s) => s.appliedTemplateId);
   const templates = useStartStore((s) => s.templates);
@@ -102,6 +108,14 @@ export default function CutPage() {
     for (let f = c.startFile; f <= c.endFile; f += 1) usedFileNos.add(f);
   });
   const totalFiles = store.offsetsFiles.length;
+
+  // 切点行三态(全部实算,不造假):时长越界/区间重叠 → fail;片尾段未分配 → warn(待落点);其余 → pass
+  const failedRowIds = new Set<string>([
+    ...(outOfRangeRows ?? []).map((c) => c.id),
+    ...overlapRows.map((c) => c.id),
+  ]);
+  const rowStatusOf = (cut: (typeof cuts)[number]): 'pass' | 'warn' | 'fail' =>
+    failedRowIds.has(cut.id) ? 'fail' : cut.tail ? 'pass' : 'warn';
 
   /** 失败项定位串(真实数据):第 N 条 › 源片 F{n} @ mm:ss.t */
   const locateOf = (cut: (typeof cuts)[number]) =>
@@ -293,32 +307,43 @@ export default function CutPage() {
 
       {/* Main Workspace Frame：≥1360 三列 / 1024–1359 两列+抽屉 / <1024 单列堆叠 */}
       <main className="layout-safe flex-1 flex flex-col p-base gap-base min-h-0 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] min-[1360px]:grid-cols-[300px_minmax(0,1fr)_320px] lg:auto-rows-[minmax(0,1fr)] lg:items-stretch lg:overflow-hidden">
-        {/* ---- 左列：切点条目列表 ---- */}
-        <section className="order-2 lg:order-none min-w-0 flex flex-col bg-surface-raised border border-border-subtle rounded-xl overflow-hidden shadow-sm max-h-[62vh] lg:max-h-none lg:min-h-0">
+        {/* ---- 左列：切点条目列表（32px 单行规范：序号/集区间等宽、时长右对齐等宽、斑马纹、状态点） ---- */}
+        <section className="order-2 lg:order-none min-w-0 flex flex-col bg-surface-raised border border-border-subtle rounded-md overflow-hidden shadow-sm max-h-[62vh] lg:max-h-none lg:min-h-0">
           {/* 表头（sticky） */}
           <div className="sticky top-0 z-20 shrink-0 flex items-center justify-between gap-snug px-snug py-tight bg-surface-raised border-b border-border-subtle">
             <span className="font-semibold text-caption text-text-primary truncate">
-              切点表 · {totalCuts} 条
+              切点表 · <span className="font-mono u-num">{totalCuts}</span> 条
             </span>
-            <span className="text-micro font-mono text-text-muted shrink-0">总时长 {totalRangeText}</span>
+            <span className="text-micro font-mono text-text-muted shrink-0 u-num">总时长 {totalRangeText}</span>
           </div>
 
-          {/* 紧凑行列表：两行式（序号/集区间/时长/片尾段 + 开头句）；未接产线时空态说明 */}
-          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle">
+          {/* 单行 32px 切点表：开头句收进 title 与右侧详情,不造第二行;未接产线时空态说明 */}
+          <motion.div
+            variants={motionPresets.listStagger}
+            initial="hidden"
+            animate="visible"
+            className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle/60"
+          >
             {cuts.length === 0 ? (
-              <div className="h-full min-h-[160px] flex flex-col items-center justify-center gap-snug p-base text-center">
-                <p className="text-caption text-text-secondary leading-relaxed">
-                  {store.cutsSource === 'artifacts'
-                    ? '未接:上次产线未生成切点,先在导入页生成切点'
-                    : `未接:${store.cutsNoneReason ?? '尚未运行产线'},先在导入页生成切点`}
-                </p>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn--primary ui-btn--md"
-                  onClick={() => navigateTo('import')}
-                >
-                  去导入页生成切点
-                </button>
+              <div className="p-snug">
+                <EmptyState
+                  icon={<AlertCircle className="w-5 h-5 text-status-warning" />}
+                  title={
+                    store.cutsSource === 'artifacts'
+                      ? '未接:上次产线未生成切点'
+                      : `未接:${store.cutsNoneReason ?? '尚未运行产线'}`
+                  }
+                  description="切点表数据来自产线产物(plan.tsv / offsets.json),浏览器直开无法读取"
+                  action={
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--primary ui-btn--md"
+                      onClick={() => navigateTo('import')}
+                    >
+                      去导入页生成切点
+                    </button>
+                  }
+                />
               </div>
             ) : (
             cuts.map((cut) => {
@@ -326,53 +351,63 @@ export default function CutPage() {
               const isFlashHighlight = flashRowIds.has(cut.id);
               const isStoreHighlight = store.highlightRowId === cut.id;
               const rowTone = isActive
-                ? 'bg-brand-primary/10 border-brand-primary'
+                ? 'bg-brand-primary/10 border-brand-primary/50'
                 : isFlashHighlight
                   ? 'bg-brand-primary/[0.08] border-transparent ring-1 ring-brand-primary/30'
                   : cut.locked
                     ? 'bg-surface-elevated/40 border-brand-accent'
-                    : 'bg-transparent border-transparent hover:bg-surface-elevated';
+                    : 'bg-transparent border-transparent hover:bg-surface-elevated odd:bg-surface-base/40';
 
               return (
-                <button
+                <motion.button
                   key={cut.id}
+                  variants={motionPresets.pageVariants}
                   type="button"
                   id={`row-${cut.id}`}
                   onClick={() => selectRow(cut.id)}
-                  title={`第 ${cut.index} 条 · ${cut.epRange} · ${cut.duration}`}
-                  className={`w-full text-left px-snug py-tight flex flex-col gap-micro border-l-2 transition-colors ${rowTone} ${
+                  title={`第 ${cut.index} 条 · ${cut.epRange} · ${cut.duration}(${cut.seconds.toFixed(1)}s) · 开头句:${cut.startLine}`}
+                  className={`w-full h-8 px-snug flex items-center gap-micro text-left border-l-2 transition-colors ${rowTone} ${
                     isStoreHighlight ? 'ring-2 ring-brand-primary/40' : ''
                   }`}
                 >
-                  <span className="flex items-center gap-tight min-w-0 text-caption">
-                    <span className="font-mono font-semibold text-text-muted shrink-0">#{cut.index}</span>
-                    <span className="font-mono text-micro text-text-secondary shrink-0">{cut.epRange}</span>
-                    <span className="font-mono text-micro font-medium text-text-primary u-num shrink-0">
-                      {cut.duration}
-                    </span>
-                    {cut.locked && <Lock className="w-3 h-3 text-brand-accent shrink-0" />}
-                    <span
-                      className="ml-auto flex items-center gap-micro shrink-0 text-micro text-text-muted"
-                      title="片尾段(plan.tsv tail 列)"
-                    >
-                      片尾 {cut.tail || '—'}
+                  <span className="w-7 shrink-0 text-right font-mono text-micro text-text-muted u-num">
+                    #{cut.index}
+                  </span>
+                  <span
+                    className="w-12 shrink-0 font-mono text-micro text-text-secondary truncate u-num"
+                    title="集区间(起点集–终点集)"
+                  >
+                    {cut.epRange}
+                  </span>
+                  <span className="flex-1 min-w-0" aria-hidden="true" />
+                  <span className="shrink-0 font-mono text-micro font-medium text-text-primary text-right u-num">
+                    {cut.duration}
+                  </span>
+                  <span className="w-10 shrink-0 text-right font-mono text-micro text-text-muted u-num">
+                    {cut.seconds.toFixed(0)}s
+                  </span>
+                  <span
+                    className="ml-auto flex items-center gap-micro shrink-0"
+                    title={`片尾段(plan.tsv tail 列)· 状态:${failedRowIds.has(cut.id) ? '失败(越界/重叠)' : cut.tail ? '通过' : '待落点(片尾段未分配)'}`}
+                  >
+                    <StatusDot status={rowStatusOf(cut)} />
+                    <span className="w-8 text-left font-mono text-micro text-text-muted truncate">
+                      {cut.tail || '—'}
                     </span>
                   </span>
-                  <span className="block text-micro text-text-secondary truncate" title={cut.startLine}>
-                    “{cut.startLine}”
-                  </span>
-                </button>
+                  {cut.locked && <Lock className="w-3 h-3 text-brand-accent shrink-0" />}
+                </motion.button>
               );
             })
             )}
-          </div>
+          </motion.div>
         </section>
 
         {/* ---- 中列：模板横幅 + 播放器 ---- */}
         <section className="order-1 lg:order-none min-w-0 flex flex-col gap-base lg:min-h-0 lg:overflow-y-auto">
           {/* 模板已套用：正片全程带画面角标，片尾段不叠加（页内模块，不新增路由） */}
           {appliedTemplate && (
-            <section className="bg-surface-elevated/60 border border-border-subtle rounded-xl px-base py-tight flex flex-wrap items-center justify-between gap-snug shrink-0 u-expand-in">
+            <section className="bg-surface-elevated/60 border border-border-subtle rounded-md px-base py-tight flex flex-wrap items-center justify-between gap-snug shrink-0 u-expand-in">
               <span className="flex items-center gap-tight text-caption text-text-muted min-w-0">
                 <Lock className="w-3.5 h-3.5 text-brand-primary u-lock-in shrink-0" />
                 <span className="min-w-0">
@@ -407,7 +442,7 @@ export default function CutPage() {
             <button
               type="button"
               onClick={() => setRightRailOpen(true)}
-              className="u-press hidden lg:inline-flex min-[1360px]:hidden items-center gap-micro px-snug py-micro rounded-md border border-border-subtle bg-surface-elevated text-caption text-text-secondary hover:text-brand-primary transition-colors shrink-0"
+              className="u-press hidden lg:inline-flex min-[1360px]:hidden items-center gap-micro px-snug py-micro rounded-sm border border-border-subtle bg-surface-elevated text-caption text-text-secondary hover:text-brand-primary transition-colors shrink-0"
               title="打开当前条详情 / 汇总 / 验收"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -418,15 +453,18 @@ export default function CutPage() {
             </button>
           </div>
 
-          <CutPlayer
-            cuts={cuts}
-            offsetsFiles={store.offsetsFiles}
-            orientation={appliedTemplate?.orientation ?? 'portrait'}
-            template={appliedTemplate ?? null}
-            title={project?.title ?? '未命名项目'}
-            activeRowId={playerRowId}
-            seekToken={seekToken}
-          />
+          {/* 播放器区外框:卡片圆角阶梯 rounded-md(12);播放逻辑零改动 */}
+          <section className="min-w-0 rounded-md border border-border-subtle bg-surface-raised/60 p-snug">
+            <CutPlayer
+              cuts={cuts}
+              offsetsFiles={store.offsetsFiles}
+              orientation={appliedTemplate?.orientation ?? 'portrait'}
+              template={appliedTemplate ?? null}
+              title={project?.title ?? '未命名项目'}
+              activeRowId={playerRowId}
+              seekToken={seekToken}
+            />
+          </section>
         </section>
 
         {/* ---- 抽屉遮罩（仅 1024–1359px） ---- */}
@@ -454,7 +492,7 @@ export default function CutPage() {
             <button
               type="button"
               onClick={() => setRightRailOpen(false)}
-              className="u-press w-7 h-7 rounded-md border border-border-subtle bg-surface-elevated flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shrink-0"
+              className="u-press w-7 h-7 rounded-sm border border-border-subtle bg-surface-elevated flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shrink-0"
               title="关闭抽屉"
             >
               <X className="w-3.5 h-3.5" />
@@ -462,7 +500,7 @@ export default function CutPage() {
           </div>
 
           {/* 1. 当前条详情（片尾卡只读 / 起止定位 / 行操作） */}
-          <section className="shrink-0 bg-surface-raised border border-border-subtle rounded-xl p-base flex flex-col gap-snug min-w-0">
+          <section className="shrink-0 bg-surface-raised border border-border-subtle rounded-md p-base flex flex-col gap-snug min-w-0">
             <div className="flex items-center justify-between gap-snug min-w-0">
               <span className="font-semibold text-caption text-text-primary">当前条详情</span>
               <span className="text-micro font-mono text-text-muted shrink-0">
@@ -544,7 +582,7 @@ export default function CutPage() {
                   <button
                     type="button"
                     onClick={() => store.toggleLockRow(activeCut.id)}
-                    className="u-press ml-auto px-snug py-micro rounded border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-brand-primary transition-colors flex items-center gap-micro"
+                    className="u-press ml-auto px-snug py-micro rounded-sm border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-brand-primary transition-colors flex items-center gap-micro"
                     title={activeCut.locked ? '已锁定排片' : '点击锁定'}
                   >
                     {activeCut.locked ? (
@@ -568,17 +606,17 @@ export default function CutPage() {
             )}
           </section>
 
-          {/* 2. 汇总（2×2 统计 + 自动 / 手动排片） */}
-          <section className="shrink-0 bg-surface-raised border border-border-subtle rounded-xl p-base flex flex-col gap-snug min-w-0">
+          {/* 2. 汇总（2×2 统计 + 自动 / 手动排片;数字大号等宽,标签 muted） */}
+          <section className="shrink-0 bg-surface-raised border border-border-subtle rounded-md p-base flex flex-col gap-snug min-w-0">
             <div className="flex items-center justify-between gap-snug min-w-0">
               <span className="font-semibold text-caption text-text-primary truncate">
-                {totalCuts} 条短剧切片
+                <span className="font-mono u-num">{totalCuts}</span> 条短剧切片
               </span>
-              <div className="flex items-center bg-surface-base rounded-md p-micro border border-border-subtle shrink-0">
+              <div className="flex items-center bg-surface-base rounded-sm p-micro border border-border-subtle shrink-0">
                 <button
                   type="button"
                   onClick={() => store.toggleCutManualMode(false)}
-                  className={`px-tight py-micro rounded text-micro font-medium transition-colors flex items-center gap-micro ${
+                  className={`px-tight py-micro rounded-sm text-micro font-medium transition-colors flex items-center gap-micro ${
                     !store.isCutManualMode
                       ? 'bg-surface-elevated text-brand-primary font-semibold shadow-sm'
                       : 'text-text-muted hover:text-text-secondary'
@@ -590,7 +628,7 @@ export default function CutPage() {
                 <button
                   type="button"
                   onClick={() => store.toggleCutManualMode(true)}
-                  className={`px-tight py-micro rounded text-micro font-medium transition-colors ${
+                  className={`px-tight py-micro rounded-sm text-micro font-medium transition-colors ${
                     store.isCutManualMode
                       ? 'bg-surface-elevated text-brand-primary font-semibold shadow-sm'
                       : 'text-text-muted hover:text-text-secondary'
@@ -604,17 +642,20 @@ export default function CutPage() {
             <div className="grid grid-cols-2 gap-snug min-w-0">
               <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight flex flex-col min-w-0">
                 <span className="text-micro text-text-muted">条数</span>
-                <span className="font-mono text-caption font-semibold text-text-primary u-num">
-                  <AnimatedNumber value={totalCuts} duration={300} className="font-mono" /> 条
+                <span className="font-mono text-body-lg font-semibold text-text-primary u-num leading-tight">
+                  <AnimatedNumber value={totalCuts} duration={300} className="font-mono" />
+                  <span className="text-micro text-text-muted font-normal ml-micro">条</span>
                 </span>
-                <span className="text-micro text-text-muted truncate">总时长 {totalRangeText}</span>
+                <span className="text-micro text-text-muted truncate u-num">
+                  总时长 <span className="font-mono">{totalRangeText}</span>
+                </span>
               </div>
 
               <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight flex flex-col min-w-0">
                 <span className="text-micro text-text-muted">片尾复用率</span>
                 <span
                   key={`${reuseFlashKey}-${reuseOverLimit ? 'over' : 'ok'}`}
-                  className={`font-mono text-caption font-semibold flex items-baseline gap-micro ${
+                  className={`font-mono text-body-lg font-semibold flex items-baseline gap-micro u-num leading-tight ${
                     reuseOverLimit ? 'u-flash-once text-status-warning' : 'text-brand-primary'
                   }`}
                   title={reuseOverLimit ? '同一片尾重复过多会被判重复，建议增加段数' : undefined}
@@ -627,7 +668,7 @@ export default function CutPage() {
                   />
                   <span className="text-micro text-text-muted font-normal">次/段</span>
                 </span>
-                <span className="text-micro text-text-muted truncate">
+                <span className="text-micro text-text-muted truncate u-num">
                   {referencedSegments > 0 ? `${referencedSegments} 段被引用` : '无引用段'}
                 </span>
               </div>
@@ -640,13 +681,13 @@ export default function CutPage() {
               >
                 <span className="text-micro text-text-muted">结尾唯一</span>
                 <span
-                  className={`font-mono text-caption font-semibold ${
+                  className={`font-mono text-body-lg font-semibold u-num leading-tight ${
                     isEndingUnique ? 'text-status-success' : 'text-status-warning'
                   }`}
                 >
                   {isEndingUnique ? '是' : '否'}
                 </span>
-                <span className="text-micro text-text-muted truncate">
+                <span className="text-micro text-text-muted truncate u-num">
                   去重 <AnimatedNumber value={uniqueEnds} duration={300} className="font-mono" />/{totalCuts} · 点此定位
                 </span>
               </button>
@@ -654,43 +695,45 @@ export default function CutPage() {
               <div className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight flex flex-col min-w-0">
                 <span className="text-micro text-text-muted">缺片尾</span>
                 <span
-                  className={`font-mono text-caption font-semibold ${
+                  className={`font-mono text-body-lg font-semibold u-num leading-tight ${
                     missingEndingCount ? 'text-status-warning' : 'text-status-success'
                   }`}
                 >
-                  {missingEndingCount} 条
+                  {missingEndingCount}
+                  <span className="text-micro text-text-muted font-normal ml-micro">条</span>
                 </span>
-                <span className="text-micro text-text-muted truncate">
+                <span className="text-micro text-text-muted truncate u-num">
                   已分配 {totalCuts - missingEndingCount} 条
                 </span>
               </div>
             </div>
 
             <div className="flex flex-col gap-micro text-micro text-text-muted min-w-0">
-              <span className="truncate">
+              <span className="truncate u-num">
                 {totalFiles > 0
                   ? `已用 ${usedFileNos.size} / ${totalFiles} 集 · 复用率按实际被引用的片尾段平均`
                   : '—(未接 offsets 集表)'}
               </span>
-              <div className="flex flex-wrap items-center gap-micro">
+              {/* 快照 / AI 入口:视觉降一级(幽灵文字钮),不打扰主表 */}
+              <div className="flex flex-wrap items-center gap-snug">
                 <button
                   type="button"
                   onClick={() => setSnapshotOpen(true)}
-                  className="u-card-hover u-press flex items-center gap-micro px-snug py-micro rounded-md border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-brand-primary transition-colors"
+                  className="u-press flex items-center gap-micro px-micro py-micro rounded-sm text-micro text-text-muted hover:text-brand-primary transition-colors"
                   title="明文快照 / 切点表 / 建稿报告，基于版本整份重建（不覆盖旧草稿）"
                 >
-                  <History className="w-3.5 h-3.5 text-brand-primary" />
+                  <History className="w-3.5 h-3.5 shrink-0" />
                   快照 · 重建
-                  <span className="font-mono">
+                  <span className="font-mono u-num">
                     {project?.cutTableVersion ?? 'v1'} · {project?.snapshotCount ?? 0}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => useAiStore.getState().setOpen(true)}
-                  className="u-card-hover u-press flex items-center gap-micro px-snug py-micro rounded-md border border-border-subtle bg-surface-base text-micro text-text-secondary hover:text-brand-primary transition-colors"
+                  className="u-press flex items-center gap-micro px-micro py-micro rounded-sm text-micro text-text-muted hover:text-brand-primary transition-colors"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-brand-primary" />
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   AI 工作台
                   {aiRunning && <span className="text-micro text-brand-primary font-mono">运行中</span>}
                 </button>
@@ -698,17 +741,17 @@ export default function CutPage() {
             </div>
           </section>
 
-          {/* 3. 验收：11 项清单常显 + 底部操作 */}
-          <section className="shrink-0 lg:flex-1 lg:min-h-[220px] bg-surface-raised border border-border-subtle rounded-xl flex flex-col overflow-hidden min-w-0">
+          {/* 3. 验收：实算清单常显(状态点 + 主/次文案层级) + 底部操作 */}
+          <section className="shrink-0 lg:flex-1 lg:min-h-[220px] bg-surface-raised border border-border-subtle rounded-md flex flex-col overflow-hidden min-w-0">
             <div className="shrink-0 flex items-center justify-between gap-snug px-base py-tight border-b border-border-subtle min-w-0">
               <span className="font-semibold text-caption text-text-primary truncate">验收</span>
               {isAllPassed ? (
-                <span className="flex items-center gap-micro text-micro text-status-success font-semibold shrink-0">
+                <span className="flex items-center gap-micro text-micro text-status-success font-semibold shrink-0 u-num">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {passedCount}/{validationChecks.length} 全过
                 </span>
               ) : (
-                <span className="flex items-center gap-micro text-micro text-status-error font-semibold shrink-0">
+                <span className="flex items-center gap-micro text-micro text-status-error font-semibold shrink-0 u-num">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   {failedCount} 项未通过
                 </span>
@@ -721,20 +764,16 @@ export default function CutPage() {
                 const clickable = !check.pass && rowId != null;
 
                 const tone = check.pass
-                  ? 'border-status-success/20 bg-status-success/5 text-status-success'
-                  : 'border-status-error/30 bg-status-error/5 text-status-error';
+                  ? 'border-status-success/20 bg-status-success/5'
+                  : 'border-status-error/30 bg-status-error/5';
 
                 const Row = (
                   <>
                     <span className="flex items-center gap-micro min-w-0">
-                      {check.pass ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">{check.label}</span>
+                      <StatusDot status={check.pass ? 'pass' : 'fail'} />
+                      <span className="text-caption text-text-primary truncate">{check.label}</span>
                     </span>
-                    <span className="font-mono text-micro opacity-80 text-right shrink-0 u-num">
+                    <span className="font-mono text-micro text-text-muted text-right shrink-0 u-num">
                       {check.detail}
                     </span>
                   </>

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useAppStore } from '../stores/app.store';
 import { useSnapshotStore } from '../stores/snapshot.store';
 import { useStartStore } from '../stores/start.store';
+import { PathText } from './ui/path-text';
 import {
   AlertTriangle,
   ArrowRight,
@@ -122,7 +123,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-base">
       <div className="u-overlay-in absolute inset-0 bg-black/60" onClick={onClose} />
 
-      <div className="u-scale-in relative w-[920px] max-w-[96vw] max-h-[90vh] bg-surface-raised border border-border-subtle rounded-xl shadow-xl flex flex-col overflow-hidden">
+      <div className="u-scale-in relative w-[920px] max-w-[96vw] max-h-[90vh] bg-surface-raised border border-border-subtle rounded-lg shadow-xl flex flex-col overflow-hidden">
         <header className="px-base py-snug border-b border-border-subtle flex items-start justify-between gap-base shrink-0">
           <div className="flex flex-col gap-micro min-w-0">
             <span className="text-caption text-text-muted">项目「{projectTitle}」· 快照与重建</span>
@@ -196,14 +197,14 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                     <button
                       type="button"
                       onClick={handleRebuild}
-                      className="flex-1 py-micro rounded-md bg-brand-primary text-text-inverse text-micro font-semibold hover:brightness-110 transition-all"
+                      className="flex-1 py-micro rounded-sm bg-brand-primary text-text-inverse text-micro font-semibold hover:brightness-110 transition-all"
                     >
                       确认重建
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirming(false)}
-                      className="flex-1 py-micro rounded-md border border-border-subtle text-micro text-text-secondary hover:text-text-primary transition-colors"
+                      className="flex-1 py-micro rounded-sm border border-border-subtle text-micro text-text-secondary hover:text-text-primary transition-colors"
                     >
                       取消
                     </button>
@@ -215,7 +216,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                     type="button"
                     disabled={!targetVersion}
                     onClick={() => setConfirming(true)}
-                    className={`w-full py-tight rounded-md text-caption font-semibold flex items-center justify-center gap-micro transition-all ${
+                    className={`w-full py-tight rounded-sm text-caption font-semibold flex items-center justify-center gap-micro transition-all ${
                       targetVersion
                         ? 'bg-brand-primary text-text-inverse hover:brightness-110 active:scale-[0.98]'
                         : 'bg-surface-elevated text-text-muted border border-border-subtle opacity-60 cursor-not-allowed'
@@ -227,7 +228,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                   <button
                     type="button"
                     onClick={handleSnapshot}
-                    className="w-full py-micro rounded-md border border-border-subtle text-micro text-text-secondary hover:text-text-primary transition-colors flex items-center justify-center gap-micro"
+                    className="w-full py-micro rounded-sm border border-border-subtle text-micro text-text-secondary hover:text-text-primary transition-colors flex items-center justify-center gap-micro"
                   >
                     <Camera className="w-3 h-3" />
                     为当前版本留明文快照
@@ -326,7 +327,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
       {artifact && activeSnapshot && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-base">
           <div className="u-overlay-in absolute inset-0 bg-black/70" onClick={() => setArtifact(null)} />
-          <div className="u-scale-in relative w-[720px] max-w-[94vw] max-h-[84vh] bg-surface-raised border border-border-subtle rounded-xl shadow-xl flex flex-col overflow-hidden">
+          <div className="u-scale-in relative w-[720px] max-w-[94vw] max-h-[84vh] bg-surface-raised border border-border-subtle rounded-lg shadow-xl flex flex-col overflow-hidden">
             <header className="px-base py-snug border-b border-border-subtle flex items-center justify-between gap-base shrink-0">
               <div className="flex flex-col gap-micro min-w-0">
                 <span className="text-caption text-text-muted">
@@ -346,7 +347,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                       artifact.key === 'table' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
                     )
                   }
-                  className="px-snug py-micro rounded-md border border-border-subtle text-micro text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors flex items-center gap-micro"
+                  className="px-snug py-micro rounded-sm border border-border-subtle text-micro text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors flex items-center gap-micro"
                 >
                   <Download className="w-3 h-3" />
                   下载
@@ -364,13 +365,18 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
             <pre className="flex-1 min-h-0 overflow-auto p-snug text-micro leading-relaxed text-text-secondary font-mono bg-surface-base whitespace-pre">
               {artifacts}
             </pre>
-            <footer className="px-base py-micro border-t border-border-subtle flex items-center justify-between gap-base shrink-0">
-              <span className="text-micro text-text-muted font-mono truncate">
-                {artifact.key === 'table'
-                  ? activeSnapshot.tablePath
-                  : artifact.key === 'plain'
-                    ? activeSnapshot.plainPath
-                    : activeSnapshot.reportPath}
+            <footer className="px-base py-micro border-t border-border-subtle flex items-center justify-between gap-base shrink-0 min-w-0">
+              <span className="text-micro truncate min-w-0">
+                <PathText
+                  path={
+                    artifact.key === 'table'
+                      ? activeSnapshot.tablePath
+                      : artifact.key === 'plain'
+                        ? activeSnapshot.plainPath
+                        : activeSnapshot.reportPath
+                  }
+                  maxChars={72}
+                />
               </span>
               <span className="text-micro flex items-center gap-micro text-status-success">
                 <Check className="w-2.5 h-2.5" />
