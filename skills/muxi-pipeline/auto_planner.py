@@ -470,6 +470,10 @@ def plan_windows(files, subs, params, analyze_window):
             # 04 修正指令:静音不足「止点应 ≥ X」→ 抬到 X+0.01;成片越界 → 止点延长 0.15s
             corr_end_raw = (corr.get("end_fix") or {}).get(str(no))
             if str(no) in (corr.get("end_fix") or {}):
+                # end_abs 变了,file@at 必须重算,否则 plan.tsv(abs)与 spec_draft(file@at)不一致
+                loc_fix = abs_to_file_at(end_abs, files_sorted)
+                if loc_fix is not None:
+                    e_fn, e_at = loc_fix
                 end_abs = (end_abs + 0.15) if corr_end_raw is None else max(end_abs, float(corr_end_raw) + 0.01)
             main_s = end_abs - start_abs
 
