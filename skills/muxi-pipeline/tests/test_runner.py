@@ -595,3 +595,21 @@ class TestLegacySplit(RunStepsTestBase):
         runner, result = self.run_ok(spec)
         self.assertTrue(result["ok"], result)
         self.assertNotIn("legacy_split.py", [os.path.basename(c[0][1]) for c in runner.calls])
+
+class TestWorkdirGuard(RunStepsTestBase):
+    """真素材回归:workDir 与草稿根跨盘符(E: ↔ C:)时,relpath 抛 ValueError——
+    守卫必须视作「不包含」放行,而不是把正常配置当异常崩掉。"""
+
+    def test_cross_drive_config_passes(self):
+        spec = make_spec(self.root)
+        spec["workDir"] = r"E:\幕析测试\work"
+        spec["draftOutputDir"] = r"C:\Users\x\AppData\Local\JianyingPro\User Data\Projects\com.lveditor.draft"
+        spec["materialDir"] = r"E:\原素材\剧"
+        spec["endingDir"] = r"E:\幕析测试\endings"
+        self.assertEqual(rp._workdir_ok(spec), "")
+
+    def test_same_drive_containment_still_blocked(self):
+        spec = make_spec(self.root)
+        spec["materialDir"] = str(self.root / "material")
+        spec["workDir"] = str(self.root / "material" / "inner")
+        self.assertNotEqual(rp._workdir_ok(spec), "")

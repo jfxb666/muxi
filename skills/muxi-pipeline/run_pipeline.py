@@ -200,7 +200,9 @@ def _workdir_ok(spec):
         try:
             rel = os.path.relpath(str(target.resolve()), str(resolved))
         except (OSError, ValueError):
-            rel = os.path.relpath(str(target), str(resolved))
+            # 跨盘符(C:↔E: 等)时 relpath 直接抛 ValueError——不同盘符必然
+            # 不构成「包含」关系,守卫目的是防 workDir 吞掉关键目录,放行即可
+            continue
         if not rel.startswith(".."):
             return "workDir(%s) 不能等于或包含 %s(%s)" % (resolved, key, target)
     return ""
