@@ -14,6 +14,7 @@
     "build:business": "pnpm --filter business build",
     "build:all": "pnpm -r --filter prototype --filter business build",
     "typecheck": "pnpm -r --if-present typecheck",
+    "test:lib": "node --test \"electron/lib/*.test.mjs\"",
     "gen:supabase-api": "node ./lib/scripts/generate-supabase-api.mjs",
     "test:supabase-api": "tsx --test ./lib/scripts/generate-supabase-api.test.mjs ./lib/api-client-react/src/generated/runtime.test.mjs"
   },

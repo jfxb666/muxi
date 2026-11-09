@@ -300,6 +300,38 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
             raise StepFailure("merge", "步骤 merge 失败 (exit %d)" % code, err)
         emit(_payload("merge", "done", _BASE["plan"]))
 
+        # ---- ai + combo(内容级语义选点；失败一律降级，不阻断机制级产线)----
+        # 参数中心产物 project.json 由 Electron 主进程写入；CLI 直跑时脚本自带兜底默认。
+        project_json = work / "project.json"
+        combo_corrections = None
+        try:
+            if bool(spec.get("llmEnabled", True)):
+                ai_argv = [py, str(_MUXI_SCRIPTS / "llm_hooks.py"),
+                           "--work", str(work), "--config", str(project_json)]
+                ai_code, _ai_out, ai_err = runner(ai_argv, dict(env_base))
+                if ai_code != 0:
+                    warnings.append("AI 语义分析未执行 (exit %d): %s"
+                                    % (ai_code, tail_lines(ai_err, 120)))
+            combo_argv = [py, str(_MUXI_SCRIPTS / "combo_planner.py"), "--plan",
+                          "--work", str(work), "--config", str(project_json)]
+            cb_code, _cb_out, cb_err = runner(combo_argv, dict(env_base))
+            if cb_code != 0:
+                warnings.append("组合器未执行 (exit %d): %s"
+                                % (cb_code, tail_lines(cb_err, 120)))
+            combo_file = work / "combo_plan.json"
+            if combo_file.exists():
+                with open(combo_file, encoding="utf-8") as fp:
+                    combo = json.load(fp) or {}
+                corr = combo.get("corrections") or {}
+                if corr.get("start_fix"):
+                    combo_corrections = corr
+                    spec["timelineCount"] = int(combo.get("timelineCount") or spec.get("timelineCount", 20))
+                    for w in combo.get("warnings") or []:
+                        warnings.append("组合器: %s" % w)
+                combo_file.unlink()
+        except Exception as exc:
+            warnings.append("AI/组合步骤异常，已回退机制级排条: %s" % exc)
+
         # ---- plan(同进程,延迟导入 auto_planner,T5 并行开发)----
         emit(_payload("plan", "start", _BASE["plan"]))
         try:
@@ -311,6 +343,14 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
         except (ImportError, AttributeError):
             raise StepFailure("plan", "auto_planner 未实现", "")
         try:
+            # 组合器给出起点/止点 hint 时注入 corrections（auto_planner 内部当作 hint 消费），
+            # 04 音频终审仍会硬复核；没有组合结果时走原有机制级均匀铺条，零回归。
+            if combo_corrections is not None:
+                ret = builder(work, spec, corrections=combo_corrections)
+            else:
+                ret = builder(work, spec)
+        except TypeError:
+            # 注入的测试替身可能只接受 (work, spec)，退回两参调用
             ret = builder(work, spec)
         except Exception as exc:  # planner 内部异常也按 plan 步失败收口
             raise StepFailure("plan", "plan 失败: %s" % exc, "")
@@ -352,11 +392,20 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
                     # auto_planner 缺席/异常时退化为原样重验(测试与降级场景)
                     import auto_planner
                     inst = auto_planner.adjust_after_report(last_out, rnd)
-                    if inst:
+                    # 04 的精确修正优先，组合器的起点/止点 hint 作基线保留，
+                    # 避免重排后回退成均匀铺条。
+                    merged = dict(inst or {})
+                    if combo_corrections:
+                        for field in ("start_fix", "end_fix"):
+                            base_map = dict(combo_corrections.get(field) or {})
+                            base_map.update((inst or {}).get(field) or {})
+                            if base_map:
+                                merged[field] = base_map
+                    if merged:
                         if plan_builder is not None:
-                            plan_builder(work, spec, corrections=inst)
+                            plan_builder(work, spec, corrections=merged)
                         else:
-                            auto_planner.build_plan(work, spec, corrections=inst)
+                            auto_planner.build_plan(work, spec, corrections=merged)
                 except Exception:
                     pass
         if not passed:

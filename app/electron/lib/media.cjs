@@ -131,6 +131,18 @@ const formatSizeText = (bytes) => {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 };
 
+/**
+ * 实测宽高 → 真实比值描述。
+ * 旧逻辑 `width >= height ? '16:9' : '9:16'` 会把 1882×1080 也贴成 16:9,与事实不符;
+ * 这里只描述实测数值,不做任何画幅归类(横竖二分由模板层自行承担)。
+ */
+const describeAspect = (width, height) => {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return '';
+  }
+  return `≈${(width / height).toFixed(2)}:1`;
+};
+
 const parseProbeResult = (payload, filePath) => {
   const streams = Array.isArray(payload.streams) ? payload.streams : [];
   const videoStream = streams.find((stream) => stream.codec_type === 'video') || null;
@@ -148,7 +160,7 @@ const parseProbeResult = (payload, filePath) => {
     durationText: formatDurationText(duration),
     width,
     height,
-    aspect: width && height ? (width >= height ? '16:9' : '9:16') : '',
+    aspect: describeAspect(width, height),
     widthHeightText: width && height ? `${width}×${height}` : '—',
     fps,
     fpsText: fps ? `${fps.toFixed(2)} fps` : '—',
@@ -316,4 +328,6 @@ module.exports = {
   checkDirectory,
   formatSizeText,
   formatDurationText,
+  describeAspect,
+  parseProbeResult,
 };

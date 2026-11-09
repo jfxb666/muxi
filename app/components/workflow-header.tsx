@@ -1,5 +1,6 @@
 import React from 'react';
 import { Settings, Play, CheckCircle2, AlertTriangle, AlertCircle, ChevronRight, ArrowLeft } from 'lucide-react';
+import { BrandMark } from './brand-mark';
 
 interface WorkflowHeaderProps {
   currentStep: 1 | 2 | 3;
@@ -45,15 +46,7 @@ export function WorkflowHeader({
               <span>返回开始页</span>
             </button>
           )}
-          <div className="w-6 h-6 rounded-md bg-brand-primary flex items-center justify-center text-text-inverse font-bold text-caption shadow-sm">
-            幕
-          </div>
-          <span className="font-semibold text-body text-text-primary tracking-tight">
-            幕析
-          </span>
-          <span className="text-caption text-text-muted px-micro py-micro bg-surface-raised rounded border border-border-subtle font-mono">
-            桌面版
-          </span>
+          <BrandMark />
         </div>
 
         {/* Center: 3-step progress bar */}

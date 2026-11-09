@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
@@ -15,7 +15,9 @@ import { navigateTo } from '../core/navigation';
 import { useAppStore } from '../stores/app.store';
 import { useStartStore, templateElementCount } from '../stores/start.store';
 import { useSettingsStore } from '../stores/settings.store';
-import { desktop } from '../desktop/bridge';
+import { desktop, isDesktop } from '../desktop/bridge';
+import { describeMediaHint, pickProbeDims } from '../utils/media-preview';
+import { mixHint, resolveCanvasDisplay } from '../utils/canvas-display';
 import {
   UploadCloud,
   FolderOpen,
@@ -43,6 +45,11 @@ type WizardStep = 1 | 2 | 3 | 4;
 /** 探测表一行:来自真实 probeDirectory 结果;未探测时表格显示空态,不造假 */
 interface EpisodeRow {
   ep: string;
+  /** 主进程给出的绝对路径(预览片源定位凭据,不可丢) */
+  path: string;
+  /** ffprobe 实测数值宽高;探测失败留 null,不从显示字符串反推 */
+  width: number | null;
+  height: number | null;
   duration: string;
   resolution: string;
   fps: string;
@@ -56,9 +63,6 @@ const WIZARD_STEPS: { id: WizardStep; label: string }[] = [
   { id: 3, label: '画布尺寸' },
   { id: 4, label: '素材版权确认' },
 ];
-
-/** 画布尺寸只读：跟随素材原生尺寸并统一取最大档（不提供缩放选择入口） */
-const nativeCanvas = '1280×720';
 
 export default function ImportPage() {
   const store = useAppStore();
@@ -151,8 +155,12 @@ export default function ImportPage() {
     // 探测表数据源:逐集真实 ffprobe 结果(转码与否由产线在排条/建稿阶段决定,此处不预设)
     setNativeRows(result.episodes.map((episode, i) => {
       const probe = result.probes?.[i];
+      const dims = pickProbeDims(probe);
       return {
         ep: episode.name,
+        path: episode.path,
+        width: dims.width,
+        height: dims.height,
         duration: probe?.ok ? probe.durationText || '—' : '—',
         resolution: probe?.ok ? probe.widthHeightText || '—' : '探测失败',
         fps: probe?.ok ? probe.fpsText || '—' : '—',
@@ -193,8 +201,41 @@ export default function ImportPage() {
     if (step === 3) navigateTo('cut');
   };
 
+  /** Step 3 优先取产线 spec_draft.json 画布;挂载 / 换素材目录 / 产线跑完后各重取一次 */
+  const [specCanvas, setSpecCanvas] = useState<{ width: number; height: number } | null>(null);
+  const refreshSpecCanvas = React.useCallback(() => {
+    if (!desktop?.pipelineArtifacts) return;
+    desktop
+      .pipelineArtifacts()
+      .then((arts) => {
+        const canvas = arts?.specDraft?.canvas;
+        const width = Number(canvas?.width);
+        const height = Number(canvas?.height);
+        setSpecCanvas(
+          Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+            ? { width, height }
+            : null,
+        );
+      })
+      .catch(() => setSpecCanvas(null));
+  }, []);
+  React.useEffect(() => {
+    refreshSpecCanvas();
+  }, [refreshSpecCanvas, materialDir]);
+
   // 探测行:第 1 步真实探测结果;未探测时为空(表格/预览显示空态)
   const episodes = nativeRows;
+
+  /** Step 3 画布:优先产线 spec_draft.json,退化为探测表众数;全无数据留「未接」 */
+  const probeDims = nativeRows.map((row) => ({ width: row.width, height: row.height }));
+  const canvasDisplay = resolveCanvasDisplay({
+    specCanvas: specCanvas ?? store.draftInfo?.canvas ?? null,
+    probeDims,
+  });
+  const canvasSizeText =
+    canvasDisplay.width && canvasDisplay.height
+      ? `${canvasDisplay.width}×${canvasDisplay.height}`
+      : '未接';
 
   const isReady = store.hasMaterialSelected && store.endingSlots.length > 0;
   const isErrorMode = store.demoState === 'error';
@@ -218,6 +259,36 @@ export default function ImportPage() {
   /** 素材预览：当前预览的集 + 实测媒体信息（本地文件时用真实值覆盖探测值） */
   const [previewEp, setPreviewEp] = useState<(typeof episodes)[number] | null>(null);
   const [previewMedia, setPreviewMedia] = useState<{ width: number; height: number; duration: number } | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+  const [previewReason, setPreviewReason] = useState<string | null>(null);
+  const previewGenRef = useRef(0);
+
+  /** 用真实绝对路径换 media:// 片源；失败时保留真实原因，绝不造片源或假文案 */
+  const openPreview = async (ep: (typeof episodes)[number]) => {
+    const gen = ++previewGenRef.current;
+    setPreviewMedia(null);
+    setPreviewSrc(null);
+    setPreviewReason(null);
+    setPreviewEp(ep);
+    if (!isDesktop || !desktop?.mediaUrl || !ep.path) return;
+    try {
+      const res = await desktop.mediaUrl(ep.path);
+      if (gen !== previewGenRef.current) return; // 已被更新的点选覆盖
+      if (res.ok && res.url) setPreviewSrc(res.url);
+      else setPreviewReason(res.reason || '片源被白名单拒绝');
+    } catch {
+      if (gen !== previewGenRef.current) return;
+      setPreviewReason('media:// 请求失败');
+    }
+  };
+
+  /** 关闭抽屉要作废在途的 mediaUrl 请求,避免返回后写入脏片源 */
+  const closePreview = () => {
+    previewGenRef.current += 1;
+    setPreviewEp(null);
+    setPreviewSrc(null);
+    setPreviewReason(null);
+  };
 
   // 有未保存改动时先确认再离开
   const hasUnsaved = store.importStep > 1 || store.copyrightConfirmed;
@@ -502,10 +573,7 @@ export default function ImportPage() {
                     <button
                       key={ep.ep}
                       type="button"
-                      onClick={() => {
-                        setPreviewMedia(null);
-                        setPreviewEp(ep);
-                      }}
+                      onClick={() => void openPreview(ep)}
                       className="u-press flex items-center gap-micro px-snug py-micro rounded-md border border-border-subtle bg-surface-elevated text-micro font-mono text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors"
                       title={`预览 ${ep.ep} · ${ep.duration} · ${ep.resolution}`}
                     >
@@ -523,7 +591,7 @@ export default function ImportPage() {
                 <div className="px-base py-tight border-b border-status-warning/25 bg-status-warning/[0.06] flex items-start gap-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-status-warning mt-micro shrink-0" />
                   <span className="text-micro text-text-secondary leading-relaxed flex-1 min-w-0">
-                    预检 10 项由产线产物实算(分辨率/片尾/BGM/帧率/重叠等);未运行产线时各项如实显示「数据缺失」,不预设结论。
+                    预检 10 项由产线产物实算(分辨率/片尾/BGM/帧率/重叠等);未运行产线时各项如实显示「未运行(数据缺失)」,不预设结论、不判失败。
                   </span>
                   <button
                     type="button"
@@ -603,10 +671,7 @@ export default function ImportPage() {
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setPreviewMedia(null);
-                            setPreviewEp(ep);
-                          }}
+                          onClick={() => void openPreview(ep)}
                           className="u-press flex items-center gap-micro px-snug py-micro rounded-sm border border-border-subtle bg-surface-elevated text-micro font-sans text-text-secondary hover:text-brand-primary hover:border-brand-primary/50 transition-colors shrink-0"
                           title={`预览 ${ep.ep} · 播放器与剪辑页共用`}
                         >
@@ -618,35 +683,40 @@ export default function ImportPage() {
                   ))}
                 </div>
               </div>
-              <PipelineRun materialDir={materialDir} />
+              <PipelineRun materialDir={materialDir} onDone={refreshSpecCanvas} />
               </>
             ) : effectiveStep === 3 ? (
-              /* ── Step 3 · 画布尺寸 ── */
+              /* ── Step 3 · 画布尺寸(跟随实测,不限制分辨率/比例) ── */
               <div className="flex-1 bg-surface-base border border-border-subtle rounded-md p-base flex flex-col gap-base shadow-sm overflow-y-auto">
                 <div className="flex items-center gap-tight">
                   <Monitor className="w-4 h-4 text-brand-primary" />
                   <h3 className="font-semibold text-body text-text-primary">画布尺寸</h3>
-                  <span className="text-caption text-text-muted">（自动读取素材原生尺寸，取最大档）</span>
+                  <span className="text-caption text-text-muted">（跟随实测宽高，不限制分辨率与比例）</span>
                 </div>
 
                 <div className="bg-surface-raised border border-border-subtle rounded-md px-base py-comfortable flex flex-col gap-tight">
-                  <span className="text-caption text-text-muted">画布 = 素材原生尺寸（取最大档）</span>
+                  <span className="text-caption text-text-muted">{canvasDisplay.source}</span>
                   <div className="flex items-baseline gap-snug">
-                    <span className="font-mono text-h1 font-semibold text-text-primary u-num">1280×720</span>
-                    <span className="text-caption text-text-secondary font-mono">16:9</span>
+                    <span className="font-mono text-h1 font-semibold text-text-primary u-num">{canvasSizeText}</span>
+                    <span className="text-caption text-text-secondary font-mono">{canvasDisplay.aspect}</span>
                   </div>
-                  <span className="text-caption text-text-muted leading-relaxed">宽 1280 · 高 720 · 比例 16:9</span>
+                  <span className="text-caption text-text-muted leading-relaxed">
+                    {canvasDisplay.width && canvasDisplay.height
+                      ? `宽 ${canvasDisplay.width} · 高 ${canvasDisplay.height} · 实测比例 ${canvasDisplay.aspect}`
+                      : '尚未取得实测尺寸:先在第 1 步选择素材目录完成探测'}
+                  </span>
                 </div>
 
                 <div className="bg-surface-raised border border-border-subtle rounded-md p-snug text-caption text-text-secondary leading-relaxed">
-                  画布尺寸只读，不提供任何缩放入口。混档素材统一输出到本剧最大档 1280×720，低档片段
-                  <span className="text-brand-primary"> 补边（letterbox）</span>、不缩放、不裁切，原片文件不做任何改动。
+                  {nativeRows.length > 0
+                    ? mixHint(probeDims)
+                    : '未探测:先在第 1 步选择素材目录,此处不预设画布结论'}
                 </div>
 
                 <div className="bg-surface-raised border border-border-subtle rounded-md px-snug py-tight text-caption font-mono text-text-muted flex items-center gap-tight flex-wrap">
                   <span>预计输出：</span>
-                  <span>全部分集统一</span>
-                  <span className="text-brand-primary">1280×720</span>
+                  <span>单一输出画布由产线 spec_draft.json 决定（剪映草稿限制）</span>
+                  <span className="text-brand-primary">{canvasSizeText}</span>
                   <span>，切片条数由产线排条决定</span>
                 </div>
               </div>
@@ -801,7 +871,7 @@ export default function ImportPage() {
             <div className="flex items-center gap-snug text-caption font-mono">
               <span className={`flex items-center gap-micro ${store.hasMaterialSelected ? 'text-text-secondary' : 'text-status-warning'}`}>
                 <Monitor className="w-3.5 h-3.5" />
-                画布 {store.canvasSize}
+                画布 {canvasSizeText}
               </span>
               <span className="text-border-strong">·</span>
               <span
@@ -907,7 +977,15 @@ export default function ImportPage() {
 
       {/* 开跑前预检：确认后进入理解 */}
       {preflightOpen && (
-        <Preflight from="import" onClose={() => setPreflightOpen(false)} onContinue={handleNextStep} />
+        <Preflight
+          from="import"
+          onClose={() => setPreflightOpen(false)}
+          onContinue={handleNextStep}
+          onGoRunPipeline={() => {
+            setPreflightOpen(false);
+            goToStep(2);
+          }}
+        />
       )}
 
       {/* Settings Drawer Overlay */}
@@ -966,7 +1044,7 @@ export default function ImportPage() {
         <>
           <div
             className="fixed inset-0 z-30 bg-black/40 u-overlay-in lg:hidden"
-            onClick={() => setPreviewEp(null)}
+            onClick={closePreview}
             aria-hidden="true"
           />
           <aside className="u-drawer-in fixed inset-y-0 right-0 z-40 w-full max-w-[440px] bg-surface-raised border-l border-border-subtle shadow-xl flex flex-col gap-base p-base overflow-y-auto">
@@ -982,7 +1060,7 @@ export default function ImportPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewEp(null)}
+                onClick={closePreview}
                 className="u-press w-7 h-7 rounded-md border border-border-subtle bg-surface-elevated flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shrink-0"
                 title="关闭预览"
               >
@@ -995,10 +1073,19 @@ export default function ImportPage() {
               orientation={appliedTemplate?.orientation ?? 'landscape'}
               template={appliedTemplate}
               title={`${previewEp.ep} · 素材预览`}
-              emptyHint="未接:该集无真实文件路径,无法预览片源"
+              src={previewSrc}
+              sourceName={previewEp.ep}
+              stageWidth={previewEp.width}
+              stageHeight={previewEp.height}
+              emptyHint={describeMediaHint({
+                path: previewEp.path,
+                reason: previewReason,
+                isDesktop,
+                ready: Boolean(previewSrc),
+              })}
               onMediaInfo={setPreviewMedia}
               showOverlayToggles
-              note="空格 播放/暂停 · ←/→ 逐帧 · J/L ±1 秒 · 预览片源由桌面端 media:// 提供"
+              note="空格 播放/暂停 · ←/→ 逐帧 · J/L ±1 秒 · 片源由桌面端 media:// 提供并经白名单校验"
             />
 
             <div className="grid grid-cols-3 gap-snug shrink-0">

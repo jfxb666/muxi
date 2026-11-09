@@ -43,6 +43,10 @@ export type TemplateAnchor =
   | 'bottom-center'
   | 'bottom-right';
 
+/**
+ * 横竖二元模型仅用于模板叠加层与设计基准换算(元素包围盒/字号),
+ * 不参与素材画布与预览比例——后者按 ffprobe 实测宽高,本轮按决策保留该模型。
+ */
 export const ORIENTATION_LABEL: Record<TemplateOrientation, string> = {
   landscape: '横屏 16:9',
   portrait: '竖屏 9:16',

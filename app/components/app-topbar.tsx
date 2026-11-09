@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { BrandMark } from './brand-mark';
 
 export interface AppTopbarProps {
   /** 页面标题，如「开始」「设置」「片尾素材库」 */
@@ -42,15 +43,7 @@ export function AppTopbar({
             </button>
           )}
 
-          <div className="w-6 h-6 rounded-md bg-brand-primary flex items-center justify-center text-text-inverse font-bold text-caption shadow-sm shrink-0">
-            幕
-          </div>
-          <span className="font-semibold text-body text-text-primary tracking-tight shrink-0">
-            幕析
-          </span>
-          <span className="text-caption text-text-muted px-micro py-micro bg-surface-raised rounded border border-border-subtle font-mono shrink-0">
-            桌面版
-          </span>
+          <BrandMark />
 
           <span className="w-px h-4 bg-border-subtle mx-micro shrink-0" aria-hidden="true" />
 

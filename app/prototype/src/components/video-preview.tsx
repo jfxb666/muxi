@@ -10,6 +10,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { TemplateOrientation, TemplatePreset } from '../stores/start.store';
+import { isDesktop } from '../desktop/bridge';
+import { stageStyle } from '../utils/stage-style';
 import { TemplateOverlay } from './template-overlay';
 import { Toggle } from './ui/toggle';
 import { Tooltip } from './ui/tooltip';
@@ -38,6 +40,9 @@ export interface VideoPreviewProps {
   src?: string | null;
   /** 片源展示名(当前集文件名等);空则显示「未载入片源」 */
   sourceName?: string;
+  /** 元数据未就绪时的探测宽高(实测值);舞台按比例自适应,不写死 16:9 */
+  stageWidth?: number | null;
+  stageHeight?: number | null;
   /** 外部定位请求:token 变化时跳到 sec;片源未就绪时在元数据加载后补跳 */
   seekRequest?: { sec: number; token: number } | null;
   autoPlayOnSeek?: boolean;
@@ -58,6 +63,8 @@ export function VideoPreview({
   title,
   src,
   sourceName,
+  stageWidth,
+  stageHeight,
   seekRequest,
   autoPlayOnSeek = true,
   onTimeChange,
@@ -82,6 +89,8 @@ export function VideoPreview({
   const [dragging, setDragging] = useState(false);
   const [hoverAt, setHoverAt] = useState<{ x: number; ratio: number } | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  /** <video> 实测宽高:舞台比例的真值来源 */
+  const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
   const [showTemplate, setShowTemplate] = useState(true);
   const [showSubtitle, setShowSubtitle] = useState(true);
   const [showSafe, setShowSafe] = useState(false);
@@ -109,6 +118,7 @@ export function VideoPreview({
     setDuration(0);
     setErrorText(null);
     setPlaying(false);
+    setVideoDims(null); // 换源后不沿用上一集的宽高
   }, [src]);
 
   /** 外部定位(剪辑页点条目 / 跨文件续播) */
@@ -137,6 +147,11 @@ export function VideoPreview({
   const onLoadedMetadata = (video: HTMLVideoElement) => {
     const nextDuration = Number.isFinite(video.duration) ? video.duration : 0;
     setDuration(nextDuration);
+    setVideoDims(
+      video.videoWidth > 0 && video.videoHeight > 0
+        ? { width: video.videoWidth, height: video.videoHeight }
+        : null,
+    );
     video.volume = volume;
     video.playbackRate = rate;
     onMediaInfo?.({ width: video.videoWidth, height: video.videoHeight, duration: nextDuration });
@@ -222,6 +237,13 @@ export function VideoPreview({
   const progress = duration > 0 ? Math.min(1, current / duration) : 0;
   const hoverRatio = hoverAt && duration > 0 ? hoverAt.ratio : null;
   const state: VideoPreviewState = { current, duration, playing };
+  const stage = stageStyle({
+    videoW: videoDims?.width ?? null,
+    videoH: videoDims?.height ?? null,
+    probeW: stageWidth ?? null,
+    probeH: stageHeight ?? null,
+    fullscreen: isFullscreen,
+  });
 
   return (
     <section className="flex flex-col gap-snug min-w-0">
@@ -239,15 +261,17 @@ export function VideoPreview({
         </div>
       </div>
 
-      {/* 播放舞台:横 16:9 / 竖 9:16,竖屏两侧留黑 */}
+      {/* 播放舞台:按实测宽高比自适应;无可用尺寸时不锁比例,object-contain 保证任意比例都不裁切 */}
       <div
         ref={stageRef}
         className={`relative w-full bg-black rounded-xl overflow-hidden border border-border-subtle flex items-center justify-center ${
           isFullscreen ? 'rounded-none' : ''
         }`}
         style={{
-          aspectRatio: isFullscreen ? undefined : orientation === 'landscape' ? '16 / 9' : '9 / 16',
-          maxHeight: isFullscreen || orientation === 'landscape' ? undefined : 'min(58vh, 560px)',
+          aspectRatio: stage.aspectRatio,
+          maxHeight: stage.maxHeight,
+          // 无实测尺寸时不锁比例,但要给空态留可见高度(否则 h-full 内容会塌陷)
+          minHeight: stage.aspectRatio ? undefined : 'min(240px, 40vh)',
         }}
       >
         {src ? (
@@ -302,7 +326,9 @@ export function VideoPreview({
           <div className="w-full h-full flex flex-col items-center justify-center gap-tight text-center px-base bg-gradient-to-br from-surface-elevated/40 to-black">
             <p className="text-body text-text-secondary">{emptyHint ?? '未接入片源'}</p>
             <p className="text-micro text-text-muted font-mono">
-              片源由桌面端 media:// 提供 · 浏览器直开无片源
+              {isDesktop
+                ? '片源由桌面端 media:// 提供 · 当前片源未就绪或已被白名单拒绝'
+                : '浏览器直开无桌面桥,需在桌面应用内预览'}
             </p>
           </div>
         )}

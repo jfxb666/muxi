@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""AI 高光/旁白与组合器的回归测试（纯标准库，无需真实模型或素材）。"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import combo_planner  # noqa: E402
+import llm_hooks  # noqa: E402
+
+
+def make_points(count=30):
+    """每集一个高光起点 + 一个落在后 2.5 分钟的钩子止点（跨集连续窗口）。"""
+    points = []
+    for ep in range(1, count + 1):
+        start = ep * 200000
+        points.append({
+            "point_id": "hp_%d" % ep, "episode": ep, "sub_index": ep,
+            "start_ms": start, "end_ms": start + 30000,
+            "type": "highlight", "score": 0.8, "description": "第%d集高光" % ep,
+            "content": "", "tag": "冲突反转",
+            "narration_candidates": ["开场一", "开场二", "开场三"],
+            "assigned_narration": "开场一",
+        })
+        end = start + 150000
+        points.append({
+            "point_id": "hk_%d" % ep, "episode": ep + 1, "sub_index": 1000 + ep,
+            "start_ms": end - 20000, "end_ms": end,
+            "type": "hook", "score": 0.8, "description": "第%d集钩子" % ep,
+            "content": "", "tag": "", "end_point_reason": "真相将揭",
+            "hook_type": "身份悬念",
+        })
+    return points
+
+
+class ComboPlannerTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = dict(combo_planner.FALLBACK_CONFIG)
+        self.cfg.update({"customQuantity": 20, "headRangeEpisodes": 20,
+                         "headSharePct": 70, "openPerHead": 1,
+                         "firstEpisodeExtra": 0, "avoidSimilar": False})
+        self.points = make_points()
+
+    def test_quota_20_by_70pct_gives_14_head(self):
+        r = combo_planner.build_combos(self.cfg, self.points)
+        self.assertEqual(r["head_quota"], 14)
+        self.assertEqual(r["tail_quota"], 6)
+        self.assertEqual(r["total"], 20)
+
+    def test_weight_only_constrains_start_episode(self):
+        r = combo_planner.build_combos(self.cfg, self.points)
+        head = [c for c in r["combos"] if c["startEpisode"] <= 20]
+        tail = [c for c in r["combos"] if c["startEpisode"] > 20]
+        self.assertEqual(len(head), 14)
+        self.assertEqual(len(tail), 6)
+        # 止点可跨到起点之后的集（对应「起点 18 集 / 止点 21 集」场景）
+        for c in r["combos"]:
+            self.assertGreaterEqual(c["endMs"], c["startMs"])
+            self.assertGreaterEqual(c["endEpisode"], c["startEpisode"])
+
+    def test_cross_episode_window_example(self):
+        cfg = dict(self.cfg, customQuantity=1, headSharePct=0, headRangeEpisodes=17)
+        r = combo_planner.build_combos(cfg, self.points)
+        self.assertEqual(r["total"], 1)
+        combo = r["combos"][0]
+        self.assertGreater(combo["startEpisode"], 17)
+        self.assertGreater(combo["endEpisode"], combo["startEpisode"])
+
+    def test_duration_range_filters_pairs(self):
+        cfg = dict(self.cfg, minTotal=400, maxTotal=500)
+        r = combo_planner.build_combos(cfg, self.points)
+        self.assertEqual(r["total"], 0)
+        self.assertTrue(any("时长区间" in w for w in r["warnings"]))
+
+    def test_over_quota_clamps_with_warning(self):
+        cfg = dict(self.cfg, customQuantity=999)
+        r = combo_planner.build_combos(cfg, self.points)
+        self.assertLessEqual(r["total"], r["available"])
+        self.assertTrue(any("夹到上限" in w for w in r["warnings"]))
+
+    def test_max_quantity_mode_uses_all_available(self):
+        cfg = dict(self.cfg, quantityMode="max")
+        r = combo_planner.build_combos(cfg, self.points)
+        self.assertEqual(r["total"], r["available"])
+
+    def test_head_pool_shortage_warns(self):
+        cfg = dict(self.cfg, headRangeEpisodes=2, headSharePct=100)
+        r = combo_planner.build_combos(cfg, self.points)
+        self.assertLessEqual(r["head_quota"], 2)
+        self.assertTrue(any("只有" in w for w in r["warnings"]))
+
+    def test_empty_points_returns_actionable_warning(self):
+        r = combo_planner.build_combos(self.cfg, [])
+        self.assertEqual(r["total"], 0)
+        self.assertTrue(r["warnings"])
+        self.assertIn("corrections", r)
+
+    def test_corrections_are_seconds_and_match_combos(self):
+        r = combo_planner.build_combos(self.cfg, self.points)
+        corr = r["corrections"]
+        self.assertEqual(len(corr["start_fix"]), r["total"])
+        for c in r["combos"]:
+            self.assertAlmostEqual(corr["start_fix"][str(c["no"])], c["startMs"] / 1000.0)
+            self.assertAlmostEqual(corr["end_fix"][str(c["no"])], c["endMs"] / 1000.0)
+
+    def test_cli_estimate_writes_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "ai_highlight.json").write_text(
+                json.dumps({"points": self.points}, ensure_ascii=False), encoding="utf-8")
+            (work / "project.json").write_text(json.dumps(self.cfg), encoding="utf-8")
+            rc = combo_planner.main(["--estimate", "--work", str(work),
+                                     "--config", str(work / "project.json")])
+            self.assertEqual(rc, 0)
+            data = json.loads((work / "combo_estimate.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["total"], 20)
+
+
+class LlmHooksTest(unittest.TestCase):
+    def test_load_subs_parses_absolute_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "subs_abs.tsv"
+            p.write_text("n\ta\tb\ta_abs\tb_abs\ttext\n"
+                         "1\t0.0\t2.5\t0.0\t2.5\t你怎么敢\n"
+                         "2\t0.0\t3.0\t90.0\t93.0\t原来如此\n", encoding="utf-8")
+            rows = llm_hooks.load_subs(p)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[1]["episode"], 2)
+            self.assertEqual(rows[1]["a_abs"], 90.0)
+
+    def test_model_never_supplies_timecodes(self):
+        rows = [{"idx": 7, "episode": 3, "a_abs": 12.5, "b_abs": 15.75,
+                 "text": "总裁身份揭露"}]
+        raw = [{"sub_index": 7, "type": "highlight", "score": 0.9,
+                "description": "身份揭露", "content": "一句台词",
+                "narration_candidates": ["甲", "乙", "丙"],
+                "start_ms": 999999, "end_ms": 9999999}]
+        points = llm_hooks.points_from_model(raw, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0]["start_ms"], 12500)
+        self.assertEqual(points[0]["end_ms"], 15750)
+        self.assertEqual(points[0]["narration_candidates"], ["甲", "乙", "丙"])
+
+    def test_unknown_sub_index_is_dropped(self):
+        rows = [{"idx": 1, "episode": 1, "a_abs": 0.0, "b_abs": 1.0, "text": "你好"}]
+        self.assertEqual(llm_hooks.points_from_model(
+            [{"sub_index": 999, "type": "highlight"}], rows, llm_hooks.FALLBACK_CONFIG), [])
+
+    def test_rule_candidates_are_real_and_have_hook_reason(self):
+        rows = [
+            {"idx": i, "episode": 1 + i // 5,
+             "a_abs": i * 4.0, "b_abs": i * 4.0 + 3.0,
+             "text": t}
+            for i, t in enumerate([
+                "你竟然是总裁？", "等等，先别走", "原来真相是这样",
+                "公司破产了！", "你以为这就完了？", "明天再来",
+                "身份终于揭穿", "谁知门开了", "打脸来得太快", "来不及了",
+            ])
+        ]
+        points = llm_hooks.rule_candidates(rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertTrue(points)
+        hooks = [p for p in points if p["type"] == "hook"]
+        self.assertTrue(hooks)
+        self.assertTrue(all(p["end_point_reason"] for p in hooks))
+        self.assertTrue(all(p["start_ms"] < p["end_ms"] for p in points))
+
+    def test_parse_json_tolerates_markdown_fence(self):
+        data = llm_hooks.parse_json_content('```json\n{"points":[{"sub_index":1}]}\n```')
+        self.assertEqual(data["points"][0]["sub_index"], 1)
+
+    def test_end_to_end_without_api_key_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "subs_abs.tsv").write_text(
+                "n\ta\tb\ta_abs\tb_abs\ttext\n"
+                + "".join("1\t0\t3\t%d\t%d\t%s\n" % (i * 5, i * 5 + 3, t)
+                          for i, t in enumerate([
+                              "你竟然是总裁？", "等等先别走", "原来真相是这样",
+                              "公司破产了！", "你以为这就完了？", "明天再来",
+                          ])), encoding="utf-8")
+            (work / "project.json").write_text(json.dumps({
+                "llmEnabled": True, "llmProvider": "api",
+                "llmBaseUrl": "https://api.openai.com/v1", "llmModel": "test-model",
+                "llmTimeoutMs": 1000, "withNarration": True,
+            }), encoding="utf-8")
+            old = os.environ.pop("MUXI_LLM_API_KEY", None)
+            try:
+                rc = llm_hooks.main(["--work", str(work), "--config", str(work / "project.json")])
+            finally:
+                if old is not None:
+                    os.environ["MUXI_LLM_API_KEY"] = old
+            self.assertEqual(rc, 0, "无 Key 也必须 exit 0，不阻断产线")
+            status = json.loads((work / "ai_status.json").read_text(encoding="utf-8"))
+            self.assertFalse(status["used"])
+            self.assertIn("未使用 LLM", status["reason"])
+            pts = json.loads((work / "ai_highlight.json").read_text(encoding="utf-8"))["points"]
+            self.assertTrue(pts, "降级必须产出真实规则候选，不能是空占位")
+            self.assertTrue((work / "ai_narration.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

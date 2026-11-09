@@ -139,6 +139,7 @@ class TestStepOrderAndArgv(RunStepsTestBase):
         self.assertEqual(
             seq,
             ["01_timeline.py", "02_ocr_dir.py", "03_merge_ocr.py",
+             "llm_hooks.py", "combo_planner.py",
              "04_validate_plan.py", "multitimeline_builder.py", "multitimeline_builder.py"],
         )
         probe = runner.argvs_of("01_timeline.py")[0]
@@ -445,7 +446,8 @@ class TestTemplateStep(RunStepsTestBase):
         seq = [os.path.basename(c[0][1]) for c in runner.calls]
         self.assertEqual(
             seq,
-            ["01_timeline.py", "02_ocr_dir.py", "03_merge_ocr.py", "04_validate_plan.py",
+            ["01_timeline.py", "02_ocr_dir.py", "03_merge_ocr.py",
+             "llm_hooks.py", "combo_planner.py", "04_validate_plan.py",
              "multitimeline_builder.py", "multitimeline_builder.py",
              "template_extract.py", "inject_overlay.py"],
         )

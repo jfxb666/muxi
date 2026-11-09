@@ -61,7 +61,14 @@ const IDLE_PROGRESS: ProgressState = { percent: 0, label: '', current: 0, total:
  * 组 spec → desktop.pipelineRun 真跑产线,进度走 onProgress(task=pipeline)事件。
  * 浏览器预览(window.desktop 不存在)整卡降级为「未接」,不提供任何演示数据。
  */
-export function PipelineRun({ materialDir }: { materialDir: string }) {
+export function PipelineRun({
+  materialDir,
+  onDone,
+}: {
+  materialDir: string;
+  /** 产线成功落盘后通知父页刷新 spec_draft.json 画布(不造数据,由父页自行重取产物) */
+  onDone?: (result: DesktopPipelineResult) => void;
+}) {
   /* spec 表单:全部有默认;目录留空 → 主进程用配置兜底 */
   const [draftName, setDraftName] = useState('未命名剧集');
   const [endingDir, setEndingDir] = useState('');
@@ -115,6 +122,7 @@ export function PipelineRun({ materialDir }: { materialDir: string }) {
       const runResult = await desktop.pipelineRun(spec);
       setResult(runResult);
       setPhase(runResult.ok ? 'done' : 'error');
+      if (runResult.ok) onDone?.(runResult);
     } catch (err) {
       // pipeline-service 承诺不 reject,这里是保险丝(旧版主进程等异常路径)
       setResult({ ok: false, error: err instanceof Error ? err.message : String(err) });

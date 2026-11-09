@@ -60,7 +60,11 @@ class TestLegacySplit(unittest.TestCase):
             self.assertIn(content, self.contents, "内容字节必须与某条时间线一致")
             meta = json.loads((d / "draft_meta_info.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["draft_name"], d.name)
-            self.assertEqual(meta["draft_fold_path"], str(d.resolve()))
+            # Windows 8.3 短名（ADMINI~1）与长名指向同一目录，按真实路径比较
+            self.assertEqual(
+                os.path.normcase(os.path.realpath(meta["draft_fold_path"])),
+                os.path.normcase(os.path.realpath(str(d.resolve()))),
+            )
             self.assertTrue(meta["draft_id"])
 
     def test_register_appends_to_root_meta(self):

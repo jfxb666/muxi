@@ -12,6 +12,11 @@ import {
   type TemplateOrientation,
 } from '../stores/start.store';
 
+/**
+ * 本组件的 aspect-video / aspect-[9/16] 是模板设计基准的横竖二分,
+ * 只作用于模板叠加层;素材画布与视频预览比例按实测宽高,不受此处限制(本轮按决策保留)。
+ */
+
 /** 元素在画布上的归一化包围盒（百分比），用于预览里的冲突计算与安全边距检查 */
 export interface ElementBox {
   left: number;
@@ -125,7 +130,7 @@ export function TemplateOverlay({
             } ${className}`
       }
     >
-      {/* 底图：只作为画面，不参与模板逻辑；不传真实抽样帧时不造假，显示未接占位 */}
+      {/* 底图：只作为画面，不参与模板逻辑；由调用方传入真实 frameSrc（合成预览抽帧结果） */}
       {!hideFrame &&
         (frameSrc ? (
           <>
@@ -135,9 +140,9 @@ export function TemplateOverlay({
         ) : (
           <div className="absolute inset-0 bg-[hsl(20_10%_14%)] flex flex-col items-center justify-center gap-micro text-center px-base">
             <ImageOff className="w-5 h-5 text-text-muted" />
-            <span className="text-caption text-text-secondary">未接:画面底图</span>
+            <span className="text-caption text-text-secondary">暂无画面底图</span>
             <span className="text-micro text-text-muted leading-relaxed">
-              合成抽样帧依赖渲染管线,M4 后评估;模板元素坐标仍按真实百分比渲染
+              传入合成预览抽出的真实帧即可叠看；模板元素坐标始终按真实百分比渲染
             </span>
           </div>
         ))}

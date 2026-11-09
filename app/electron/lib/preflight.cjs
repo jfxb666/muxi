@@ -9,8 +9,10 @@
  *
  * 纯 node,不 import electron,除 probeEndings / probeTemplateVideo(均可注入假探测)外不做 IO:
  * - 数据齐不齐由调用方(main.cjs IPC)负责收集;
- * - 缺数据折成该项 warn/fail + detail「数据缺失」,绝不抛异常、绝不造 pass;
- * - 三态口径:pass 通过 / warn 警告(附兜底动作) / fail 阻断(02-PRD.md §17.1)。
+ * - 缺数据折成该项 warn + unrun 标记 + detail「未运行…(数据缺失)」,绝不抛异常、绝不造 pass,
+ *   也绝不把「产线尚未运行」误判成失败而锁死流程;
+ * - 三态口径:pass 通过 / warn 警告 / fail 阻断(02-PRD.md §17.1),只有真实业务失败才是 fail;
+ * - 顶层 runState:not-run(产物整体缺失) / ready(已可判定),unrunCount 为依赖产线产物的未判定项数。
  */
 
 const fs = require('node:fs');
@@ -65,6 +67,15 @@ const toFinite = (value) => {
 const fmtN = (n) => (n === null || n === undefined ? '?' : String(n));
 
 const makeItem = (id, label, status, detail) => ({ id, label, status, detail });
+
+/**
+ * 「数据缺失」不是「检查失败」:产线没跑时这些项根本没有被判定过。
+ * 折成 warn + unrun,并如实写明「未运行」,既不造 pass 也不误触发 E-1510 阻断。
+ */
+const unrunItem = (id, label, reason) => ({
+  ...makeItem(id, label, 'warn', `未运行:${reason}(数据缺失,请先运行产线)`),
+  unrun: true,
+});
 
 /** 与 envcheck.cjs summarize 同口径:有 fail → fail,有 warn → warn,否则 pass。 */
 const summarizeItems = (items) => {
@@ -262,11 +273,11 @@ const checkResMix = (a) => {
   const id = 'res-mix';
   const label = '素材分辨率混档';
   if (!a || a.files.length === 0) {
-    return makeItem(id, label, 'fail', '无探测数据:offsets.json 缺失或无分集(数据缺失)');
+    return unrunItem(id, label, '无探测数据:offsets.json 缺失或无分集');
   }
   const mode = whMode(a.files);
   if (!mode) {
-    return makeItem(id, label, 'fail', '无探测数据:全部分集未探测到分辨率(数据缺失)');
+    return unrunItem(id, label, '无探测数据:全部分集未探测到分辨率');
   }
   const outliers = [];
   let unprobed = 0;
@@ -425,11 +436,11 @@ const checkFpsMix = (a) => {
   const id = 'fps-mix';
   const label = '素材帧率不一致';
   if (!a || a.files.length === 0) {
-    return makeItem(id, label, 'fail', '无探测数据:offsets.json 缺失或无分集(数据缺失)');
+    return unrunItem(id, label, '无探测数据:offsets.json 缺失或无分集');
   }
   const mode = fpsMode(a.files);
   if (!mode) {
-    return makeItem(id, label, 'fail', '无探测数据:全部分集未探测到帧率(数据缺失)');
+    return unrunItem(id, label, '无探测数据:全部分集未探测到帧率');
   }
   const outliers = [];
   let unprobed = 0;
@@ -564,7 +575,7 @@ const checkDupEndings = (a) => {
   const id = 'dup-endings';
   const label = '结尾句重复';
   if (!a || a.rows.length === 0) {
-    return makeItem(id, label, 'fail', '无切点:plan.tsv 缺失或 0 行(数据缺失)');
+    return unrunItem(id, label, '无切点:plan.tsv 缺失或 0 行');
   }
   const groups = new Map();
   let empty = 0;
@@ -605,7 +616,7 @@ const checkOverlap = (a) => {
   const id = 'overlap';
   const label = '相邻切点重叠';
   if (!a || a.rows.length === 0) {
-    return makeItem(id, label, 'fail', '无切点:plan.tsv 缺失或 0 行(数据缺失)');
+    return unrunItem(id, label, '无切点:plan.tsv 缺失或 0 行');
   }
   if (a.rows.length === 1) {
     return makeItem(id, label, 'pass', '仅 1 条切点,无相邻对');
@@ -662,7 +673,7 @@ const checkTailReuse = (a) => {
   const id = 'tail-reuse';
   const label = '片尾复用率';
   if (!a || a.rows.length === 0) {
-    return makeItem(id, label, 'fail', '无切点:plan.tsv 缺失或 0 行(数据缺失)');
+    return unrunItem(id, label, '无切点:plan.tsv 缺失或 0 行');
   }
   const counts = new Map();
   let unassigned = 0;
@@ -757,7 +768,7 @@ const checkTemplateVideo = (ctx) => {
 // ---------------------------------------------------------------------------
 
 /**
- * 计算预检报告。输入缺失一律折成该项 warn/fail,不抛、不造 pass。
+ * 计算预检报告。输入缺失一律折成 warn+unrun,不抛、不造 pass、不误判为 fail。
  * @param {object} input
  * @param {object|null} input.artifacts - collectArtifacts(lastWorkDir) 的返回
  * @param {object|null} input.coverage - workDir/coverage.json 解析结果 {files:[{n,coverage,bgm,error?}],all_bgm}
@@ -766,7 +777,7 @@ const checkTemplateVideo = (ctx) => {
  * @param {string} [input.ffprobePath] - 预留:片尾探测由调用方经 probeEndings 完成;template-video 项用它探 pix_fmt
  * @param {string} [input.templateVideo] - 模板视频路径(T20);非空才输出第 11 项 template-video
  * @param {Function} [input.templateProbeFn] - template-video 探测注入点(测试用),缺省 probeTemplateVideo
- * @returns {{items:Array<{id,label,status,detail}>, summary:{pass,warn,fail,worst}}}
+ * @returns {{items:Array<{id,label,status,detail,unrun?}>, summary:{pass,warn,fail,worst}, runState:'not-run'|'ready', unrunCount:number}}
  */
 const computePreflight = (input) => {
   const ctx = isPlainObject(input) ? input : {};
@@ -807,7 +818,12 @@ const computePreflight = (input) => {
     })
     .filter(Boolean); // 只有显式「不选模板」的 template-video 返回 null,其余项永不返回 null
 
-  return { items, summary: summarizeItems(items) };
+  // 产线整体未跑(artifacts.ok=false / 无 artifacts / 归一后为 null)才算 not-run;
+  // 跑过但单个产物缺失属 ready 下的「数据缺失」warn,不冒充未运行、也不阻断。
+  const artifactsUnavailable = !isPlainObject(ctx.artifacts) || ctx.artifacts.ok === false;
+  const runState = artifactsUnavailable || a === null ? 'not-run' : 'ready';
+  const unrunCount = items.filter((item) => item.unrun === true).length;
+  return { items, summary: summarizeItems(items), runState, unrunCount };
 };
 
 module.exports = {

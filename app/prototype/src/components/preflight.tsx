@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { desktop, type PreflightItem, type PreflightReport } from '../desktop/bridge';
-import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, ShieldAlert, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Info, Loader2, Play, RefreshCw, ShieldAlert, X, XCircle } from 'lucide-react';
 import { StatusDot } from './ui/status-dot';
+import { derivePreflightView } from '../utils/preflight-view';
 
 /** 预检项分组:items 前 7 项素材/环境类,后 3 项编排类(lib/preflight.cjs 固定顺序) */
 const GROUPS: { title: string; count: number }[] = [
@@ -26,6 +27,8 @@ const SCOPE_BY_ID: Record<string, string> = {
 interface PreflightProps {
   onClose: () => void;
   onContinue?: () => void;
+  /** 产线未跑时的自愈出口:跳回导入页 Step 2 的产线运行卡 */
+  onGoRunPipeline?: () => void;
   /** 入口来源:导入页(开跑前)/ 剪辑页(建稿前复核) */
   from: 'import' | 'cut';
 }
@@ -37,20 +40,26 @@ const statusTone = (status: PreflightItem['status']) =>
       ? 'border-status-warning/30 bg-status-warning/[0.06]'
       : 'border-status-error/40 bg-status-error/10';
 
-export function Preflight({ onClose, onContinue, from }: PreflightProps) {
+export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: PreflightProps) {
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [loading, setLoading] = useState(true);
   /** 桌面桥缺失 / IPC 失败:显示「未接」而不是补假数据 */
   const [offlineReason, setOfflineReason] = useState<string | null>(null);
+  /** 「重新检查」靠它重跑 useEffect,跑完产线后可立即拿到真实判定 */
+  const [recheckToken, setRecheckToken] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    // 每次(含「重新检查」)先清掉上一轮状态:否则旧的 offlineReason / 旧报告会盖住新结果,
+    // 恢复路径上「去跑产线」出口会被吞掉。
+    setReport(null);
+    setOfflineReason(null);
+    setLoading(true);
     if (!desktop || typeof desktop.pipelinePreflight !== 'function') {
       setLoading(false);
       setOfflineReason('未接:浏览器预览没有桌面桥,预检需在桌面端读取产线产物后实算');
       return;
     }
-    setLoading(true);
     desktop
       .pipelinePreflight()
       .then((result) => {
@@ -67,12 +76,16 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [recheckToken]);
 
   const items = report?.items ?? [];
-  const summary = report?.summary ?? { pass: 0, warn: 0, fail: 0, worst: 'fail' as const };
-  /** 失败项阻断(PRD E-1510);加载中先不给继续;未接时保留继续但明示「未接」 */
-  const blocked = loading || summary.fail > 0;
+  const summary = report?.summary ?? { pass: 0, warn: 0, fail: 0, worst: 'warn' as const };
+  /** 只有真实失败才阻断(PRD E-1510);「数据缺失/未运行」不是失败 */
+  const { blocked, showEmpty, showGoRun, footer } = derivePreflightView({
+    report,
+    loading,
+    offlineReason,
+  });
 
   const handleContinue = () => {
     onContinue?.();
@@ -112,7 +125,7 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
                 </Dialog.Title>
                 <span className="text-micro text-text-muted leading-relaxed">
                   素材 7 项 + 编排 3 项全部真实计算(产物服务 / coverage.json / 片尾探测 / 环境位)。
-                  数据缺失的项会如实标注,不会伪装成通过;失败项阻断继续。
+                  未运行产线时显示「未运行(数据缺失)」,不伪装成通过也不误判为失败;只有真实失败才阻断。
                 </span>
               </div>
               <Dialog.Close
@@ -160,6 +173,46 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
                 </div>
               )}
 
+              {/* 产线未跑:这是「未判定」而不是「失败」,给出可自愈的出口 */}
+              {showEmpty && (
+                <div className="rounded-md border border-brand-primary/30 bg-brand-primary/[0.05] px-snug py-base flex flex-col gap-snug">
+                  <div className="flex items-start gap-snug">
+                    <Info className="w-4 h-4 text-brand-primary mt-micro shrink-0" />
+                    <div className="flex flex-col gap-micro min-w-0">
+                      <span className="text-caption font-semibold text-text-primary">
+                        尚未运行产线 · 以下检查项无产物可判
+                      </span>
+                      <span className="text-micro text-text-secondary leading-relaxed">
+                        {report?.unrunCount ?? 0} 项依赖 offsets.json / plan.tsv 等产线产物,当前标为「未运行(数据缺失)」,不是失败。
+                        请回到导入页第 2 步运行产线,再点「重新检查」查看真实判定。
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-snug">
+                    {showGoRun && onGoRunPipeline && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={onGoRunPipeline}
+                        className="px-snug py-tight rounded-md bg-brand-primary text-text-inverse text-caption font-semibold flex items-center gap-micro hover:brightness-110"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        去跑产线
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => setRecheckToken((token) => token + 1)}
+                      className="px-snug py-tight rounded-md border border-border-subtle text-caption text-text-secondary flex items-center gap-micro hover:text-text-primary"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      重新检查
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {sections.map((section) => (
                 <section key={section.title} className="flex flex-col gap-snug">
                   <span className="text-caption text-text-secondary font-semibold tracking-wide">
@@ -195,7 +248,7 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
                   <ShieldAlert className="w-3.5 h-3.5 text-brand-primary mt-micro shrink-0" />
                   <span className="text-micro text-text-muted leading-relaxed">
                     阈值口径:相邻切点重叠 ≤60% 警告 / &gt;65% 阻断;片尾复用 ≤6 次/段 警告 / &gt;8 次/段 阻断;
-                    磁盘 ≥10GB;混档差 1–2px 走对齐裁切。警告项按兜底动作自动处理并标注到建稿报告。
+                    磁盘 ≥10GB;混档差 1–2px 走对齐裁切。当前版本不自动执行兜底动作,警告项需在产线/建稿阶段按报告人工处理。
                   </span>
                 </div>
               )}
@@ -204,13 +257,7 @@ export function Preflight({ onClose, onContinue, from }: PreflightProps) {
             <footer className="px-base py-tight border-t border-border-subtle flex items-center justify-between gap-base shrink-0">
               <span className="text-micro text-text-muted flex items-center gap-micro">
                 <Info className="w-3.5 h-3.5" />
-                {loading
-                  ? '预检计算中…'
-                  : summary.fail > 0
-                    ? '存在失败项,处理后再继续'
-                    : offlineReason
-                      ? '未接桌面桥,无法判定阻断项'
-                      : '警告项将按兜底动作自动处理'}
+                {footer}
               </span>
               <div className="flex items-center gap-snug">
                 <button

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTopbar } from '@components/app-topbar';
 import { usePrefersReducedMotion } from '@components/motion';
@@ -7,11 +7,15 @@ import {
   type DesktopEnvCheckReport,
   type DesktopDraftInspectReport,
   type DesktopDraftInfo,
+  type ProjectParamSchemaItem,
+  type ProjectConfigResponse,
+  type ComboEstimate,
 } from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
 import { PathText } from '../components/ui/path-text';
 import { StatusDot } from '../components/ui/status-dot';
 import { EmptyState } from '../components/ui/empty-state';
+import { Toggle } from '../components/ui/toggle';
 import {
   useSettingsStore,
   type AiProtocol,
@@ -22,14 +26,22 @@ import {
   Wrench,
   Cpu,
   Sliders,
+  Settings2,
   Plus,
   RefreshCw,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Search,
   X,
   ChevronDown,
   ChevronRight,
+  Download,
+  Upload,
+  RotateCcw,
+  KeyRound,
+  Save,
+  Loader2,
 } from 'lucide-react';
 
 /* 协议 / 状态 / 用途的中文映射（界面文案统一中文） */
@@ -81,22 +93,27 @@ const ROLES: { key: Exclude<ModelPurpose, 'none'>; label: string; desc: string }
   { key: 'plot', label: '剧情分析', desc: 'ASR 摘要与分集剧情' },
 ];
 
-const SAMPLE_ENDPOINT_MODELS = [
-  'gpt-4o-2024-08-06',
-  'gpt-4o-mini',
-  'text-embedding-3-small',
-];
-
 const TEST_OUTCOME_TITLE: Record<
   Exclude<TestOutcome, 'idle' | 'testing'>,
   string
 > = {
-  fail: '连接测试未接',
+  success: '连接正常',
+  fail: '连接失败',
 };
 
 const INPUT_CLASS = 'ui-field';
 const LABEL_CLASS = 'text-caption text-text-secondary';
 const SECONDARY_BTN = 'ui-btn ui-btn--secondary';
+
+/** 工程规则页签：预设按钮标签，按 getProjectConfig 返回的 presets 键渲染 */
+const PRESET_LABELS: Record<string, string> = {
+  default: '默认',
+  count: '数量优先',
+  rich: '丰富度优先',
+};
+const KEY_SAFETY_HINT = 'Key 只存本机主进程，不写入工程配置与快照';
+const errMsg = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
 
 /* 环境检测项中文标签:后端给的 label 基本是英文 id,显示时映射;映射不到回退后端 label / 原始 id */
 const ENV_CHECK_LABEL: Record<string, string> = {
@@ -155,6 +172,7 @@ export default function SettingsPage() {
     testOutcome,
     testMessage,
     modelListOpen,
+    endpointModels,
     notice,
     writeCheck,
     ffmpeg,
@@ -175,6 +193,7 @@ export default function SettingsPage() {
       testOutcome: s.testOutcome,
       testMessage: s.testMessage,
       modelListOpen: s.modelListOpen,
+      endpointModels: s.endpointModels,
       notice: s.notice,
       writeCheck: s.writeCheck,
       ffmpeg: s.ffmpeg,
@@ -232,6 +251,8 @@ export default function SettingsPage() {
   const [keyDraft, setKeyDraft] = useState('');
   const [modelQuery, setModelQuery] = useState('');
   const [keyFocused, setKeyFocused] = useState(false);
+  /* 第四页签「工程规则」独立开关：原三页签仍由 store.section 驱动，行为不变 */
+  const [rulesActive, setRulesActive] = useState(false);
 
   /* 环境检测(桌面壳 envCheck,同步 spawn 剪映/ffmpeg/python,约 1-2 秒;结果只留在本页) */
   const [envReport, setEnvReport] = useState<DesktopEnvCheckReport | null>(null);
@@ -333,17 +354,23 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    const index = section === 'base' ? 0 : section === 'models' ? 1 : 2;
+    const index = rulesActive
+      ? 3
+      : section === 'base'
+        ? 0
+        : section === 'models'
+          ? 1
+          : 2;
     const el = tabRefs.current[index];
     if (el) {
       setTabIndicator({ x: el.offsetLeft, w: el.offsetWidth });
     }
-  }, [section]);
+  }, [section, rulesActive]);
 
   const editingModel = models.find((m) => m.id === editingModelId) ?? null;
   const boundModelId = (role: Exclude<ModelPurpose, 'none'>) =>
     models.find((m) => m.purpose === role)?.id ?? 'none';
-  const filteredEndpointModels = SAMPLE_ENDPOINT_MODELS.filter((m) =>
+  const filteredEndpointModels = endpointModels.filter((m) =>
     m.toLowerCase().includes(modelQuery.trim().toLowerCase()),
   );
 
@@ -373,10 +400,12 @@ export default function SettingsPage() {
     });
   };
 
-  const tabs: { key: 'base' | 'models' | 'roles'; label: string; icon: typeof Wrench }[] = [
+  type SectionTabKey = 'base' | 'models' | 'roles' | 'rules';
+  const tabs: { key: SectionTabKey; label: string; icon: typeof Wrench }[] = [
     { key: 'base', label: '基础', icon: Wrench },
     { key: 'models', label: 'AI 模型', icon: Cpu },
     { key: 'roles', label: '角色绑定', icon: Sliders },
+    { key: 'rules', label: '工程规则', icon: Settings2 },
   ];
 
   const noticeBar = notice ? (
@@ -409,7 +438,10 @@ export default function SettingsPage() {
           <div className="relative flex items-center gap-base bg-surface-raised border border-border-subtle rounded-md px-base py-micro shadow-sm">
             {tabs.map((tab, i) => {
               const Icon = tab.icon;
-              const isActive = section === tab.key;
+              const isActive =
+                tab.key === 'rules'
+                  ? rulesActive
+                  : !rulesActive && section === tab.key;
               return (
                 <button
                   key={tab.key}
@@ -417,7 +449,14 @@ export default function SettingsPage() {
                     tabRefs.current[i] = el;
                   }}
                   type="button"
-                  onClick={() => setSection(tab.key)}
+                  onClick={() => {
+                    if (tab.key === 'rules') {
+                      setRulesActive(true);
+                    } else {
+                      setRulesActive(false);
+                      setSection(tab.key);
+                    }
+                  }}
                   className={`py-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised ${
                     isActive
                       ? 'border-transparent text-brand-primary font-semibold'
@@ -444,7 +483,7 @@ export default function SettingsPage() {
           </div>
 
           {/* ───────────────── 基础(三块卡片:基础路径 / 运行环境 / 环境检测,统一 rounded-md + 面板色) ───────────────── */}
-          {section === 'base' && (
+          {!rulesActive && section === 'base' && (
             <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-base shadow-sm">
               {/* 卡片一:基础路径 */}
               <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-snug">
@@ -635,7 +674,7 @@ export default function SettingsPage() {
                   <div className="flex flex-col gap-micro text-caption">
                     {!desktop?.setConfig && (
                       <span className="text-text-muted">
-                        未接：需在桌面应用内选择（浏览器预览不提供文件选择与配置写入）
+                        浏览器预览不提供文件选择与配置写入，请在桌面应用内操作
                       </span>
                     )}
                     {desktop?.setConfig && (
@@ -670,7 +709,7 @@ export default function SettingsPage() {
                 <div className="flex flex-col gap-micro text-caption">
                   {!desktop?.envCheck && (
                     <span className="text-text-muted">
-                      未接：需在桌面应用内运行
+                      环境检测需在桌面应用内运行
                     </span>
                   )}
                   {desktop?.envCheck && envBusy && (
@@ -754,7 +793,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="flex flex-col gap-micro text-caption">
                   {!desktop?.draftInspect && (
-                    <span className="text-text-muted">未接:需在桌面应用内检查</span>
+                    <span className="text-text-muted">草稿检查需在桌面应用内运行</span>
                   )}
                   {desktop?.draftInspect && draftBusy && (
                     <span className="text-text-muted flex items-center gap-micro">
@@ -974,13 +1013,13 @@ export default function SettingsPage() {
           )}
 
           {/* ───────────────── AI 模型 ───────────────── */}
-          {section === 'models' && (
+          {!rulesActive && section === 'models' && (
             <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-snug shadow-sm">
               {models.length === 0 && (
                 <EmptyState
                   icon={<Cpu className="w-5 h-5 text-status-warning" />}
                   title="暂无模型配置"
-                  description="AI 模型功能未接（产线为纯本地）；如需接入，点下方「新增模型」"
+                  description="还没有模型配置。点下方「新增模型」填入接口地址、模型名与用途绑定，即可用于 AI 高光识别。"
                 />
               )}
 
@@ -1170,7 +1209,7 @@ export default function SettingsPage() {
                         测试连接
                       </button>
                       <span className="text-caption text-text-muted">
-                        未接：AI 模型功能未实现（产线为纯本地）
+                        {testMessage || '点击「测试连接」验证端点、Key 与模型名是否可用。'}
                       </span>
                     </div>
                   </div>
@@ -1241,7 +1280,7 @@ export default function SettingsPage() {
           )}
 
           {/* ───────────────── 角色绑定 ───────────────── */}
-          {section === 'roles' && (
+          {!rulesActive && section === 'roles' && (
             <section className="u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-comfortable shadow-sm">
               <div className="flex flex-col gap-snug">
                 <div className="flex flex-col gap-micro">
@@ -1277,8 +1316,606 @@ export default function SettingsPage() {
               {noticeBar}
             </section>
           )}
+
+          {/* ───────────────── 工程规则 ───────────────── */}
+          {rulesActive && <ProjectRulesPanel noticeBar={noticeBar} />}
         </div>
       </main>
+    </div>
+  );
+}
+
+/* ───────────────────────── 工程规则页签 ───────────────────────── */
+
+interface ProjectRulesPanelProps {
+  /** 复用设置页现有的 notice 提示条（由父组件订阅 store.notice 生成） */
+  noticeBar: ReactNode;
+}
+
+/**
+ * 工程规则页签：按 getProjectConfig() 返回的 schema 自动渲染全部参数，
+ * 改动即时 setProjectConfig 并联动 comboEstimate；含预设 / 导入导出 / 恢复默认 /
+ * API Key（掩码回显、setLlmKey 保存）。浏览器无桌面桥时显示「浏览器预览：配置不可保存」。
+ */
+function ProjectRulesPanel({ noticeBar }: ProjectRulesPanelProps) {
+  const [data, setData] = useState<ProjectConfigResponse | null>(null);
+  const [estimate, setEstimate] = useState<ComboEstimate | null>(null);
+  const [keyMasked, setKeyMasked] = useState('');
+  const [keyDraft, setKeyDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [status, setStatus] = useState<{ kind: 'idle' | 'ok' | 'error'; text: string }>({
+    kind: 'idle',
+    text: '',
+  });
+  const [importInfo, setImportInfo] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const setNotice = (text: string) => useSettingsStore.setState({ notice: text });
+
+  const refreshEstimate = async () => {
+    if (!desktop?.comboEstimate) {
+      setEstimate(null);
+      return;
+    }
+    try {
+      setEstimate(await desktop.comboEstimate());
+    } catch (err) {
+      setEstimate(null);
+      setStatus({
+        kind: 'error',
+        text: `组合预估失败：${errMsg(err)}。请确认产线已运行，或稍后重试。`,
+      });
+    }
+  };
+
+  const load = async () => {
+    if (!desktop?.getProjectConfig) {
+      setData(null);
+      setEstimate(null);
+      setKeyMasked('');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const maskedPromise = desktop.getLlmKeyMasked
+        ? desktop.getLlmKeyMasked()
+        : Promise.resolve('');
+      const [resp, masked] = await Promise.all([
+        desktop.getProjectConfig(),
+        maskedPromise,
+      ]);
+      setData(resp);
+      setKeyMasked(masked || '');
+    } catch (err) {
+      setStatus({
+        kind: 'error',
+        text: `读取工程配置失败：${errMsg(err)}。请重试或重启桌面应用。`,
+      });
+    } finally {
+      setLoading(false);
+    }
+    await refreshEstimate();
+  };
+
+  useEffect(() => {
+    void load();
+    // 仅首次挂载读取一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** 单个/整组参数写入：setProjectConfig → 回填 config → 重新 comboEstimate */
+  const commit = async (patch: Record<string, unknown>, label: string) => {
+    if (!desktop?.setProjectConfig) {
+      setStatus({ kind: 'error', text: '浏览器预览：配置不可保存，请在桌面应用内操作' });
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    setStatus({ kind: 'idle', text: `正在保存「${label}」…` });
+    try {
+      const resp = await desktop.setProjectConfig(patch);
+      setData(resp);
+      setStatus({ kind: 'ok', text: `「${label}」已保存` });
+      setNotice(`工程规则已更新：${label}`);
+      await refreshEstimate();
+    } catch (err) {
+      setStatus({
+        kind: 'error',
+        text: `保存「${label}」失败：${errMsg(err)}。请重试或检查桌面应用是否在运行。`,
+      });
+      setNotice(`保存失败：${label}，请重试`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const usePreset = async (name: string, label: string) => {
+    if (!desktop?.applyPreset) {
+      setStatus({ kind: 'error', text: '浏览器预览：预设不可套用，请在桌面应用内操作' });
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    setStatus({ kind: 'idle', text: `正在套用「${label}」预设…` });
+    try {
+      setData(await desktop.applyPreset(name));
+      setStatus({ kind: 'ok', text: `已套用「${label}」预设` });
+      setNotice(`已套用「${label}」预设`);
+      await refreshEstimate();
+    } catch (err) {
+      setStatus({ kind: 'error', text: `套用「${label}」预设失败：${errMsg(err)}。请重试。` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 恢复默认：把每个 schema 项的 default 组成 patch 真实写回（不依赖 default 预设的空合并） */
+  const resetDefaults = async () => {
+    if (!data) return;
+    const patch: Record<string, number | string | boolean> = {};
+    data.schema.forEach((item) => {
+      patch[item.key] = item.default;
+    });
+    await commit(patch, '恢复默认');
+  };
+
+  const exportConfig = () => {
+    if (!data) return;
+    try {
+      const blob = new Blob([JSON.stringify(data.config, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'muxi-project-config.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus({ kind: 'ok', text: '已导出工程配置为 JSON' });
+      setNotice('已导出工程配置');
+    } catch (err) {
+      setStatus({ kind: 'error', text: `导出失败：${errMsg(err)}` });
+    }
+  };
+
+  const importConfig = async (file: File) => {
+    setImportInfo('');
+    if (!data) {
+      setImportInfo('浏览器预览：配置不可导入');
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        setImportInfo('导入失败：文件根必须是 JSON 对象');
+        setStatus({ kind: 'error', text: '导入失败：文件根必须是 JSON 对象' });
+        return;
+      }
+      const knownKeys = new Set(data.schema.map((item) => item.key));
+      const clean: Record<string, unknown> = {};
+      const unknownKeys: string[] = [];
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!knownKeys.has(k)) {
+          unknownKeys.push(k);
+        } else if (
+          typeof v === 'number' ||
+          typeof v === 'string' ||
+          typeof v === 'boolean'
+        ) {
+          clean[k] = v;
+        }
+      }
+      if (Object.keys(clean).length === 0) {
+        setImportInfo('导入失败：没有可识别的参数字段');
+        setStatus({ kind: 'error', text: '导入失败：没有可识别的参数字段' });
+        return;
+      }
+      const hint =
+        unknownKeys.length > 0
+          ? `已忽略未知字段：${unknownKeys.join('、')}`
+          : '字段全部识别';
+      setImportInfo(hint);
+      setNotice(`导入配置：${hint}`);
+      await commit(clean, '导入配置');
+    } catch (err) {
+      setImportInfo(`导入失败：${errMsg(err)}`);
+      setStatus({
+        kind: 'error',
+        text: `导入失败：${errMsg(err)}。请确认文件是导出的 JSON 配置。`,
+      });
+    }
+  };
+
+  const saveKey = async () => {
+    if (!desktop?.setLlmKey) {
+      setStatus({ kind: 'error', text: '浏览器预览：API Key 不可保存，请在桌面应用内操作' });
+      return;
+    }
+    if (keyBusy) return;
+    setKeyBusy(true);
+    try {
+      const result = await desktop.setLlmKey(keyDraft.trim());
+      if (result.ok) {
+        setKeyMasked(result.masked || '');
+        setKeyDraft('');
+        setStatus({ kind: 'ok', text: 'API Key 已保存到本机主进程' });
+        setNotice('API Key 已保存（仅存本机主进程）');
+      } else {
+        setStatus({
+          kind: 'error',
+          text: `保存 API Key 失败：${result.error || '未知错误'}。请重试或检查磁盘写权限。`,
+        });
+      }
+    } catch (err) {
+      setStatus({ kind: 'error', text: `保存 API Key 失败：${errMsg(err)}。请重试。` });
+    } finally {
+      setKeyBusy(false);
+    }
+  };
+
+  const panelClass =
+    'u-page-in bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-base shadow-sm';
+
+  if (loading) {
+    return (
+      <section className={panelClass}>
+        <div className="flex items-center gap-tight text-caption text-text-muted">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          正在读取工程参数…
+        </div>
+        {noticeBar}
+      </section>
+    );
+  }
+
+  if (!desktop?.getProjectConfig) {
+    return (
+      <section className={panelClass}>
+        <EmptyState
+          icon={<Settings2 className="w-5 h-5 text-status-warning" />}
+          title="浏览器预览：配置不可保存"
+          description="工程参数与 API Key 由桌面主进程读写。请在 Electron 桌面应用中打开本页，以查看、编辑并保存配置。"
+        />
+        {noticeBar}
+      </section>
+    );
+  }
+
+  if (!data) {
+    return (
+      <section className={panelClass}>
+        <EmptyState
+          icon={<AlertCircle className="w-5 h-5 text-status-error" />}
+          title="读取工程配置失败"
+          description="未能从桌面主进程读取参数 schema，请点击下方按钮重试。"
+          action={
+            <button type="button" className="ui-btn ui-btn--secondary" onClick={() => void load()}>
+              <RefreshCw className="w-3.5 h-3.5" />
+              重新读取
+            </button>
+          }
+        />
+        {noticeBar}
+      </section>
+    );
+  }
+
+  const normalItems = data.schema.filter((item) => !item.advanced);
+  const advancedItems = data.schema.filter((item) => item.advanced);
+  const presetEntries = Object.keys(data.presets || {});
+
+  const renderParam = (item: ProjectParamSchemaItem) => (
+    <ParamRow
+      key={item.key}
+      item={item}
+      value={data.config[item.key]}
+      disabled={busy}
+      onCommit={(v) => void commit({ [item.key]: v }, item.label)}
+    />
+  );
+
+  return (
+    <section className={panelClass}>
+      {/* 顶部：预设 / 恢复默认 / 导入导出 + 操作反馈 */}
+      <div className="flex flex-col gap-snug">
+        <div className="flex items-start justify-between gap-tight flex-wrap">
+          <div className="flex flex-col gap-micro min-w-0">
+            <h3 className="text-body font-semibold text-text-primary">工程参数</h3>
+            <p className="text-caption text-text-muted leading-relaxed">
+              参数按 schema 自动渲染，改动即时写入工程配置并联动组合预估。
+            </p>
+          </div>
+          <div className="flex items-center gap-micro flex-wrap">
+            {presetEntries.map((name) => (
+              <button
+                key={name}
+                type="button"
+                disabled={busy}
+                onClick={() => void usePreset(name, PRESET_LABELS[name] ?? name)}
+                className="ui-btn ui-btn--secondary u-press"
+              >
+                {PRESET_LABELS[name] ?? name}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void resetDefaults()}
+              className="ui-btn ui-btn--secondary u-press"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              恢复默认
+            </button>
+            <button
+              type="button"
+              onClick={exportConfig}
+              className="ui-btn ui-btn--secondary u-press"
+            >
+              <Download className="w-3.5 h-3.5" />
+              导出配置
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              className="ui-btn ui-btn--secondary u-press"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              导入配置
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importConfig(file);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+        {importInfo && <span className="text-micro text-text-muted">{importInfo}</span>}
+        {status.text && (
+          <div
+            className={`px-snug py-tight rounded-md border flex items-center gap-tight text-caption ${
+              status.kind === 'error'
+                ? 'bg-status-error/10 border-status-error/30 text-status-error'
+                : status.kind === 'ok'
+                  ? 'bg-status-success/10 border-status-success/20 text-status-success'
+                  : 'bg-surface-base border-border-subtle text-text-muted'
+            }`}
+          >
+            {status.kind === 'idle' && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+            <span className="leading-relaxed break-all">{status.text}</span>
+          </div>
+        )}
+      </div>
+
+      {/* API Key：只回显掩码，保存走 setLlmKey */}
+      <div className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-tight">
+        <div className="flex items-center gap-micro">
+          <KeyRound className="w-4 h-4 text-brand-primary" />
+          <span className="text-caption font-semibold text-text-primary">API Key</span>
+        </div>
+        <p className="text-micro text-text-muted leading-relaxed">{KEY_SAFETY_HINT}</p>
+        <div className="flex items-center gap-tight flex-wrap">
+          <span className="text-caption text-text-muted font-mono shrink-0">
+            当前：{keyMasked || '未设置'}
+          </span>
+          <input
+            type="password"
+            className="ui-field flex-1 min-w-[160px] font-mono"
+            value={keyDraft}
+            onChange={(e) => setKeyDraft(e.target.value)}
+            placeholder="输入新的 Key（留空保存可清除）"
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            disabled={keyBusy}
+            onClick={() => void saveKey()}
+            className="ui-btn ui-btn--primary u-press"
+          >
+            {keyBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            保存 Key
+          </button>
+        </div>
+      </div>
+
+      {/* 按 group 分区渲染非高级参数 */}
+      {data.groups.map((group) => {
+        const items = normalItems.filter((item) => item.group === group);
+        if (items.length === 0) return null;
+        return (
+          <div key={group} className="flex flex-col gap-snug">
+            <div className="flex items-center gap-tight">
+              <span className="text-caption font-semibold text-text-primary shrink-0">{group}</span>
+              <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
+            </div>
+            <div className="grid grid-cols-1 gap-snug">{items.map(renderParam)}</div>
+          </div>
+        );
+      })}
+
+      {/* advanced 项统一收进折叠区 */}
+      {advancedItems.length > 0 && (
+        <div className="flex flex-col gap-snug">
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((prev) => !prev)}
+            className="flex items-center gap-micro text-caption font-semibold text-text-primary u-press self-start"
+          >
+            {advancedOpen ? (
+              <ChevronDown className="w-4 h-4" />
+            ) : (
+              <ChevronRight className="w-4 h-4" />
+            )}
+            高级参数
+            <span className="text-micro text-text-muted font-normal">
+              （{advancedItems.length} 项）
+            </span>
+          </button>
+          {advancedOpen && (
+            <div className="grid grid-cols-1 gap-snug">{advancedItems.map(renderParam)}</div>
+          )}
+        </div>
+      )}
+
+      {/* 页签底部：实时组合预估 + warnings */}
+      <div className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-tight">
+        <div className="flex items-center justify-between gap-tight">
+          <span className="text-caption font-semibold text-text-primary">组合预估</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void refreshEstimate()}
+            className="u-press flex items-center gap-micro text-micro text-text-muted hover:text-brand-primary transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            刷新
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-tight gap-y-micro text-caption text-text-secondary">
+          <span>共 <b className="text-text-primary u-num">{estimate?.total ?? 0}</b> 条</span>
+          <span className="text-border-strong">/</span>
+          <span>前 N 集开头 <b className="text-text-primary u-num">{estimate?.headQuota ?? 0}</b> 条</span>
+          <span className="text-border-strong">/</span>
+          <span>其余 <b className="text-text-primary u-num">{estimate?.tailQuota ?? 0}</b> 条</span>
+          <span className="text-border-strong">/</span>
+          <span>可用组合 <b className="text-text-primary u-num">{estimate?.available ?? 0}</b></span>
+        </div>
+        {estimate && estimate.warnings.length > 0 && (
+          <ul className="flex flex-col gap-micro text-micro text-status-warning">
+            {estimate.warnings.map((w, i) => (
+              <li key={i}>— {w}</li>
+            ))}
+          </ul>
+        )}
+        {!estimate && (
+          <span className="text-micro text-text-muted">
+            暂无组合预估：请先运行产线并完成 AI 高光识别。
+          </span>
+        )}
+      </div>
+
+      {noticeBar}
+    </section>
+  );
+}
+
+/** 单个 schema 参数的控件：type 决定形态，hint / risk 作说明与警示 */
+function ParamRow({
+  item,
+  value,
+  disabled,
+  onCommit,
+}: {
+  item: ProjectParamSchemaItem;
+  value: number | string | boolean | undefined;
+  disabled: boolean;
+  onCommit: (v: number | string | boolean) => void;
+}) {
+  // number / string 用 defaultValue + key；外部值变化（预设 / 导入 / 夹取回写）时重新挂载同步
+  const valueKey = `${item.key}:${String(value)}`;
+
+  return (
+    <div className="bg-surface-base border border-border-subtle rounded-md p-snug flex flex-col gap-micro">
+      <div className="flex items-center justify-between gap-tight">
+        <label className={LABEL_CLASS}>{item.label}</label>
+        {item.unit && <span className="text-micro text-text-muted font-mono">{item.unit}</span>}
+      </div>
+
+      {item.type === 'boolean' && (
+        <div className="flex items-center gap-snug">
+          <Toggle
+            checked={Boolean(value)}
+            onChange={(checked) => onCommit(checked)}
+            label={item.label}
+            disabled={disabled}
+          />
+          <span className="text-micro text-text-muted">{value ? '已开启' : '已关闭'}</span>
+        </div>
+      )}
+
+      {item.type === 'enum' && (
+        <div className="ui-segment flex-wrap">
+          {(item.options ?? []).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={disabled}
+              aria-pressed={String(value) === opt.value}
+              onClick={() => onCommit(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {item.type === 'number' && (
+        <input
+          key={valueKey}
+          type="number"
+          className="ui-field u-num"
+          min={item.min}
+          max={item.max}
+          step={item.step}
+          defaultValue={String(value ?? item.default)}
+          disabled={disabled}
+          onBlur={(e) => {
+            const raw = e.target.value;
+            const n = Number(raw);
+            if (raw !== '' && Number.isFinite(n) && n !== Number(value ?? item.default)) {
+              onCommit(n);
+            } else if (raw === '' || !Number.isFinite(n)) {
+              e.target.value = String(value ?? item.default);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+      )}
+
+      {item.type === 'string' && (
+        <input
+          key={valueKey}
+          type="text"
+          className="ui-field"
+          defaultValue={String(value ?? item.default)}
+          disabled={disabled}
+          placeholder={item.label}
+          onBlur={(e) => {
+            if (e.target.value !== String(value ?? item.default)) onCommit(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+      )}
+
+      {item.hint && (
+        <span className="text-micro text-text-muted leading-relaxed">{item.hint}</span>
+      )}
+      {item.risk && (
+        <span className="flex items-start gap-micro text-micro text-status-warning leading-relaxed">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-micro" />
+          {item.risk}
+        </span>
+      )}
     </div>
   );
 }

@@ -58,6 +58,7 @@ export interface MediaProbeResult {
   durationText?: string;
   width?: number;
   height?: number;
+  /** ffprobe 实测比值描述(如 ≈1.74:1);不是 16:9/9:16 二元画幅标签 */
   aspect?: string;
   widthHeightText?: string;
   fps?: number;
@@ -233,12 +234,18 @@ export interface PreflightItem {
   label: string;
   status: PreflightStatus;
   detail: string;
+  /** 依赖产线产物但产物缺失 = 未判定(warn),不是失败 */
+  unrun?: boolean;
 }
 
-/** desktop:pipeline-preflight 结果:10 项实算 + 聚合;缺数据项折 warn/fail,绝不造 pass */
+/** desktop:pipeline-preflight 结果:10 项实算 + 聚合;缺数据折 warn+unrun,绝不造 pass */
 export interface PreflightReport {
   items: PreflightItem[];
   summary: { pass: number; warn: number; fail: number; worst: PreflightStatus };
+  /** not-run:产线未跑 / 产物整体缺失;ready:已可判定 */
+  runState: 'not-run' | 'ready';
+  /** 未判定项数(不参与 worst,也不阻断) */
+  unrunCount: number;
 }
 
 export interface DesktopEnvCheckOptions {
@@ -324,6 +331,100 @@ export interface DesktopMediaUrlResult {
   reason?: string;
 }
 
+/** 参数中心 schema 项，设置面板按此自动渲染控件 */
+export interface ProjectParamSchemaItem {
+  key: string;
+  group: string;
+  label: string;
+  type: 'number' | 'boolean' | 'string' | 'enum';
+  default: number | string | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: { value: string; label: string }[];
+  advanced?: boolean;
+  target?: string | null;
+  hint?: string;
+  risk?: string;
+}
+
+export interface ProjectConfigResponse {
+  config: Record<string, number | string | boolean>;
+  schema: ProjectParamSchemaItem[];
+  groups: string[];
+  presets: Record<string, Record<string, number | string | boolean>>;
+}
+
+/** AI 标记点：时间码一律来自 subs_abs.tsv 实测，LLM 不产时间码 */
+export interface AiPoint {
+  point_id: string;
+  episode: number;
+  sub_index: number;
+  start_ms: number;
+  end_ms: number;
+  type: 'highlight' | 'hook';
+  score: number;
+  description: string;
+  tag: string;
+  content?: string;
+  narration_candidates?: string[];
+  assigned_narration?: string;
+  end_point_reason?: string;
+  hook_type?: string;
+  source?: 'ai' | 'manual';
+}
+
+export interface AiAnalyzeResult {
+  ok: boolean;
+  used: boolean;
+  reason: string;
+  points: AiPoint[];
+  cacheHit: boolean;
+  warnings: string[];
+}
+
+export interface ComboItem {
+  no: number;
+  startMs: number;
+  endMs: number;
+  startEpisode: number;
+  endEpisode: number;
+  openType: string;
+  endType: string;
+  narration?: string;
+}
+
+export interface ComboEstimate {
+  total: number;
+  available: number;
+  headQuota: number;
+  tailQuota: number;
+  warnings: string[];
+  combos: ComboItem[];
+}
+
+export interface LlmTestResult {
+  ok: boolean;
+  message: string;
+  models: string[];
+}
+
+export interface SampleFrame {
+  no: number;
+  ok: boolean;
+  at?: number;
+  episode?: number;
+  url?: string;
+  reason?: string;
+}
+
+export interface SampleFramesResult {
+  ok: boolean;
+  reason: string;
+  frames: SampleFrame[];
+}
+
 export interface DesktopBridge {
   platform: string;
   initialConfig: DesktopConfig | null;
@@ -358,6 +459,24 @@ export interface DesktopBridge {
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;
+  /** 参数中心：读配置+schema、按 patch 更新、套用预设 */
+  getProjectConfig(): Promise<ProjectConfigResponse>;
+  setProjectConfig(patch: Record<string, unknown>): Promise<ProjectConfigResponse>;
+  applyPreset(name: string): Promise<ProjectConfigResponse>;
+  /** AI 分析：跑本地 LLM 链，失败降级并返回如实状态 */
+  aiAnalyze(): Promise<AiAnalyzeResult>;
+  /** 工作台读写标记点（人工增删改、换一句旁白） */
+  getAiPoints(): Promise<AiPoint[]>;
+  setAiPoints(points: AiPoint[]): Promise<boolean>;
+  /** 组合器实时预估：数量/时长/前 N 集权重联动 */
+  comboEstimate(): Promise<ComboEstimate>;
+  /** API Key 只存主进程独立文件，不进 config/spec/日志/快照；读回只有掩码 */
+  getLlmKeyMasked(): Promise<string>;
+  setLlmKey(key: string): Promise<{ ok: boolean; masked: string; error?: string }>;
+  /** 真实连接测试：拉取端点 /models 列表并核对模型名 */
+  llmTest(payload?: { baseUrl?: string; modelId?: string }): Promise<LlmTestResult>;
+  /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */
+  sampleFrames(opts?: { count?: number }): Promise<SampleFramesResult>;
 }
 
 declare global {

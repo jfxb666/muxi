@@ -80,7 +80,7 @@ function DesktopShell() {
 
   useEffect(() => {
     const label = PAGE_LABEL[page];
-    document.title = `幕析 — ${label}`;
+    document.title = `MUXI — ${label}`;
     desktop?.setPage(page);
   }, [page]);
 

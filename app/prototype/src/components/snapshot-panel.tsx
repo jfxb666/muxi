@@ -3,6 +3,7 @@ import { Dialog } from 'radix-ui';
 import { useAppStore } from '../stores/app.store';
 import { useSnapshotStore } from '../stores/snapshot.store';
 import { useStartStore } from '../stores/start.store';
+import { buildSnapshotPreflightField } from '../utils/snapshot-payload';
 import { PathText } from './ui/path-text';
 import {
   AlertTriangle,
@@ -33,6 +34,9 @@ const ARTIFACT_LABEL: Record<ArtifactKey, string> = {
   table: '切点表',
   report: '建稿报告',
 };
+
+/** 快照目前未关联预检报告产物;接上真实报告后传入即可,绝不写死兜底结论 */
+const SNAPSHOT_PREFLIGHT_REPORT = null;
 
 const downloadText = (fileName: string, content: string, mime = 'text/plain;charset=utf-8') => {
   const blob = new Blob([content], { type: mime });
@@ -96,7 +100,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
         version: activeSnapshot.versionLabel,
         acceptance: activeSnapshot.report,
         timeline: { tracks: cuts.length, endings: new Set(cuts.map((c) => c.endingName)).size },
-        preflight: '4 警告已按兜底执行（混档对齐裁切 / 片尾留边 / BGM 集不可收口 / 帧率统一时间基）',
+        preflight: buildSnapshotPreflightField(SNAPSHOT_PREFLIGHT_REPORT),
         snapshotState: activeSnapshot.state,
       },
       null,

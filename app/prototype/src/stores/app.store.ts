@@ -41,6 +41,7 @@ interface AppStoreState {
 
   // 导入页 4 步向导
   importStep: 1 | 2 | 3 | 4;
+  /** 历史模板/设计基准的二元档位,仅作状态兼容;素材画布与预览比例已改为实测,不受此限制 */
   canvasSize: '1280×720' | '854×480';
   copyrightConfirmed: boolean;
 

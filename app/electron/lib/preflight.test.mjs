@@ -283,15 +283,19 @@ describe('res-mix 分辨率混档', () => {
     assert.ok(!item.detail.includes('对齐裁切'));
   });
 
-  it('fail:offsets 缺失 / 全部未探测到分辨率 → 无探测数据', () => {
+  it('unrun:offsets 缺失 / 全部未探测到分辨率 → 未运行,不判 fail', () => {
     const noOffsets = goodInput();
     noOffsets.artifacts.offsets = null;
-    assert.equal(statusOf(computePreflight(noOffsets), 'res-mix'), 'fail');
+    const noOffsetsItem = itemOf(computePreflight(noOffsets), 'res-mix');
+    assert.equal(noOffsetsItem.status, 'warn');
+    assert.equal(noOffsetsItem.unrun, true);
+    assert.match(noOffsetsItem.detail, /未运行/);
 
     const noDims = goodInput();
     noDims.artifacts.offsets.files = [file(1, null, null, 25)];
     const item = itemOf(computePreflight(noDims), 'res-mix');
-    assert.equal(item.status, 'fail');
+    assert.equal(item.status, 'warn');
+    assert.equal(item.unrun, true);
     assert.ok(item.detail.includes('数据缺失'));
   });
 });
@@ -416,11 +420,13 @@ describe('fps-mix 帧率不一致', () => {
     assert.ok(item.detail.includes('源片时间码'));
   });
 
-  it('fail:offsets 缺失 → 无探测数据', () => {
+  it('unrun:offsets 缺失 → 未运行,不判 fail', () => {
     const input = goodInput();
     input.artifacts.offsets = null;
-    const report = computePreflight(input);
-    assert.equal(statusOf(report, 'fps-mix'), 'fail');
+    const item = itemOf(computePreflight(input), 'fps-mix');
+    assert.equal(item.status, 'warn');
+    assert.equal(item.unrun, true);
+    assert.match(item.detail, /未运行/);
   });
 });
 
@@ -557,12 +563,14 @@ describe('dup-endings 结尾句重复', () => {
     assert.ok(item.detail.includes('无结尾句数据'));
   });
 
-  it('fail:plan 缺失 → 无切点(数据缺失)', () => {
+  it('unrun:plan 缺失 → 未运行,不判 fail', () => {
     const input = goodInput();
     input.artifacts.plan = null;
     const item = itemOf(computePreflight(input), 'dup-endings');
-    assert.equal(item.status, 'fail');
-    assert.ok(item.detail.includes('无切点'));
+    assert.equal(item.status, 'warn');
+    assert.equal(item.unrun, true);
+    assert.match(item.detail, /未运行/);
+    assert.ok(item.detail.includes('数据缺失'));
   });
 });
 
@@ -600,14 +608,18 @@ describe('overlap 相邻切点重叠', () => {
     assert.ok(item.detail.includes('65%'));
   });
 
-  it('fail:plan 缺失 / 0 行 → 无切点;单行 pass', () => {
+  it('unrun:plan 缺失 / 0 行不判 fail;单行 pass', () => {
     const noPlan = goodInput();
     noPlan.artifacts.plan = null;
-    assert.equal(statusOf(computePreflight(noPlan), 'overlap'), 'fail');
+    const noPlanItem = itemOf(computePreflight(noPlan), 'overlap');
+    assert.equal(noPlanItem.status, 'warn');
+    assert.equal(noPlanItem.unrun, true);
 
     const empty = goodInput();
     empty.artifacts.plan.rows = [];
-    assert.equal(statusOf(computePreflight(empty), 'overlap'), 'fail');
+    const emptyItem = itemOf(computePreflight(empty), 'overlap');
+    assert.equal(emptyItem.status, 'warn');
+    assert.equal(emptyItem.unrun, true);
 
     const single = goodInput();
     single.artifacts.plan.rows = [row(1, 0, 60, 't1', '唯一结尾')];
@@ -658,7 +670,9 @@ describe('tail-reuse 片尾复用率', () => {
 
     const noPlan = goodInput();
     noPlan.artifacts.plan = null;
-    assert.equal(statusOf(computePreflight(noPlan), 'tail-reuse'), 'fail');
+    const noPlanItem = itemOf(computePreflight(noPlan), 'tail-reuse');
+    assert.equal(noPlanItem.status, 'warn');
+    assert.equal(noPlanItem.unrun, true);
   });
 });
 
@@ -840,28 +854,31 @@ describe('summary 聚合', () => {
   });
 });
 
-describe('输入缺失兜底:不抛、不造 pass', () => {
-  it('全空输入(computePreflight(undefined / {}))→ 10 项且全为 warn/fail', () => {
+describe('输入缺失兜底:不抛、不造 pass、不误判为失败', () => {
+  it('全空输入 → 10 项全为 warn,标记尚未运行产线,绝不误判为 fail', () => {
     for (const input of [undefined, {}, null]) {
       const report = computePreflight(input);
       assert.equal(report.items.length, 10);
+      assert.equal(report.runState, 'not-run');
+      assert.equal(report.summary.fail, 0);
+      assert.equal(report.summary.pass, 0);
+      assert.equal(report.summary.worst, 'warn');
+      // 只有 5 项依赖产线产物(offsets/plan);环境/片尾项缺失另按 warn 如实说明
+      assert.equal(report.unrunCount, 5);
       for (const item of report.items) {
-        assert.ok(
-          item.status === 'warn' || item.status === 'fail',
-          `${item.id} 不该是 ${item.status}`,
-        );
+        assert.notEqual(item.status, 'fail', `${item.id} 不该是 ${item.status}`);
         assert.equal(typeof item.detail, 'string');
         assert.ok(item.detail.length > 0);
       }
-      assert.equal(report.summary.worst, 'fail');
-      assert.equal(report.summary.pass, 0);
     }
   });
 
   it('artifacts.ok=false(尚未运行产线)同全空处理', () => {
     const report = computePreflight({ artifacts: { ok: false, error: '尚未运行产线' } });
     assert.equal(report.items.length, 10);
+    assert.equal(report.runState, 'not-run');
     assert.equal(report.summary.pass, 0);
+    assert.equal(report.summary.fail, 0);
     assert.ok(itemOf(report, 'res-mix').detail.includes('数据缺失'));
   });
 
@@ -910,5 +927,64 @@ describe('输入缺失兜底:不抛、不造 pass', () => {
       assert.equal(item.status, 'fail');
       assert.ok(item.detail.includes('内部异常'));
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E-1510 保护:修「数据缺失误判为失败」时,真实业务红线必须仍然阻断
+// ---------------------------------------------------------------------------
+
+describe('E-1510 保护:真实失败仍阻断', () => {
+  it('草稿目录不可写 → fail', () => {
+    const input = goodInput();
+    input.envBits = envBitsOf({ draftWritable: { ok: false, error: '只读' } });
+    assert.equal(statusOf(computePreflight(input), 'draft-writable'), 'fail');
+  });
+
+  it('磁盘不足 → fail', () => {
+    const input = goodInput();
+    input.envBits = envBitsOf({ disk: { freeGb: 0.5 } });
+    assert.equal(statusOf(computePreflight(input), 'disk'), 'fail');
+  });
+
+  it('结尾句真重复 → fail', () => {
+    const input = goodInput();
+    input.artifacts.plan.rows = [
+      row(1, 0, 60, 't1', '同一句'),
+      row(2, 60, 120, 't2', '同一句'),
+    ];
+    assert.equal(statusOf(computePreflight(input), 'dup-endings'), 'fail');
+  });
+
+  it('相邻重叠 80% → fail', () => {
+    const input = goodInput();
+    input.artifacts.plan.rows = [
+      row(1, 0, 100, 't1', '结尾一'),
+      row(2, 20, 120, 't2', '结尾二'),
+    ];
+    assert.equal(statusOf(computePreflight(input), 'overlap'), 'fail');
+  });
+
+  it('片尾复用 >8 → fail', () => {
+    const input = goodInput();
+    input.artifacts.plan.rows = Array.from({ length: 10 }, (_, i) =>
+      row(i + 1, i * 60, (i + 1) * 60, 't1', `结尾句${i}`),
+    );
+    assert.equal(statusOf(computePreflight(input), 'tail-reuse'), 'fail');
+  });
+
+  it('整集全是 BGM → fail', () => {
+    const input = goodInput();
+    input.coverage.all_bgm = true;
+    assert.equal(statusOf(computePreflight(input), 'bgm-sets'), 'fail');
+  });
+
+  it('真实失败时 runState 为 ready 且 summary.fail>0', () => {
+    const input = goodInput();
+    input.envBits = envBitsOf({ disk: { freeGb: 0.5 } });
+    const report = computePreflight(input);
+    assert.equal(report.runState, 'ready');
+    assert.ok(report.summary.fail > 0);
+    assert.equal(report.summary.worst, 'fail');
   });
 });

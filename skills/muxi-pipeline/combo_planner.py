@@ -1,0 +1,307 @@
+# -*- coding: utf-8 -*-
+"""组合器：高光池 × 钩子池 → 成片窗口 / 实时预估 / 产线修正指令。
+
+设计口径（05 方案 §5.8 / §5.10）：
+  * 成片数量与每条时长由用户自由填，不写死 20 条 / 2-5 分钟。
+  * 「前 N 集占比」只约束【片头起点】落在前 N 集，止点从全剧钩子池自由取。
+  * 一条成片 = 全剧绝对秒长轴上的连续区间 [start, end]（H8，不跳段拼接）。
+  * 时间码来自 ai_highlight.json（回查 subs_abs.tsv 实测值），LLM 不产时间码。
+
+两种模式：
+  --estimate  写 combo_estimate.json，供设置面板实时显示「共 N 条 / 配额」
+  --plan      额外写 combo_plan.json（含 start_fix / end_fix），供 run_pipeline 注入
+              auto_planner.build_plan(corrections=...)。不改动 auto_planner 本体。
+
+纯标准库，不依赖第三方包。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+# CLI 直跑（没经过主进程）时的兜底默认值；正式链路以 work/project.json 为准
+FALLBACK_CONFIG = {
+    "quantityMode": "custom", "customQuantity": 20,
+    "minTotal": 120, "maxTotal": 300,
+    "preferMode": "rich", "headRangeEpisodes": 20, "headSharePct": 70,
+    "openPerHead": 2, "endMatch": "smart", "avoidSimilar": True,
+    "firstEpisodeExtra": 3, "maxOverlapPct": 65,
+}
+
+
+def load_config(config_path: Path, work: Path) -> dict:
+    cfg = dict(FALLBACK_CONFIG)
+    source = config_path if config_path and config_path.exists() else work / "project.json"
+    if source and Path(source).exists():
+        try:
+            with open(source, encoding="utf-8") as fp:
+                cfg.update(json.load(fp) or {})
+        except (OSError, ValueError):
+            pass
+    # 类型与范围兜底，避免坏配置让产线崩
+    for key, default in FALLBACK_CONFIG.items():
+        if isinstance(default, (int, float)) and not isinstance(default, bool):
+            try:
+                cfg[key] = float(cfg[key])
+            except (TypeError, ValueError):
+                cfg[key] = default
+    if float(cfg["minTotal"]) > float(cfg["maxTotal"]):
+        cfg["minTotal"], cfg["maxTotal"] = cfg["maxTotal"], cfg["minTotal"]
+    cfg["headSharePct"] = max(0.0, min(100.0, float(cfg["headSharePct"])))
+    cfg["headRangeEpisodes"] = max(1, int(float(cfg["headRangeEpisodes"])))
+    cfg["openPerHead"] = max(1, int(float(cfg["openPerHead"])))
+    cfg["firstEpisodeExtra"] = max(0, int(float(cfg["firstEpisodeExtra"])))
+    return cfg
+
+
+def load_points(work: Path) -> list[dict]:
+    path = work / "ai_highlight.json"
+    if not path.exists():
+        return []
+    try:
+        with open(path, encoding="utf-8") as fp:
+            data = json.load(fp) or {}
+    except (OSError, ValueError):
+        return []
+    points = data.get("points") if isinstance(data, dict) else data
+    out = []
+    for p in points or []:
+        if not isinstance(p, dict):
+            continue
+        try:
+            out.append({
+                "point_id": str(p.get("point_id") or ""),
+                "episode": int(p.get("episode") or 0),
+                "start_ms": float(p.get("start_ms") or 0),
+                "end_ms": float(p.get("end_ms") or 0),
+                "type": "hook" if p.get("type") == "hook" else "highlight",
+                "score": float(p.get("score") or 0),
+                "description": str(p.get("description") or ""),
+                "content": str(p.get("content") or ""),
+                "tag": str(p.get("tag") or ""),
+                "narration_candidates": list(p.get("narration_candidates") or []),
+                "assigned_narration": str(p.get("assigned_narration") or ""),
+                "end_point_reason": str(p.get("end_point_reason") or ""),
+                "hook_type": str(p.get("hook_type") or ""),
+            })
+        except (TypeError, ValueError):
+            continue
+    return [p for p in out if p["end_ms"] > p["start_ms"] >= 0]
+
+
+def _narration_of(point: dict) -> str:
+    if point.get("assigned_narration"):
+        return point["assigned_narration"]
+    candidates = point.get("narration_candidates") or []
+    return candidates[0] if candidates else ""
+
+
+def _end_candidates(highs: list[dict], hooks: list[dict]) -> list[dict]:
+    """止点池：优先 AI 钩子点；钩子不足时用高光点的结束时间兜底（真实候选，不造假）。"""
+    if hooks:
+        return hooks
+    return [dict(h, type="highlight_fallback") for h in highs]
+
+
+def _pair_for(start: dict, ends: list[dict], cfg: dict, used_pairs: set) -> list[dict]:
+    min_ms = float(cfg["minTotal"]) * 1000.0
+    max_ms = float(cfg["maxTotal"]) * 1000.0
+    found = []
+    for end in ends:
+        gap = end["end_ms"] - start["start_ms"]
+        if not (min_ms <= gap <= max_ms):
+            continue
+        key = (start["point_id"], end["point_id"])
+        if key in used_pairs:
+            continue
+        found.append({
+            "gap": gap,
+            "score": float(end.get("score") or 0) + float(start.get("score") or 0),
+            "end": end,
+        })
+    if cfg.get("endMatch") == "nearest":
+        found.sort(key=lambda x: x["gap"])
+    else:
+        found.sort(key=lambda x: (-x["score"], x["gap"]))
+    return found[: max(1, int(float(cfg["openPerHead"])))]
+
+
+def build_combos(cfg: dict, points: list[dict]) -> dict:
+    warnings: list[str] = []
+    highs = sorted([p for p in points if p["type"] == "highlight"],
+                   key=lambda p: (p["start_ms"], -p["score"]))
+    hooks = sorted([p for p in points if p["type"] == "hook"],
+                   key=lambda p: (p["end_ms"], -p["score"]))
+    ends = _end_candidates(highs, hooks)
+
+    if not highs:
+        return {
+            "total": 0, "available": 0, "head_quota": 0, "tail_quota": 0,
+            "warnings": ["没有可用高光开头：请先跑产线并执行 AI 识别高光/钩子。"],
+            "combos": [], "corrections": {"start_fix": {}, "end_fix": {}},
+        }
+    if not ends:
+        warnings.append("没有可用钩子止点，成片将沿用机制级止点。")
+
+    min_ms = float(cfg["minTotal"]) * 1000.0
+    max_ms = float(cfg["maxTotal"]) * 1000.0
+    boundary = int(float(cfg["headRangeEpisodes"]))
+
+    # 每个起点的可用配对（先全量算，供「可用组合数」与配额分配）
+    pool: dict[str, list[dict]] = {}
+    for h in highs:
+        pairs = _pair_for(h, ends, cfg, set())
+        if pairs:
+            pool[h["point_id"]] = pairs
+    available = sum(len(v) for v in pool.values())
+    if available == 0:
+        warnings.append(
+            "当前时长区间 %.0f–%.0f 秒内没有任何「起点→止点」可用组合；"
+            "请放宽时长或补充标记点。" % (min_ms / 1000, max_ms / 1000))
+
+    target = int(float(cfg["customQuantity"]))
+    if cfg.get("quantityMode") == "max":
+        target = available
+    target = max(0, target)
+    if target > available:
+        warnings.append("指定 %d 条超过可用组合 %d 条，已自动夹到上限。" % (target, available))
+        target = available
+
+    pct = float(cfg["headSharePct"]) / 100.0
+    head_quota = min(target, int(math.floor(target * pct + 0.5)))
+    tail_quota = target - head_quota
+
+    head_ids = [h for h in highs if h["episode"] <= boundary and h["point_id"] in pool]
+    tail_ids = [h for h in highs if h["episode"] > boundary and h["point_id"] in pool]
+
+    used_pairs: set = set()
+    combos: list[dict] = []
+
+    def take(candidates: list[dict], quota: int, bucket_name: str) -> int:
+        taken = 0
+        # 轮转取，保证「每个开头 N 条」与起点分散，不把配额全压在一个高光上
+        round_no = 0
+        while taken < quota:
+            progressed = False
+            for start in candidates:
+                if taken >= quota:
+                    break
+                pairs = _pair_for(start, ends, cfg, used_pairs)
+                if round_no < len(pairs):
+                    chosen = pairs[round_no]
+                    used_pairs.add((start["point_id"], chosen["end"]["point_id"]))
+                    end = chosen["end"]
+                    combos.append({
+                        "no": len(combos) + 1,
+                        "startMs": int(round(start["start_ms"])),
+                        "endMs": int(round(end["end_ms"])),
+                        "startEpisode": start["episode"],
+                        "endEpisode": end["episode"],
+                        "openType": "highlight",
+                        "endType": "hook" if end.get("type") == "hook" else "highlight_fallback",
+                        "pointId": start["point_id"],
+                        "narration": _narration_of(start),
+                        "bucket": bucket_name,
+                    })
+                    taken += 1
+                    progressed = True
+            round_no += 1
+            if not progressed:
+                break
+        return taken
+
+    got_head = take(head_ids, head_quota, "head")
+    if got_head < head_quota:
+        shortage = head_quota - got_head
+        filled = take(tail_ids, shortage, "head_overflow_tail")
+        warnings.append("前 %d 集只有 %d 条可用开头，最多占 %.0f%%%s。"
+                        % (boundary, got_head, (got_head / target * 100) if target else 0,
+                           "，%d 条由后续集补齐" % filled if filled else "，已按实际可用分配"))
+    got_tail = take(tail_ids, tail_quota, "tail")
+    if got_tail < tail_quota:
+        shortage = tail_quota - got_tail
+        # 后面集不够时，允许用前段剩余补，并如实说明（不硬凑不存在的组合）
+        extra = take(head_ids, shortage, "head_overflow")
+        if extra:
+            warnings.append("第 %d 集之后可用开头不足，%d 条由前 %d 集补齐。"
+                            % (boundary, extra, boundary))
+
+    # S2：第一集额外组合
+    extra_count = int(float(cfg["firstEpisodeExtra"]))
+    if extra_count > 0 and target > 0:
+        first_eps = [h for h in head_ids if h["episode"] == 1]
+        if first_eps:
+            added = take(first_eps, extra_count, "s2")
+            if added:
+                warnings.append("第一集额外组合 %d 条（S2）。" % added)
+
+    # 规避相似：同起点连续重复时丢弃重复项
+    if cfg.get("avoidSimilar") and combos:
+        seen_starts: set = set()
+        filtered = []
+        for c in combos:
+            if c["startMs"] in seen_starts and c["bucket"] not in ("s2",):
+                continue
+            seen_starts.add(c["startMs"])
+            filtered.append(c)
+        if len(filtered) < len(combos):
+            warnings.append("规避相似：丢弃 %d 条同起点重复组合。" % (len(combos) - len(filtered)))
+        combos = filtered
+
+    for i, c in enumerate(combos, 1):
+        c["no"] = i
+
+    # 产线修正指令：绝对秒。auto_planner.plan_windows 直接把 start_fix 当 hint，
+    # end_fix 当止点下限；04 音频终审仍会硬复核，LLM/组合器绕不过。
+    corrections = {
+        "start_fix": {str(c["no"]): c["startMs"] / 1000.0 for c in combos},
+        "end_fix": {str(c["no"]): c["endMs"] / 1000.0 for c in combos},
+    }
+    return {
+        "total": len(combos),
+        "available": available,
+        "head_quota": got_head,
+        "tail_quota": got_tail,
+        "warnings": warnings,
+        "combos": combos,
+        "corrections": corrections,
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="高光/钩子组合器")
+    ap.add_argument("--work", required=True, help="产线 workDir")
+    ap.add_argument("--config", default="", help="参数中心 project.json")
+    ap.add_argument("--estimate", action="store_true", help="只写预估结果")
+    ap.add_argument("--plan", action="store_true", help="写产线修正指令")
+    args = ap.parse_args(argv)
+
+    work = Path(args.work).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    cfg = load_config(Path(args.config) if args.config else None, work)
+    points = load_points(work)
+    result = build_combos(cfg, points)
+
+    estimate = {k: result[k] for k in
+                ("total", "available", "head_quota", "tail_quota", "warnings", "combos")}
+    with open(work / "combo_estimate.json", "w", encoding="utf-8") as fp:
+        json.dump(estimate, fp, ensure_ascii=False, indent=2)
+    if args.plan:
+        with open(work / "combo_plan.json", "w", encoding="utf-8") as fp:
+            json.dump({
+                "timelineCount": result["total"],
+                "corrections": result["corrections"],
+                "combos": result["combos"],
+                "warnings": result["warnings"],
+            }, fp, ensure_ascii=False, indent=2)
+    if args.estimate:
+        print(json.dumps(estimate, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

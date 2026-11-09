@@ -53,6 +53,18 @@ contextBridge.exposeInMainWorld('desktop', {
 
   appInfo: () => ipcRenderer.invoke('desktop:app-info'),
 
+  getProjectConfig: () => ipcRenderer.invoke('desktop:project-config-get'),
+  setProjectConfig: (patch) => ipcRenderer.invoke('desktop:project-config-set', patch),
+  applyPreset: (name) => ipcRenderer.invoke('desktop:project-preset', name),
+  aiAnalyze: () => ipcRenderer.invoke('desktop:ai-analyze'),
+  getAiPoints: () => ipcRenderer.invoke('desktop:ai-points-get'),
+  setAiPoints: (points) => ipcRenderer.invoke('desktop:ai-points-set', points),
+  comboEstimate: () => ipcRenderer.invoke('desktop:combo-estimate'),
+  llmTest: (payload) => ipcRenderer.invoke('desktop:llm-test', payload),
+  sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
+  getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
+  setLlmKey: (key) => ipcRenderer.invoke('desktop:llm-key-set', key),
+
   onProgress: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('desktop:progress', handler);

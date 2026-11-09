@@ -10,8 +10,8 @@ export type AiProtocol =
   | 'ollama'
   | 'lmstudio'
   | 'custom';
-/** 连接测试只有三态:AI 模型功能未实现,测试只会如实报「未接」(与 understand.store 口径一致) */
-export type TestOutcome = 'idle' | 'testing' | 'fail';
+/** 连接测试真实调用桌面端 /models；成功/失败都带回具体原因与在线模型列表 */
+export type TestOutcome = 'idle' | 'testing' | 'success' | 'fail';
 export type ModelStatus = 'connected' | 'untested' | 'failed';
 export type ModelPurpose = 'schedule' | 'text' | 'highlight' | 'plot' | 'none';
 export type EndingsAllocation = 'auto' | 'manual';
@@ -52,6 +52,8 @@ export interface SettingsPageState {
   testOutcome: TestOutcome;
   testMessage: string;
   modelListOpen: boolean;
+  /** 端点 /models 真实返回的模型名，替换原写死的示例列表 */
+  endpointModels: string[];
 
   notice: string;
   /** 输出目录可写校验（输入后去抖检查，失败给原因与下一步） */
@@ -81,8 +83,8 @@ export interface SettingsPageState {
   updateModel: (id: string, patch: Partial<ModelConfig>) => void;
   removeModel: (id: string) => void;
   setDefaultModel: (id: string) => void;
-  fetchModelList: () => void;
-  testConnection: () => void;
+  fetchModelList: () => Promise<void>;
+  testConnection: () => Promise<void>;
   setEndingAllocation: (value: EndingsAllocation) => void;
   setOutputDir: (value: string) => void;
   setDraftNamePattern: (value: string) => void;
@@ -145,6 +147,7 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   testOutcome: 'idle',
   testMessage: '',
   modelListOpen: false,
+  endpointModels: [],
 
   notice: '',
   writeCheck: 'idle',
@@ -339,16 +342,44 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
       };
     }),
 
-  fetchModelList: () =>
-    set({ modelListOpen: true, notice: '已拉取该端点的在线模型列表' }),
+  fetchModelList: async () => {
+    set({ modelListOpen: true, notice: '正在拉取该端点的模型列表…' });
+    if (!desktop?.llmTest) {
+      set({ endpointModels: [], notice: '浏览器预览无法拉取模型列表，请在桌面应用内运行。' });
+      return;
+    }
+    const state = get();
+    const model = state.models.find((m) => m.id === state.editingModelId) || state.models[0];
+    try {
+      const res = await desktop.llmTest({ baseUrl: model?.baseUrl, modelId: model?.modelId });
+      set({
+        endpointModels: res.models,
+        notice: res.ok ? `已拉取在线模型列表（${res.models.length} 个）` : res.message,
+      });
+    } catch (error) {
+      set({ endpointModels: [], notice: `拉取模型列表失败：${String((error as Error)?.message || error)}` });
+    }
+  },
 
-  testConnection: () => {
-    // 如实占位（与 understand.store.testAiConnection 同口径）：
-    // AI 模型功能未实现，产线为纯本地，无外部模型调用 —— 不假装握手成功/失败
-    set({
-      testOutcome: 'fail',
-      testMessage: '未接：AI 模型连接测试未实现（产线为纯本地，无外部模型调用）',
-    });
+  testConnection: async () => {
+    set({ testOutcome: 'testing', testMessage: '' });
+    if (!desktop?.llmTest) {
+      set({ testOutcome: 'fail', testMessage: '浏览器预览无法测试连接，请在桌面应用内运行。' });
+      return;
+    }
+    const state = get();
+    const model = state.models.find((m) => m.id === state.editingModelId) || state.models[0];
+    try {
+      const res = await desktop.llmTest({ baseUrl: model?.baseUrl, modelId: model?.modelId });
+      set({
+        testOutcome: res.ok ? 'success' : 'fail',
+        testMessage: res.message,
+        endpointModels: res.models,
+        notice: res.message,
+      });
+    } catch (error) {
+      set({ testOutcome: 'fail', testMessage: `连接测试异常：${String((error as Error)?.message || error)}` });
+    }
   },
 
   setEndingAllocation: (value) => set({ endingAllocation: value }),
