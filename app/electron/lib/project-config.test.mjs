@@ -33,7 +33,8 @@ test('数值按 min/max 夹取，非法值回落默认', () => {
   assert.equal(normalizeValue('customQuantity', 9999), 500);
   assert.equal(normalizeValue('customQuantity', -3), 1);
   assert.equal(normalizeValue('customQuantity', 'abc'), 20);
-  assert.equal(normalizeValue('minTotal', 20), 30);
+  assert.equal(normalizeValue('minTotal', 20), 20, '0–600 内原样保留');
+  assert.equal(normalizeValue('minTotal', -5), 0, '低于下限夹到 0');
 });
 
 test('enum 只接受白名单，非法值回落默认', () => {

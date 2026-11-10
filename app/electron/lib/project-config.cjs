@@ -85,10 +85,10 @@ const PARAM_SCHEMA = [
     target: 'quantityMode' },
   { key: 'customQuantity', group: '成片', label: '指定条数', type: 'number', default: 20, min: 1, max: 500, step: 1, unit: '条',
     target: 'timelineCount', hint: '超过可用组合时自动夹到上限并提示，不硬凑' },
-  { key: 'minTotal', group: '成片', label: '最短时长', type: 'number', default: 120, min: 30, max: 600, step: 10, unit: '秒',
-    target: 'minTotal' },
-  { key: 'maxTotal', group: '成片', label: '最长时长', type: 'number', default: 300, min: 30, max: 600, step: 10, unit: '秒',
-    target: 'maxTotal' },
+  { key: 'minTotal', group: '成片', label: '最短时长', type: 'number', default: 120, min: 0, max: 600, step: 10, unit: '秒',
+    slider: true, target: 'minTotal', hint: '拉拽条 0–10 分钟；常用 2–8 分钟' },
+  { key: 'maxTotal', group: '成片', label: '最长时长', type: 'number', default: 300, min: 0, max: 600, step: 10, unit: '秒',
+    slider: true, target: 'maxTotal', hint: '拉拽条 0–10 分钟；常用 2–8 分钟' },
 
   // ---- 视觉增强（默认全关；开启会偏离草稿结构铁律）----
   { key: 'videoSpeed', group: '视觉增强', label: '视频加速', type: 'enum', default: 'none',
