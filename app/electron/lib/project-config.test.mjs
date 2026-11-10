@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const {
   GROUPS, PARAM_SCHEMA, DEFAULTS, PRESETS,
   normalizeValue, normalizeProjectConfig, buildSpecOverrides, unknownKeys,
+  applyPresetConfig,
 } = require('./project-config.cjs');
 
 test('schema 每项字段完整且 key 唯一', () => {
@@ -100,4 +101,27 @@ test('预设切换整组参数', () => {
 test('unknownKeys 报告导入配置里的未知字段', () => {
   assert.deepEqual(unknownKeys({ customQuantity: 3, bogus: 1, other: 2 }), ['bogus', 'other']);
   assert.deepEqual(unknownKeys({}), []);
+});
+
+test('applyPresetConfig: default 纯重置回 schema 默认', () => {
+  const reset = applyPresetConfig('default');
+  assert.deepEqual(reset, normalizeProjectConfig({}));
+  assert.equal(reset.customQuantity, 20);
+  assert.equal(reset.maxOverlapPct, 65);
+  assert.equal(reset.preferMode, 'rich');
+});
+
+test('applyPresetConfig: count/rich 基于默认而非当前值（整组切换）', () => {
+  const count = applyPresetConfig('count');
+  assert.equal(count.preferMode, 'count');
+  assert.equal(count.quantityMode, 'max');
+  assert.equal(count.avoidSimilar, false);
+  assert.equal(count.customQuantity, 20, ' unspecified 项回到默认，不继承当前值');
+  const rich = applyPresetConfig('rich');
+  assert.equal(rich.preferMode, 'rich');
+  assert.equal(rich.firstEpisodeExtra, 3);
+});
+
+test('applyPresetConfig: 未知名回落 default', () => {
+  assert.deepEqual(applyPresetConfig('bogus'), applyPresetConfig('default'));
 });

@@ -29,7 +29,7 @@ const { applyProbeRoot } = require('./lib/media-root.cjs');
 const { spawn } = require('node:child_process');
 const {
   GROUPS, PARAM_SCHEMA, PRESETS,
-  normalizeProjectConfig, buildSpecOverrides, unknownKeys,
+  normalizeProjectConfig, buildSpecOverrides, unknownKeys, applyPresetConfig,
 } = require('./lib/project-config.cjs');
 
 const APP_NAME = '幕析';
@@ -507,8 +507,7 @@ const registerIpc = () => {
   });
 
   ipcMain.handle('desktop:project-preset', (_event, name) => {
-    const preset = PRESETS[name] || PRESETS.default;
-    const clean = normalizeProjectConfig(preset, getStore().get().project || {});
+    const clean = applyPresetConfig(name);
     getStore().patch({ project: clean });
     ensureProjectJson(workDirOf());
     return projectResponse();

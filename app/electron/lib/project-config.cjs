@@ -190,6 +190,12 @@ function unknownKeys(patch) {
   return Object.keys(patch || {}).filter((k) => !SCHEMA_BY_KEY.has(k));
 }
 
+/** 预设切换：重置回 schema 默认再叠加预设（default 即纯重置）。不继承当前配置。 */
+function applyPresetConfig(name) {
+  const preset = PRESETS[name] || PRESETS.default;
+  return normalizeProjectConfig(preset);
+}
+
 module.exports = {
   GROUPS,
   PARAM_SCHEMA,
@@ -200,4 +206,5 @@ module.exports = {
   normalizeProjectConfig,
   buildSpecOverrides,
   unknownKeys,
+  applyPresetConfig,
 };
