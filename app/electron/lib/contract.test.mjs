@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateSpec, validateResult } from './contract.cjs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { PARAM_SCHEMA } = require('./project-config.cjs');
+const NUMERIC_BY_TARGET = new Map(
+  PARAM_SCHEMA.filter((p) => p.target && p.type === 'number').map((p) => [p.target, p]),
+);
 
 /** 合法 spec(全字段,照 01-启动说明 §3 样例缩写) */
 const baseSpec = () => ({
@@ -152,14 +158,14 @@ test('validateSpec: minTotal ≤ 0 → fail', () => {
   assert.ok(r.errors.some((e) => e.includes('minTotal')));
 });
 
-test('validateSpec: timelineCount 0 / 3.5 / 101 → fail;1 / 100 → pass', () => {
-  for (const bad of [0, 3.5, 101, -5]) {
+test('validateSpec: timelineCount 0 / 3.5 / 501 → fail;1 / 500 → pass（范围来自 schema）', () => {
+  for (const bad of [0, 3.5, 501, -5]) {
     const r = validateSpec({ ...baseSpec(), timelineCount: bad });
     assert.equal(r.ok, false, `timelineCount=${bad} 应 fail`);
     assert.ok(r.errors.some((e) => e.includes('timelineCount')));
   }
   assert.equal(validateSpec({ ...baseSpec(), timelineCount: 1 }).ok, true);
-  assert.equal(validateSpec({ ...baseSpec(), timelineCount: 100 }).ok, true);
+  assert.equal(validateSpec({ ...baseSpec(), timelineCount: 500 }).ok, true);
 });
 
 test('validateSpec: maxOverlapPct 0 / 65 → pass;-1 / 100 → fail', () => {
@@ -344,4 +350,21 @@ test('validateSpec: templateVideo 可选 —— 缺省/空串(不用模板)合�
   const ok = validateSpec({ ...baseSpec(), templateVideo: 'E:/素材/template.mp4' });
   assert.equal(ok.ok, true);
   assert.equal(ok.spec.templateVideo, 'E:/素材/template.mp4');
+});
+
+test('SSOT: validateSpec 补的默认值逐字段 === schema 默认值', () => {
+  const r = validateSpec(minSpec());
+  assert.equal(r.ok, true);
+  for (const field of ['timelineCount', 'minTotal', 'maxTotal', 'maxOverlapPct', 'endPad', 'startLead', 'endingSegmentCount']) {
+    assert.equal(r.spec[field], NUMERIC_BY_TARGET.get(field).default, `${field} 默认值必须来自 schema`);
+  }
+});
+
+test('SSOT: 非关系数值字段 schema 上界通过、上界+step 失败', () => {
+  for (const field of ['timelineCount', 'maxOverlapPct', 'endPad', 'startLead', 'endingSegmentCount']) {
+    const item = NUMERIC_BY_TARGET.get(field);
+    const step = item.step || 1;
+    assert.equal(validateSpec({ ...baseSpec(), [field]: item.max }).ok, true, `${field}=${item.max} 应通过`);
+    assert.equal(validateSpec({ ...baseSpec(), [field]: item.max + step }).ok, false, `${field}=${item.max + step} 应失败`);
+  }
 });

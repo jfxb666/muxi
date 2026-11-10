@@ -103,7 +103,7 @@ const PARAM_SCHEMA = [
     target: 'narrationToDraft', risk: '开启后草稿会多 1 段开头文本层，需同步放宽 text_tracks==0 断言' },
 
   // ---- 高级 ----
-  { key: 'maxOverlapPct', group: '高级', label: '最大重叠率', type: 'number', default: 65, min: 0, max: 100, step: 1, unit: '%',
+  { key: 'maxOverlapPct', group: '高级', label: '最大重叠率', type: 'number', default: 65, min: 0, max: 99, step: 1, unit: '%',
     advanced: true, target: 'maxOverlapPct' },
   { key: 'endPad', group: '高级', label: '句尾静音', type: 'number', default: 0.35, min: 0.35, max: 2, step: 0.05, unit: '秒',
     advanced: true, target: 'endPad', hint: '硬约束下限 0.35s，不得再小' },

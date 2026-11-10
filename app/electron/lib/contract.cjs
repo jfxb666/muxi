@@ -15,26 +15,24 @@ const REQUIRED_STRING_FIELDS = [
   'draftOutputDir',
 ];
 
-/** spec 数值字段的缺省默认值(设计口径:20 条 / 120–300s 含片尾) */
-const NUMERIC_DEFAULTS = {
-  timelineCount: 20,
-  minTotal: 120,
-  maxTotal: 300,
-  maxOverlapPct: 65,
-  endPad: 0.35,
-  startLead: 0.04,
-  endingSegmentCount: 6,
-};
+const { PARAM_SCHEMA } = require('./project-config.cjs');
+
+/** 数值 target 字段 → schema 项（单一真源；默认值与范围都从这里取） */
+const SCHEMA_BY_TARGET = new Map(
+  PARAM_SCHEMA.filter((p) => p.target && p.type === 'number').map((p) => [p.target, p]),
+);
+
+const NUMERIC_FIELDS = [
+  'timelineCount', 'minTotal', 'maxTotal', 'maxOverlapPct', 'endPad', 'startLead', 'endingSegmentCount',
+];
+
+/** spec 数值字段缺省默认值：逐字段取自 schema，不再各写一份 */
+const NUMERIC_DEFAULTS = Object.fromEntries(
+  NUMERIC_FIELDS.map((f) => [f, SCHEMA_BY_TARGET.get(f).default]),
+);
 
 /** 片尾段数常用档(横屏 4 段 / 竖屏 6 段);档外给警告不挡流程 */
 const COMMON_ENDING_SEGMENT_COUNTS = new Set([2, 4, 6, 8]);
-
-/** endPad 硬约束下限:句尾至少 0.35s 静音 */
-const END_PAD_MIN = 0.35;
-
-/** startLead 硬约束区间:起点提前量 (0, 0.05] */
-const START_LEAD_MIN = 0;
-const START_LEAD_MAX = 0.05;
 
 const isMissing = (value) => value === undefined || value === null;
 
@@ -107,27 +105,34 @@ const validateSpec = (spec) => {
   const { timelineCount, minTotal, maxTotal, maxOverlapPct, endPad, startLead, endingSegmentCount } =
     numbers;
 
-  if (!Number.isInteger(timelineCount) || timelineCount < 1 || timelineCount > 100) {
-    errors.push('spec.timelineCount 必须是 1–100 的整数');
+  const rangeOf = (f) => SCHEMA_BY_TARGET.get(f);
+
+  const tc = rangeOf('timelineCount');
+  if (!Number.isInteger(timelineCount) || timelineCount < tc.min || timelineCount > tc.max) {
+    errors.push(`spec.timelineCount 必须是 ${tc.min}–${tc.max} 的整数`);
   }
-  if (minTotal <= 0) {
-    errors.push('spec.minTotal 必须大于 0');
+  const mi = rangeOf('minTotal');
+  if (minTotal < mi.min || minTotal > mi.max) {
+    errors.push(`spec.minTotal 必须在 ${mi.min}–${mi.max} 秒`);
   }
   if (maxTotal < minTotal) {
     errors.push('spec.maxTotal 必须 ≥ minTotal(总时长上限不能小于下限)');
   }
-  if (maxOverlapPct < 0 || maxOverlapPct >= 100) {
-    errors.push('spec.maxOverlapPct 必须满足 0 ≤ maxOverlapPct < 100');
+  const mo = rangeOf('maxOverlapPct');
+  if (maxOverlapPct < mo.min || maxOverlapPct > mo.max) {
+    errors.push(`spec.maxOverlapPct 必须满足 ${mo.min} ≤ maxOverlapPct ≤ ${mo.max}`);
   }
-  if (endPad < END_PAD_MIN) {
-    errors.push(`spec.endPad 必须 ≥ ${END_PAD_MIN}(硬约束:句尾至少 0.35s 静音)`);
+  const ep = rangeOf('endPad');
+  if (endPad < ep.min || endPad > ep.max) {
+    errors.push(`spec.endPad 必须在 ${ep.min}–${ep.max} 秒(硬约束下限:句尾至少 0.35s 静音)`);
   }
-  if (startLead <= START_LEAD_MIN || startLead > START_LEAD_MAX) {
-    errors.push(`spec.startLead 必须在 (${START_LEAD_MIN}, ${START_LEAD_MAX}] 区间(硬约束:起点偏差上限)`);
+  const sl = rangeOf('startLead');
+  if (startLead < sl.min || startLead > sl.max) {
+    errors.push(`spec.startLead 必须在 [${sl.min}, ${sl.max}] 区间(硬约束:起点偏差上限)`);
   }
-  // 段数:非正整数是错误;正整数但不在常用档只警告
-  if (!Number.isInteger(endingSegmentCount) || endingSegmentCount < 1) {
-    errors.push('spec.endingSegmentCount 必须是正整数');
+  const es = rangeOf('endingSegmentCount');
+  if (!Number.isInteger(endingSegmentCount) || endingSegmentCount < es.min || endingSegmentCount > es.max) {
+    errors.push(`spec.endingSegmentCount 必须是 ${es.min}–${es.max} 的整数`);
   } else if (!COMMON_ENDING_SEGMENT_COUNTS.has(endingSegmentCount)) {
     warnings.push(
       `spec.endingSegmentCount=${endingSegmentCount} 不在常用档 {2, 4, 6, 8}(横屏 4 段 / 竖屏 6 段),请确认`,
