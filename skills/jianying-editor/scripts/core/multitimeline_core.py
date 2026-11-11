@@ -122,6 +122,9 @@ def load_spec(path):
     spec["fps"] = int(spec.get("fps", 30))
     spec["source_pattern"] = spec.get("source_pattern") or "{n}.mp4"
     spec["ending_pattern"] = spec.get("ending_pattern") or "{n}.mp4"
+    # T4 片头/片尾模板(整段视频,可选):空串=不使用;与 PNG 模板(templateVideo)互不影响
+    spec["head_template"] = str(spec.get("head_template") or "")
+    spec["tail_template"] = str(spec.get("tail_template") or "")
     spec["timeline_name_pattern"] = spec.get("timeline_name_pattern") or "时间线{n:02d}"
     spec["texts"] = spec.get("texts") or []
     spec["fit"] = spec.get("fit") or {}
@@ -162,8 +165,15 @@ def build_clips(spec, row):
 
     row = {"start": {"file","at_s"}, "end": {"file","at_s"}, "ending": n, "preroll": {...}}
     前贴（可选）：同一文件两段，preroll 给 in_s / cut_s / out_s。
+    T4 模板（可选）：spec.head_template 整段贴在时间线最前，spec.tail_template 整段贴在
+    最末（片尾分段之后）；画幅不符由 apply_aspect_crop 居中裁切，不缩放。
     """
     clips = []
+    head_t = spec.get("head_template")
+    if head_t:
+        if not os.path.isfile(head_t):
+            raise ValueError(f"片头模板不存在: {head_t}")
+        clips.append({"path": head_t, "whole": True, "template": True})
     pre = row.get("preroll", spec.get("preroll"))
     if pre:
         p = source_path(spec, pre["file"])
@@ -194,6 +204,11 @@ def build_clips(spec, row):
 
     if row.get("ending"):
         clips.append({"path": ending_path(spec, row["ending"]), "whole": True, "fit": False})
+    tail_t = spec.get("tail_template")
+    if tail_t:
+        if not os.path.isfile(tail_t):
+            raise ValueError(f"片尾模板不存在: {tail_t}")
+        clips.append({"path": tail_t, "whole": True, "template": True})
     return clips
 
 

@@ -104,6 +104,17 @@ test('validateSpec: orientation 合法枚举放行,缺省合法,非法值报错(
   assert.ok(bad.errors.some((e) => e.includes('orientation')), `errors: ${bad.errors.join('; ')}`);
 });
 
+test('validateSpec: headTemplate/tailTemplate 空串合法,非字符串报错(T4 模板)', () => {
+  const r = validateSpec({ ...minSpec(), headTemplate: 'D:/lib/head.mp4', tailTemplate: '' });
+  assert.equal(r.ok, true);
+  const bad = validateSpec({ ...minSpec(), headTemplate: 42 });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.includes('headTemplate')), `errors: ${bad.errors.join('; ')}`);
+  const badTail = validateSpec({ ...minSpec(), tailTemplate: [] });
+  assert.equal(badTail.ok, false);
+  assert.ok(badTail.errors.some((e) => e.includes('tailTemplate')));
+});
+
 test('validateSpec: 缺 jobId → ok false,errors 含字段名', () => {
   const spec = baseSpec();
   delete spec.jobId;

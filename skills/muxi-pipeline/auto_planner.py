@@ -669,6 +669,20 @@ def resolve_canvas(files, orientation="follow"):
     return {"width": w, "height": h}, fps
 
 
+def resolve_templates(spec, warnings):
+    """T4 片头/片尾模板校验:给了但文件缺失 → 降级为不使用并记 warning(不中止整单)。"""
+    out = {}
+    for key, label in (("head_template", "片头模板"), ("tail_template", "片尾模板")):
+        val = str(spec.get(key) or "")
+        if val and os.path.isfile(val):
+            out[key] = val
+        else:
+            out[key] = ""
+            if val:
+                warnings.append(f"{label}文件不存在,已忽略: {val}")
+    return out
+
+
 def write_plan_tsv(path, rows, with_text=True):
     TAB, CR, LF = chr(9), chr(13), chr(10)
     def _clean(v):
@@ -746,6 +760,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
 
     coverage_files, all_bgm = [], False
     orientation = str(spec.get("orientation") or "follow")
+    templates = resolve_templates(spec, warnings)
+    head_template, tail_template = templates["head_template"], templates["tail_template"]
     if not files:
         warnings.append("offsets 无文件,无法排条")
         rows = []
@@ -779,6 +795,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "canvas": canvas,
         "fps": fps,
         "orientation": orientation,
+        "head_template": head_template,
+        "tail_template": tail_template,
         "source_pattern": "{n}.mp4",
         "ending_pattern": "{n}.mp4",
         "rows": spec_rows,

@@ -34,6 +34,10 @@ const PARAM_SCHEMA = [
     advanced: true, target: 'ocrFps' },
   { key: 'crop', group: '素材', label: '字幕识别区', type: 'string', default: '',
     advanced: true, target: 'crop', hint: '留空自动按素材分辨率定位字幕带；w:h:x:y 仅影响识别区域，不改画布' },
+  { key: 'headTemplate', group: '素材', label: '片头模板', type: 'string', default: '',
+    target: 'headTemplate', hint: '每条成片开头整段加入；留空不使用。从模板库选择或导入自己的视频' },
+  { key: 'tailTemplate', group: '素材', label: '片尾模板', type: 'string', default: '',
+    target: 'tailTemplate', hint: '加在每条成片最末尾（分段片尾之后）；留空不使用' },
 
   // ---- AI 分析 ----
   { key: 'llmEnabled', group: 'AI 分析', label: '启用 AI 语义分析', type: 'boolean', default: true,

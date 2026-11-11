@@ -96,6 +96,13 @@ const validateSpec = (spec) => {
     errors.push(`spec.orientation 必须是 ${ORIENTATIONS.join('/')} 之一`);
   }
 
+  // 片头/片尾模板(T4):可选路径,空串 = 不使用;给了必须是字符串
+  for (const field of ['headTemplate', 'tailTemplate']) {
+    if (!isMissing(spec[field]) && typeof spec[field] !== 'string') {
+      errors.push(`spec.${field} 必须是字符串(模板视频路径,空串=不使用)`);
+    }
+  }
+
   // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,
   // 避免同字段连锁报错
   const numbers = {};
