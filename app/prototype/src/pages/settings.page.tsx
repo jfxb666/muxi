@@ -1865,7 +1865,11 @@ function ParamRow({
         </div>
       )}
 
-      {item.type === 'number' && (
+      {item.type === 'number' && item.slider === true && (
+        <SliderField item={item} value={value} disabled={disabled} onCommit={onCommit} />
+      )}
+
+      {item.type === 'number' && item.slider !== true && (
         <input
           key={valueKey}
           type="number"
@@ -1915,6 +1919,69 @@ function ParamRow({
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-micro" />
           {item.risk}
         </span>
+      )}
+    </div>
+  );
+}
+
+/** 秒 → 中文分钟读数：整分只显「N 分钟」，否则「N 分 M 秒」 */
+const secondsToMinutesText = (sec: number): string => {
+  const total = Math.max(0, Math.round(sec));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`;
+};
+
+/** slider=true 的数字参数：拉拽条 + 分钟读数；拖动/键盘调整结束才写回，避免拖一步存一次 */
+function SliderField({
+  item,
+  value,
+  disabled,
+  onCommit,
+}: {
+  item: ProjectParamSchemaItem;
+  value: number | string | boolean | undefined;
+  disabled: boolean;
+  onCommit: (v: number | string | boolean) => void;
+}) {
+  const current = typeof value === 'number' && Number.isFinite(value) ? value : Number(item.default) || 0;
+  const [display, setDisplay] = useState(current);
+  // 外部值变化（预设 / 导入 / 恢复默认回写）时重新同步显示
+  const valueKey = `${item.key}:${String(value)}`;
+  useEffect(() => {
+    setDisplay(current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valueKey]);
+
+  const commitIfChanged = (n: number) => {
+    if (Number.isFinite(n) && n !== current) onCommit(n);
+  };
+
+  return (
+    <div className="flex flex-col gap-micro">
+      <div className="flex items-center justify-between gap-tight">
+        <span className="text-micro text-text-secondary font-mono u-num">
+          当前 {display} 秒（≈ {secondsToMinutesText(display)}）
+        </span>
+        <span className="text-micro text-text-muted font-mono u-num">
+          {item.min ?? 0}–{item.max ?? 600} 秒
+        </span>
+      </div>
+      <input
+        type="range"
+        className="w-full accent-[color:var(--color-brand-primary)]"
+        min={item.min}
+        max={item.max}
+        step={item.step}
+        value={display}
+        disabled={disabled}
+        onChange={(e) => setDisplay(Number(e.target.value))}
+        onBlur={(e) => commitIfChanged(Number(e.currentTarget.value))}
+        onPointerUp={(e) => commitIfChanged(Number(e.currentTarget.value))}
+        onKeyUp={(e) => commitIfChanged(Number(e.currentTarget.value))}
+      />
+      {item.hint && (
+        <span className="text-micro text-text-muted leading-relaxed">{item.hint}</span>
       )}
     </div>
   );

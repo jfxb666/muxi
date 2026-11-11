@@ -214,6 +214,42 @@ export interface PipelineArtifacts {
   error?: string;
 }
 
+/** 快照目录里的一个真实文件(顶层普通文件) */
+export interface SnapshotFile {
+  name: string;
+  size: number;
+  path: string;
+}
+
+/**
+ * workDir/snapshot/<draftName> 的一份真实明文快照。
+ * createdAt/sizeBytes 取自文件系统,不是渲染层造的展示值。
+ */
+export interface PipelineSnapshot {
+  id: string;
+  label: string;
+  createdAt: string;
+  mtimeMs: number;
+  sizeBytes: number;
+  /** 同批产线的 snapshot/plan.tsv 是否存在 */
+  hasPlan: boolean;
+  dirPath: string;
+  files: SnapshotFile[];
+}
+
+/**
+ * desktop:pipeline-snapshots 结果:上次产线 workDir 下真实落盘的快照。
+ * 没跑过产线/没产出快照 → {ok:false, items:[], reason}。
+ */
+export interface PipelineSnapshotsResult {
+  ok: boolean;
+  workDir: string;
+  items: PipelineSnapshot[];
+  missing: string[];
+  plan: SnapshotFile | null;
+  reason?: string;
+}
+
 export interface DesktopEnvCheckItem {
   id: string;
   label: string;
@@ -342,6 +378,8 @@ export interface ProjectParamSchemaItem {
   max?: number;
   step?: number;
   unit?: string;
+  /** true 时设置面板渲染拉拽条(input type=range),否则用数字输入框 */
+  slider?: boolean;
   options?: { value: string; label: string }[];
   advanced?: boolean;
   target?: string | null;
@@ -450,6 +488,7 @@ export interface DesktopBridge {
   pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
   pipelineCancel(): Promise<boolean>;
   pipelineArtifacts(): Promise<PipelineArtifacts>;
+  pipelineSnapshots(): Promise<PipelineSnapshotsResult>;
   pipelinePreflight(): Promise<PreflightReport>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
   /** 草稿检查(只读):root 缺省时主进程自动探测剪映默认草稿根;inspectDraftsRoot 结果原样返回 */
