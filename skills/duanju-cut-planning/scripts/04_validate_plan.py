@@ -411,11 +411,28 @@ def main():
                 return None, []
             ss = max(0.0, t - f["start"] - w)
             du = min(2 * w, f["dur"] - ss)
-            if du <= 0.1:
-                return f, []
-            rs, _base = speech_runs(ff, os.path.join(args.src, "%d.mp4" % f["n"]), ss, du,
-                                    args.noise_pct, args.thr_db, args.merge_ms)
-            return f, [[a + f["start"], b + f["start"]] for a, b in rs]
+            rs = []
+            if du > 0.1:
+                rs, _base = speech_runs(ff, os.path.join(args.src, "%d.mp4" % f["n"]), ss, du,
+                                        args.noise_pct, args.thr_db, args.merge_ms)
+                rs = [[a + f["start"], b + f["start"]] for a, b in rs]
+            # 止点贴着本文件起点(刚跨过分片边界):句尾语音多半还在上一文件,
+            # 不并入则前向窗口只见下一片头 → 伪「未检出人声」(建议值还会指向 5s 外)
+            if f["start"] > 0 and t - f["start"] < w:
+                prev = None
+                for pf in meta["files"]:
+                    if pf["start"] + pf["dur"] <= f["start"] + 0.01 and (
+                            prev is None or pf["start"] > prev["start"]):
+                        prev = pf
+                if prev:
+                    ss_p = max(0.0, prev["dur"] - w)
+                    du_p = prev["dur"] - ss_p
+                    if du_p > 0.1:
+                        rs_p, _b2 = speech_runs(ff, os.path.join(args.src, "%d.mp4" % prev["n"]),
+                                                ss_p, du_p, args.noise_pct, args.thr_db,
+                                                args.merge_ms)
+                        rs = [[a + prev["start"], b + prev["start"]] for a, b in rs_p] + rs
+            return f, rs
 
         print("\n【音频包络复核】20ms RMS / 噪声底 %.0f%%分位 / 阈值 +%.0fdB / <%dms 归一 / 句内停顿≤%.2fs / 静音≥%.2fs"
               % (args.noise_pct, args.thr_db, args.merge_ms, args.sentence_pau, args.end_pad))

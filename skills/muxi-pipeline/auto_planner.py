@@ -22,6 +22,7 @@
 单测:tests/test_planner.py —— 全部注入合成 analyze_window,不碰真 ffmpeg/真音频。
 """
 import bisect
+import csv
 import importlib
 import json
 import os
@@ -595,8 +596,9 @@ def adjust_after_report(report_text, round_no):
     未检出人声(「止点建议 ≥ W」)→ end_fix[N]=W+0.01;
     成片不足(「止点需后移 X」)→ end_delta[N]=X+0.1(与 end_fix 同行共存,不互斥);
     无精确量 → end_fix[N]=None 占位;
-    重叠超限(「起点需后移 ≥Xs 至 Y」)→ start_fix[N]=Y,但吃句首「应取 X」优先
-    (字幕对齐落点通常同时满足重叠),无落点才退 {'shift_start_after': N, 'min_gap_s': 1.1}。
+    重叠超限(「起点需后移 ≥Xs 至 Y」)→ start_fix[N]=Y;同 row 有吃句首「应取 X」时:
+    X ≥ Y 直接用 X(音频开口−lead,比几何点 Y 准),X < Y 为真冲突 → start_shift[N]=Y
+    (patch_plan 移到 Y 后下一句字幕开口),无落点才退 {'shift_start_after': N, 'min_gap_s': 1.1}。
     解析不出 / 轮次超限 → {}。round_no 从 1 计。
     """
     if round_no is None or int(round_no) > _ADJUST_MAX_ROUND:
@@ -624,13 +626,20 @@ def adjust_after_report(report_text, round_no):
         # 跳过会让该行当轮什么都修不到
         no = str(int(m3.group(1)))
         end_delta[no] = round(float(m3.group(2)) + 0.1, 4)  # 需后移量 + 贴边余量
+    overlap_floor = {}
     for m4 in _RE_OVERLAP_FIX.finditer(text):
-        # 吃句首的「应取 X」优先:字幕对齐落点通常同时把重叠拉回限内
-        # (实测 start=开口−lead 时 overlap 62.1% ≤ 65);若取 max,两种落点
-        # 每轮互相覆盖,永不收敛。该行无吃句首修正时才用重叠「至 Y」
         no4 = str(int(m4.group(1)))
+        overlap_floor[no4] = float(m4.group(2))
         if no4 not in start_fix:
             start_fix[no4] = float(m4.group(2))
+    # X < Y 的真冲突:取 X 仍超重叠,取 Y 仍吃句首,逐轮互相漂移不收敛
+    # (真跑实测 233.39→231.56→229.83)。改为移到 Y 之后的下一句字幕开口
+    start_shift = {}
+    for no4, floor in overlap_floor.items():
+        x = start_fix.get(no4)
+        if isinstance(x, float) and x < floor - 0.01:
+            del start_fix[no4]
+            start_shift[no4] = floor
     m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
     if m:
         no_l = str(int(m.group(1)))
@@ -638,10 +647,12 @@ def adjust_after_report(report_text, round_no):
         # 否则 null 会把 116.48 这类精确值冲掉,该行五轮空转
         if no_l not in end_delta and no_l not in end_fix:
             end_fix[no_l] = None
-    if start_fix or end_fix or end_delta:
+    if start_fix or end_fix or end_delta or start_shift:
         inst: dict = {}
         if start_fix:
             inst["start_fix"] = start_fix
+        if start_shift:
+            inst["start_shift"] = start_shift
         if end_fix:
             inst["end_fix"] = end_fix
         if end_delta:
@@ -746,12 +757,31 @@ def write_plan_tsv(path, rows, with_text=True):
             f.write(sep.join(cells) + LF)
 
 
+def _next_sub_start(work_dir, floor):
+    """work_dir/subs_abs.tsv 里 ≥ floor+0.5s 的第一句字幕起点;缺文件/无匹配 → None。"""
+    path = os.path.join(work_dir, "subs_abs.tsv")
+    if not os.path.isfile(path):
+        return None
+    best = None
+    with open(path, encoding="utf-8", newline="") as fp:
+        for row in csv.DictReader(fp, delimiter="\t"):
+            try:
+                a = float(row["a_abs"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if a >= floor + 0.5 and (best is None or a < best):
+                best = a
+    return best
+
+
 def patch_plan(work_dir, corrections):
     """外科修补:按条目号直改现有 plan.tsv + spec_draft.json,不重排。
 
     04 报文的修正以「输出条目号」定位;逐轮 build_plan 重排会因 end 延长级联推移
     后续行 hint(行边界漂移),修正打不准还引出新违规。此处按行号直改:
       start_fix  → start = X 精确直设(04 已按 −start_lead 折算,不再走字幕吸附)
+      start_shift → start = Y 之后第一句字幕开口 − 0.04(Y+0.5s 安全垫盖住字幕
+                   与人声开口的错位;开口前 ≤0.6s 不触发「首帧静音」警示)
       end_fix    → end = max(end, X + 0.01)(「止点应 ≥ / 讲到」的绝对值)
       end_delta  → end += delta(「止点需后移 X」的精确增量)
     只改 start/end 并重算 file@at,不重排、不换句;expected_s 随跨度同步。
@@ -762,20 +792,18 @@ def patch_plan(work_dir, corrections):
     offsets_path = os.path.join(work_dir, "offsets.json")
     if not all(os.path.exists(p) for p in (plan_path, spec_path, offsets_path)):
         return False
-    start_fix, end_fix, end_delta = {}, {}, {}
-    for key, dst in (("start_fix", start_fix), ("end_fix", end_fix), ("end_delta", end_delta)):
+    start_fix, end_fix, end_delta, start_shift = {}, {}, {}, {}
+    for key, dst in (("start_fix", start_fix), ("end_fix", end_fix), ("end_delta", end_delta),
+                     ("start_shift", start_shift)):
         for k, v in (corrections.get(key) or {}).items():
             if v is not None:
                 dst[int(k)] = float(v)
-    if not (start_fix or end_fix or end_delta):
+    if not (start_fix or end_fix or end_delta or start_shift):
         return False
 
     with open(offsets_path, encoding="utf-8") as fp:
         offsets = json.load(fp)
     files = offsets.get("files") if isinstance(offsets, dict) else offsets
-    # 分片边界(下一片起点):终点落进边界后 ~2.5s 会触发 04 前向窗口伪违规
-    boundaries = sorted(float(f["start"]) for f in (files or [])
-                        if isinstance(f, dict) and f.get("start"))
 
     with open(plan_path, encoding="utf-8", newline="") as fp:
         lines = [ln for ln in fp.read().split("\n") if ln.strip()]
@@ -800,20 +828,19 @@ def patch_plan(work_dir, corrections):
         start_s, end_s = old_start, old_end
         if no in start_fix and start_fix[no] < old_end:
             start_s = start_fix[no]
+        if no in start_shift:
+            # 真冲突(吃句首落点 X < 重叠下限 Y):起点 = Y 后第一句字幕开口 − lead。
+            # 开口用字幕近似(字幕与人声错位实测 ≤0.3s,+0.5s 安全垫保证 start ≥ Y
+            # 且「开口前 ≤0.6s」不触发首帧静音警示);04 下一轮按音频开口终判
+            sub_a = _next_sub_start(work_dir, start_shift[no])
+            if sub_a is not None:
+                cand = round(sub_a - 0.04, 4)
+                if 0.0 <= cand < old_end:
+                    start_s = cand
         if no in end_delta:
             end_s += end_delta[no]
         if no in end_fix:
             end_s = max(end_s, end_fix[no] + 0.01)
-        # 终点从片内跨过分片边界、且落点仍在边界后 2.5s 窗口区:04 的复核窗口
-        # 只见下一片头音频,必出「未检出人声/切在人声内」。压回边界前 0.05s,
-        # 不足量折算起点提前(跨度不变,成片时长不损失);起点到 0 以下则放弃。
-        if old_end < end_s:
-            b = next((x for x in boundaries if old_end < x <= end_s < x + 2.6), None)
-            if b is not None:
-                shortfall = end_s - (b - 0.05)
-                if start_s - shortfall >= 0.0:
-                    end_s = round(b - 0.05, 4)
-                    start_s = round(start_s - shortfall, 4)
         if start_s >= end_s or (start_s, end_s) == (old_start, old_end):
             continue
         s_map = abs_to_file_at(start_s, files)

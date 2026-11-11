@@ -644,16 +644,27 @@ class TestAdjustAfterReport(unittest.TestCase):
         self.assertEqual(inst["end_delta"], {"1": 0.8})
         self.assertEqual(inst["end_fix"], {"1": 116.48})
 
-    def test_eat_onset_wins_over_overlap(self):
-        # 同一行既有重叠「至 Y」又有吃句首「应取 X」:字幕对齐落点同时满足两约束
-        # (实测 start=开口−lead 时 overlap 62.1% ≤ 65),取 max 会让两种落点互相覆盖
+    def test_eat_onset_kept_when_it_satisfies_overlap(self):
+        # 吃句首「应取 X」≥ 重叠下限「至 Y」:直接用 X(X 是音频开口−lead,更准)
         report = (
             "❌ 违规 2 项:\n"
             "  - 第6条 与上条重叠 65.0% > 65%（起点需后移 ≥0.0s 至 232.33）\n"
-            "  - 第6条 起点 232.33 吃句首 1.83s（该句开口 230.54，应取 230.50）「好呦16块」"
+            "  - 第6条 起点 233.92 吃句首 0.31s（该句开口 233.66，应取 233.62）「好呦16块」"
         )
         self.assertEqual(auto_planner.adjust_after_report(report, 1),
-                         {"start_fix": {"6": 230.5}})
+                         {"start_fix": {"6": 233.62}})
+
+    def test_conflict_shifts_to_next_sub(self):
+        # 真冲突(应取 X < 重叠下限 Y):取谁都必引另一半,逐轮漂移不收敛
+        # (真跑实测 233.39→231.56→229.83)。→ start_shift,由 patch_plan
+        # 移到 Y 之后第一句字幕开口
+        report = (
+            "❌ 违规 2 项:\n"
+            "  - 第6条 与上条重叠 67.1% > 65%（起点需后移 ≥2.5s 至 232.33）\n"
+            "  - 第6条 起点 229.83 吃句首 0.51s（该句开口 229.36，应取 229.32）「阿姨两份酸辣土豆丝盖饭在这吃」"
+        )
+        self.assertEqual(auto_planner.adjust_after_report(report, 1),
+                         {"start_shift": {"6": 232.33}})
 
     def test_novoice_suggestion(self):
         # 分片边界伪静音(04 前向窗口只见下一片头):04 附带「止点建议 ≥ W」落点
