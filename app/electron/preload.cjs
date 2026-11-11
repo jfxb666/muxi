@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 /**
  * 渲染进程唯一的主进程入口：window.desktop。
@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('desktop', {
 
   pickDirectory: (options) => ipcRenderer.invoke('desktop:pick-directory', options),
   pickFile: (options) => ipcRenderer.invoke('desktop:pick-file', options),
+
+  /** 拖拽 File → 真实磁盘路径(webUtils;必须在 drop 事件处理器内同步调用) */
+  getPathForFile: (file) => webUtils.getPathForFile(file),
 
   listEpisodes: (dir) => ipcRenderer.invoke('desktop:list-episodes', dir),
   checkDirectory: (dir, options) => ipcRenderer.invoke('desktop:check-directory', dir, options),

@@ -476,6 +476,8 @@ export interface DesktopBridge {
     defaultPath?: string;
     filters?: { name: string; extensions: string[] }[];
   }): Promise<PickResult>;
+  /** 拖拽 File → 真实磁盘路径(Electron webUtils;必须在 drop 事件处理器内同步调用) */
+  getPathForFile(file: File): string;
   listEpisodes(dir: string): Promise<EpisodeListResult>;
   checkDirectory(
     dir: string,

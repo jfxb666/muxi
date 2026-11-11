@@ -16,6 +16,21 @@ import { useAppStore } from '../stores/app.store';
 import { useStartStore, templateElementCount } from '../stores/start.store';
 import { useSettingsStore } from '../stores/settings.store';
 import { desktop, isDesktop } from '../desktop/bridge';
+
+/** 拖入路径 → 素材目录:优先取拖入的文件夹;否则取第一个视频文件所在目录(拖一集进来 = 探测整季) */
+const resolveDroppedDirectory = async (
+  paths: string[],
+  isDirectory: (path: string) => Promise<boolean>,
+): Promise<string | null> => {
+  for (const dir of paths) {
+    if (await isDirectory(dir)) return dir;
+  }
+  const videoExt = /\.(mp4|mov|m4v|mkv|avi|flv|webm)$/i;
+  const video = paths.find((p) => videoExt.test(p));
+  if (!video) return null;
+  const sep = Math.max(video.lastIndexOf('\\'), video.lastIndexOf('/'));
+  return sep > 0 ? video.slice(0, sep) : null;
+};
 import { describeMediaHint, pickProbeDims } from '../utils/media-preview';
 import { mixHint, resolveCanvasDisplay } from '../utils/canvas-display';
 import {
@@ -112,19 +127,9 @@ export default function ImportPage() {
     });
   }, []);
 
-  const chooseMaterialFolder = async () => {
-    // 浏览器预览没有主进程，保持原有「演示数据 → 下一步」行为
-    if (!desktop?.pickDirectory || !desktop?.probeDirectory) {
-      goToStep(2);
-      return;
-    }
-    const picked = await desktop.pickDirectory({
-      title: '选择素材目录',
-      defaultPath: materialDir || undefined,
-    });
-    if (picked.canceled || !picked.path) return;
-
-    setMaterialDir(picked.path);
+  /** 探测并登记素材目录;chooseMaterialFolder 与拖拽共用。返回是否成功进入下一步 */
+  const probeAndApplyMaterialDir = async (dir: string) => {
+    setMaterialDir(dir);
     setNativeProbe({
       state: 'probing',
       message: '正在列出分集文件…',
@@ -133,7 +138,7 @@ export default function ImportPage() {
       episodes: 0,
     });
 
-    const result = await desktop.probeDirectory(picked.path);
+    const result = await desktop!.probeDirectory(dir);
     if (!result.ok) {
       setNativeProbe({
         state: 'error',
@@ -142,7 +147,7 @@ export default function ImportPage() {
         total: 0,
         episodes: 0,
       });
-      return;
+      return false;
     }
 
     setNativeProbe({
@@ -169,6 +174,43 @@ export default function ImportPage() {
       };
     }));
     goToStep(2);
+    return true;
+  };
+
+  const chooseMaterialFolder = async () => {
+    // 浏览器预览没有主进程，保持原有「演示数据 → 下一步」行为
+    if (!desktop?.pickDirectory || !desktop?.probeDirectory) {
+      goToStep(2);
+      return;
+    }
+    const picked = await desktop.pickDirectory({
+      title: '选择素材目录',
+      defaultPath: materialDir || undefined,
+    });
+    if (picked.canceled || !picked.path) return;
+    await probeAndApplyMaterialDir(picked.path);
+  };
+
+  /** 拖入素材:文件夹整季拖入,或批量拖入视频文件(按其所在目录探测) */
+  const handleDropMaterial = async (fileList: FileList) => {
+    if (!desktop?.getPathForFile || !desktop?.probeDirectory) {
+      // 浏览器预览没有主进程,保持「演示数据 → 下一步」降级
+      goToStep(2);
+      return;
+    }
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const paths = files.map((file) => desktop!.getPathForFile(file)).filter(Boolean);
+    if (paths.length === 0) return;
+    flashToast('正在识别拖入的素材…');
+    const dir = await resolveDroppedDirectory(paths, (p) =>
+      desktop!.checkDirectory(p).then((r) => r.ok),
+    );
+    if (!dir) {
+      flashToast('未找到视频文件:请拖入 MP4 / MOV 文件或其所在文件夹');
+      return;
+    }
+    await probeAndApplyMaterialDir(dir);
   };
 
   const flashToast = (message: string) => {
@@ -512,6 +554,7 @@ export default function ImportPage() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragActive(false);
+                  void handleDropMaterial(e.dataTransfer.files);
                 }}
                 className={`flex-1 rounded-md border-2 border-dashed flex flex-col items-center justify-center gap-base transition-all ${
                   dragActive
