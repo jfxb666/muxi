@@ -3,7 +3,7 @@
 
 编排方案 A(单 Python 总控,见 docs/plans/2026-11-08-m1-design.md §1):
   probe    01_timeline.py   --dir --work --ffprobe          (子进程, sys.executable)
-  ocr      02_ocr_dir.py    --dir --work --crop --fps 2     (子进程, 串行单进程)
+  ocr      02_ocr_dir.py    --dir --work [--crop] --fps 2   (子进程, 分片并行 N=min(cpu,4),单分片重试一次)
   merge    03_merge_ocr.py  --work                          (子进程)
   plan     auto_planner.build_plan(work_dir, spec)          (同进程, 延迟导入, T5 提供)
   validate 04_validate_plan.py --plan --offsets --subs --audio --src --ffmpeg ... --mode quality
@@ -55,7 +55,7 @@ DEFAULTS = {
     "endPad": 0.35,
     "startLead": 0.04,
     "endingSegmentCount": 6,
-    "crop": "1080:260:0:1200",
+    "crop": "",  # 空=按素材分辨率自动派生字幕带(02 的 derive_crop,1080x1920 校准);显式 w:h:x:y 原样下发,越界由 02 收敛
 }
 OCR_FPS = "2"
 MAX_VALIDATE_ROUNDS = 3
@@ -210,7 +210,8 @@ def _workdir_ok(spec):
 
 # ---------------------------------------------------------------- 总编排
 
-def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
+def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
+              ocr_shards=None):
     """跑完整条产线并写 result.json,返回 result 字典。
 
     runner(argv, env=None) -> (code, stdout_text, stderr_text)
@@ -276,17 +277,40 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None):
             raise StepFailure("probe", "步骤 probe 失败 (exit %d)" % code, err)
         emit(_payload("probe", "done", _BASE["ocr"]))
 
-        # ---- ocr(串行单进程)----
+        # ---- ocr(分片并行,N=min(cpu,4) 且 ≤ 文件数;单分片失败串行重试一次)----
         emit(_payload("ocr", "start", _BASE["ocr"]))
         files = media_files(material_dir)
         total = len(files)
-        ocr_argv = [py, str(_DUANJU_SCRIPTS / "02_ocr_dir.py"),
+        ocr_base = [py, str(_DUANJU_SCRIPTS / "02_ocr_dir.py"),
                     "--dir", material_dir, "--work", str(work),
-                    "--crop", str(spec["crop"]), "--fps", OCR_FPS,
-                    "--ffmpeg", str(spec["ffmpegPath"])]
-        code, out, err = runner(ocr_argv, dict(env_base))
-        if code != 0:
-            raise StepFailure("ocr", "步骤 ocr 失败 (exit %d)" % code, err)
+                    "--fps", OCR_FPS,
+                    "--ffmpeg", str(spec["ffmpegPath"]),
+                    "--ffprobe", resolve_ffprobe(spec)]
+        if str(spec.get("crop") or "").strip():
+            ocr_base += ["--crop", str(spec["crop"])]
+        shards = (max(1, min(os.cpu_count() or 1, 4, total or 1))
+                  if ocr_shards is None else max(1, int(ocr_shards)))
+
+        def _shard_argv(idx):
+            return ocr_base + (["--part", str(idx), "--parts", str(shards)]
+                               if shards > 1 else [])
+
+        if shards > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=shards) as pool:
+                outcomes = list(pool.map(
+                    lambda i: runner(_shard_argv(i), dict(env_base)),
+                    range(shards)))
+            for idx, (code, _out, serr) in enumerate(outcomes):
+                if code != 0:
+                    code, _out, serr = runner(_shard_argv(idx), dict(env_base))
+                    if code != 0:
+                        raise StepFailure("ocr",
+                                          "分片 %d 失败 (exit %d)" % (idx, code), serr)
+        else:
+            code, out, err = runner(_shard_argv(0), dict(env_base))
+            if code != 0:
+                raise StepFailure("ocr", "步骤 ocr 失败 (exit %d)" % code, err)
         for i, name in enumerate(files, 1):
             percent = _BASE["ocr"] + (WEIGHTS["ocr"] * i) // max(total, 1)
             emit(_payload("ocr", "run", percent, current=i, total=total, file=name))

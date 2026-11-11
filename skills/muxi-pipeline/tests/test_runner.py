@@ -120,10 +120,12 @@ class RunStepsTestBase(unittest.TestCase):
     def emit(self, payload):
         self.events.append(dict(payload))
 
-    def run_ok(self, spec, runner=None, behavior=None, plan_builder=None):
+    def run_ok(self, spec, runner=None, behavior=None, plan_builder=None,
+               ocr_shards=1):
         runner = runner or FakeRunner(behavior=behavior)
         result = rp.run_steps(spec, runner, self.emit,
-                              plan_builder=plan_builder or fake_plan_builder)
+                              plan_builder=plan_builder or fake_plan_builder,
+                              ocr_shards=ocr_shards)
         return runner, result
 
     def task_phases(self):
@@ -151,7 +153,9 @@ class TestStepOrderAndArgv(RunStepsTestBase):
         ocr = runner.argvs_of("02_ocr_dir.py")[0]
         self.assertEqual(ocr[ocr.index("--dir") + 1], spec["materialDir"])
         self.assertEqual(ocr[ocr.index("--work") + 1], spec["workDir"])
-        self.assertEqual(ocr[ocr.index("--crop") + 1], "1080:260:0:1200")
+        # crop 缺省为空=自动派生(02 按 probe 分辨率等比定位字幕带),不传显式值
+        self.assertNotIn("--crop", ocr)
+        self.assertEqual(ocr[ocr.index("--ffprobe") + 1], spec["ffprobePath"])
         self.assertEqual(ocr[ocr.index("--fps") + 1], "2")
         # 02 的 FFMPEG_CANDIDATES 写死别机器路径,必须显式传,不许它自己找
         self.assertEqual(ocr[ocr.index("--ffmpeg") + 1], spec["ffmpegPath"])
@@ -350,10 +354,14 @@ class TestEnvInjection(RunStepsTestBase):
     def test_h_env_vars(self):
         spec = make_spec(self.root)
         os.environ["MUXI_TEST_MARKER"] = "1"
+        # 环境隔离:宿主机可能全局带 JY_SKILL_ROOT(别的工具链),会污染「非 JY 步不注入」断言
+        saved_jy = os.environ.pop("JY_SKILL_ROOT", None)
         try:
             runner, result = self.run_ok(spec)
         finally:
             del os.environ["MUXI_TEST_MARKER"]
+            if saved_jy is not None:
+                os.environ["JY_SKILL_ROOT"] = saved_jy
         self.assertTrue(result["ok"], result)
         for argv, env in runner.calls:
             self.assertEqual(env.get("OMP_NUM_THREADS"), "1", argv)

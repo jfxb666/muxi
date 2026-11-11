@@ -22,9 +22,6 @@ import sys
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
-import numpy as np
-import cv2  # noqa: E402
-from rapidocr_onnxruntime import RapidOCR  # noqa: E402
 
 FFMPEG_CANDIDATES = [
     r"C:\Users\Administrator\Downloads\ffmpeg-install\ffmpeg-9.0.1-essentials_build\bin\ffmpeg.exe",
@@ -53,11 +50,52 @@ def has_cjk(s):
     return any("\u4e00" <= ch <= "\u9fff" for ch in s)
 
 
+def derive_crop(w, h):
+    """按 1080x1920 校准等比派生字幕带:全宽、高≈13.5%、y=62.5%。
+
+    (1080,1920) → "1080:260:0:1200",与历史默认逐位一致;小图自动收敛不越界。
+    """
+    ch = max(1, min(int(round(h * 260 / 1920)), h))
+    cy = max(0, min(int(round(h * 1200 / 1920)), h - ch))
+    return "%d:%d:0:%d" % (w, ch, cy)
+
+
+def probe_size(ffprobe, path):
+    """ffprobe 读首视频流分辨率 (w, h);任何失败 → None。"""
+    try:
+        p = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=width,height",
+                            "-of", "json", path],
+                           capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=30)
+        if p.returncode != 0:
+            return None
+        st = (json.loads(p.stdout or "{}").get("streams") or [{}])[0]
+        return int(st["width"]), int(st["height"])
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return None
+
+
+def clamp_crop(crop, w0, h0):
+    """显式 crop "w:h:x:y" 越界时收敛到画面内;返回 (crop, 是否修改)。"""
+    try:
+        w, h, x, y = (int(v) for v in str(crop).split(":"))
+    except ValueError:
+        return crop, False
+    w = max(1, min(w, w0))
+    h = max(1, min(h, h0))
+    x = max(0, min(x, w0 - w))
+    y = max(0, min(y, h0 - h))
+    out = "%d:%d:%d:%d" % (w, h, x, y)
+    return out, out != str(crop)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True, help="素材目录")
     ap.add_argument("--work", required=True, help="工作目录（输出 ocr_part*.txt）")
-    ap.add_argument("--crop", default="1080:260:0:1200", help="ffmpeg crop=w:h:x:y，先 01_probe 定位字幕带")
+    ap.add_argument("--crop", default="",
+                    help="ffmpeg crop=w:h:x:y;留空=按素材分辨率自动派生字幕带(1080x1920 校准)")
     ap.add_argument("--fps", type=float, default=2.0, help="抽帧帧率，字幕类建议 2")
     ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--parts", type=int, default=1)
@@ -65,6 +103,7 @@ def main():
     ap.add_argument("--allow-latin", action="store_true",
                     help="允许非中文台词（英文剧必须开，否则 has_cjk 会过滤掉全部行）")
     ap.add_argument("--ffmpeg", default=None)
+    ap.add_argument("--ffprobe", default=None, help="ffprobe 路径;缺省取 --ffmpeg 同目录")
     ap.add_argument("--keep-frames", action="store_true")
     args = ap.parse_args()
 
@@ -77,6 +116,10 @@ def main():
         sys.exit("part %d 无文件可跑" % args.part)
 
     ff = find_ffmpeg(args.ffmpeg)
+    fdir = os.path.dirname(ff)
+    fsib = "ffprobe.exe" if ff.lower().endswith(".exe") else "ffprobe"
+    fp = args.ffprobe or (os.path.join(fdir, fsib) if fdir else fsib)
+    from rapidocr_onnxruntime import RapidOCR  # 重依赖延迟导入:纯函数无需 cv2 即可单测
     eng = RapidOCR()
     out_path = os.path.join(work, "ocr_part%d.txt" % args.part)
     n_ok = n_frm = 0
@@ -84,12 +127,24 @@ def main():
     with open(out_path, "w", encoding="utf-8") as out:
         for f in mine:
             n = num_key(f)[0]
+            path = os.path.join(src, f)
+            size = probe_size(fp, path)
+            if size is None:
+                sys.exit("无法读取视频分辨率:%s" % path)
+            w0, h0 = size
+            if args.crop:
+                crop, changed = clamp_crop(args.crop, w0, h0)
+                if changed:
+                    print("crop %s 超出画面 %dx%d,已收敛为 %s"
+                          % (args.crop, w0, h0, crop), file=sys.stderr, flush=True)
+            else:
+                crop = derive_crop(w0, h0)
             d = os.path.join(work, "_frames", str(n))
             shutil.rmtree(d, ignore_errors=True)
             os.makedirs(d, exist_ok=True)
             pat = os.path.join(d, "%05d.png")
             subprocess.run([ff, "-y", "-v", "error", "-i", os.path.join(src, f),
-                            "-vf", "fps=%g,crop=%s" % (args.fps, args.crop),
+                            "-vf", "fps=%g,crop=%s" % (args.fps, crop),
                             "-q:v", "2", pat], check=True)
             imgs = sorted(os.listdir(d))
             last = None

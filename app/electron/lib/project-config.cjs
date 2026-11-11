@@ -32,8 +32,8 @@ const PARAM_SCHEMA = [
     target: 'endingSegmentCount' },
   { key: 'ocrFps', group: '素材', label: 'OCR 抽帧率', type: 'number', default: 2, min: 1, max: 8, step: 1, unit: 'fps',
     advanced: true, target: 'ocrFps' },
-  { key: 'crop', group: '素材', label: 'OCR 裁剪区', type: 'string', default: '1080:260:0:1200',
-    advanced: true, target: 'crop', hint: 'w:h:x:y；仅影响字幕识别区域，不改画布' },
+  { key: 'crop', group: '素材', label: '字幕识别区', type: 'string', default: '',
+    advanced: true, target: 'crop', hint: '留空自动按素材分辨率定位字幕带；w:h:x:y 仅影响识别区域，不改画布' },
 
   // ---- AI 分析 ----
   { key: 'llmEnabled', group: 'AI 分析', label: '启用 AI 语义分析', type: 'boolean', default: true,
