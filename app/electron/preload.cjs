@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld('desktop', {
   openPath: (target) => ipcRenderer.invoke('desktop:open-path', target),
   /** 用系统浏览器打开 http(s) 链接(只放行 http/https) */
   openUrl: (url) => ipcRenderer.invoke('desktop:open-url', url),
+  templateList: () => ipcRenderer.invoke('desktop:template-list'),
+  templateImport: (kind) => ipcRenderer.invoke('desktop:template-import', kind),
+  templateDelete: (target) => ipcRenderer.invoke('desktop:template-delete', target),
 
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),
 

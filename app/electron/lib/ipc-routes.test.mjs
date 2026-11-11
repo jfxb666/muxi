@@ -22,6 +22,7 @@ const EXPECTED = new Set([
   'desktop:probe-directory', 'desktop:probe-media', 'desktop:project-config-get',
   'desktop:project-config-set', 'desktop:project-preset', 'desktop:sample-frames',
   'desktop:set-page', 'desktop:state-load', 'desktop:state-save',
+  'desktop:template-delete', 'desktop:template-import', 'desktop:template-list',
 ]);
 
 /** 记录 handle/on 调用的假 ipcMain(deps 注入用,不引 electron) */
@@ -57,6 +58,9 @@ test('拆分后注册的频道集合与基准 37 频道完全一致', () => {
     appName: '幕析', devUrl: '',
   });
   require('../lib/ipc/project-routes.cjs').registerProjectRoutes({ ...shared, resolvePythonPath: () => 'python' });
+  require('../lib/ipc/template-routes.cjs').registerTemplateRoutes({
+    ipcMain: api, dialog: {}, repoRoot: process.cwd(),
+  });
   require('../lib/ipc/pipeline-routes.cjs').registerPipelineRoutes({
     ...shared,
     pipelineService: { run: noop, cancel: noop },
@@ -70,8 +74,8 @@ test('拆分后注册的频道集合与基准 37 频道完全一致', () => {
   const extra = [...registered].filter((c) => !EXPECTED.has(c));
   assert.deepEqual(missing, [], '拆分后丢失的频道');
   assert.deepEqual(extra, [], '拆分后多出的频道');
-  assert.equal(registered.size, 37);
-  assert.equal(calls.handle.length, 35);
+  assert.equal(registered.size, 40);
+  assert.equal(calls.handle.length, 38);
   assert.equal(calls.on.length, 2);
 });
 

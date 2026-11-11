@@ -365,6 +365,13 @@ export interface DesktopDraftInspectReport {
   error?: string;
 }
 
+/** 模板库文件项(文件名即展示名) */
+export interface DesktopTemplateFile { name: string; path: string }
+/** 模板库清单:head/tail 两桶 */
+export interface DesktopTemplateList { ok: boolean; head: DesktopTemplateFile[]; tail: DesktopTemplateFile[]; error?: string }
+/** 模板导入结果 */
+export interface DesktopTemplateImport { ok: boolean; canceled?: boolean; name?: string; path?: string; error?: string }
+
 export interface DesktopAppInfo {
   name: string;
   version: string;
@@ -527,6 +534,12 @@ export interface DesktopBridge {
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
   /** 系统浏览器打开 http(s) 链接(只放行 http/https) */
   openUrl(url: string): Promise<{ ok: boolean; error?: string }>;
+  /** 模板库:片头/片尾模板清单 */
+  templateList(): Promise<DesktopTemplateList>;
+  /** 导入模板视频(kind=head|tail),弹系统选文件框 */
+  templateImport(kind: 'head' | 'tail'): Promise<DesktopTemplateImport>;
+  /** 删除模板库内视频 */
+  templateDelete(target: string): Promise<{ ok: boolean; error?: string }>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;

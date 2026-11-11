@@ -13,6 +13,7 @@ const { registerSystemRoutes } = require('./lib/ipc/system-routes.cjs');
 const { registerProjectRoutes } = require('./lib/ipc/project-routes.cjs');
 const { registerPipelineRoutes } = require('./lib/ipc/pipeline-routes.cjs');
 const { registerMediaProtocol } = require('./lib/ipc/media-protocol-handler.cjs');
+const { registerTemplateRoutes } = require('./lib/ipc/template-routes.cjs');
 
 const APP_NAME = '幕析';
 // userData 按 Muxi 落盘:%APPDATA%/Muxi(2026-11-08 更名幕析,配置目录全新,不迁移旧数据)
@@ -121,6 +122,7 @@ const registerIpc = () => {
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
   registerProjectRoutes({ ...shared, resolvePythonPath });
+  registerTemplateRoutes({ ipcMain, dialog, repoRoot: REPO_ROOT });
   registerPipelineRoutes({ ...shared, pipelineService,
     readLlmKey: () => { try { return String(JSON.parse(fs.readFileSync(shared.secretsFile(), 'utf-8')).apiKey || ''); } catch { return ''; } },
     setCurrentSender: (sender) => { currentSender = sender; } });
