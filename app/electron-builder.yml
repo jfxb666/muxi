@@ -6,8 +6,11 @@
 # - extraResources 落在 <resources>/app-root/(asar 外,python 子进程可直接读):
 #   打包态 REPO_ROOT = process.resourcesPath/app-root,skills/ 与 tools/ 在包内与仓库同构
 #   (见 electron/main.cjs,那里是唯一知道打包态的地方)。
-# - 有意不打包:python venv(rapidocr)与剪映本体——打包后产线 OCR/建稿依赖设置页配置的
-#   外部 python 或目标机自建 venv,envcheck 会如实报告。这是有意决策,不是遗漏。
+# - 内置 Python 运行环境:tools/pyenv/portable 由 scripts/build-pyenv.mjs 生成(解释器 + 锁版本依赖
+#   离线整拷,自检通过才落 runtime.json),随 extraResources 落到 app-root/tools/pyenv/portable。
+#   用户机上 pyenv.cjs 会优先选它 → 装完即用,不需要目标机装 Python(改版 P1 的核心)。
+# - 仍有意不打包:剪映本体(第三方安装包,体积与许可都不适合塞进我们的安装包),envcheck 如实报告
+#   并给一键跳官网。这不是遗漏。
 appId: com.muxi.desktop
 productName: 幕析
 copyright: Copyright © 2026 MUXI
@@ -36,8 +39,14 @@ extraResources:
     to: app-root/skills/jianying-editor
   - from: ../tools/ffmpeg/bin
     to: app-root/tools/ffmpeg/bin
+  # 内置 Python 运行环境(scripts/build-pyenv.mjs 产物,约 500MB;缺失时构建脚本会先报错)
+  - from: ../tools/pyenv/portable
+    to: app-root/tools/pyenv/portable
   - from: ../skills/duanju-cut-planning
     to: app-root/skills/duanju-cut-planning
+  # 内置示例项目(scripts/build-sample.mjs 生成,约 243KB):首启向导「先跑一遍」用
+  - from: ../tools/sample-project
+    to: app-root/tools/sample-project
 
 directories:
   output: release

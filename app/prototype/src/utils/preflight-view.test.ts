@@ -20,7 +20,7 @@ test('not-run 且无真实失败 → 不阻断,显示未运行空态与去跑产
   assert.equal(view.blocked, false);
   assert.equal(view.showEmpty, true);
   assert.equal(view.showGoRun, true);
-  assert.match(view.footer, /尚未运行产线/);
+  assert.match(view.footer, /尚未运行分析/);
   assert.doesNotMatch(view.footer, /存在失败项/);
 });
 

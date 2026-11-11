@@ -330,10 +330,10 @@ export default function CutPage() {
                   icon={<AlertCircle className="w-5 h-5 text-status-warning" />}
                   title={
                     store.cutsSource === 'artifacts'
-                      ? '未接:上次产线未生成切点'
-                      : `未接:${store.cutsNoneReason ?? '尚未运行产线'}`
+                      ? '未接:上次分析未生成切点'
+                      : `未接:${store.cutsNoneReason ?? '尚未运行分析'}`
                   }
-                  description="切点表数据来自产线产物(plan.tsv / offsets.json),浏览器直开无法读取"
+                  description="切点表数据来自分析产物,浏览器直开无法读取"
                   action={
                     <button
                       type="button"
@@ -539,7 +539,7 @@ export default function CutPage() {
                 {/* 片尾卡(只读):plan 行 tail 列 + specDraft 对应 ending 段的 expected_s;分配由产线完成,页面不再造轮换算法 */}
                 <div className="flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-micro min-w-0">
                   <div className="min-w-0 flex flex-col">
-                    <span className="text-micro text-text-muted">片尾卡(产线已分配)</span>
+                    <span className="text-micro text-text-muted">片尾卡(分析已分配)</span>
                     <span className="font-mono text-micro text-text-primary truncate">
                       {activeCut.tail ? `片尾段 ${activeCut.tail}` : '—'}
                     </span>
@@ -917,7 +917,7 @@ export default function CutPage() {
             if (draftPath) {
               void desktop?.openPath(draftPath);
             } else {
-              window.alert('尚未生成草稿:先在导入页运行产线(生成切点 → 建稿)');
+              window.alert('尚未生成草稿:先在导入页运行分析(生成切点 → 建稿)');
             }
           });
         }}

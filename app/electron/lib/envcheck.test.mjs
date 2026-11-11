@@ -219,7 +219,7 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     const report = await checkEnvironment({});
     const ffmpeg = report.checks.find((c) => c.id === 'ffmpeg');
     assert.equal(ffmpeg.status, 'pass');
-    assert.ok(ffmpeg.detail.includes('老快照'), ffmpeg.detail);
+    assert.ok(ffmpeg.detail.includes('旧版本'), ffmpeg.detail);
     assert.ok(ffmpeg.detail.includes('6.1.1-essentials_build'), ffmpeg.detail);
   });
 
@@ -240,7 +240,7 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     const ffmpeg = report.checks.find((c) => c.id === 'ffmpeg');
     assert.equal(ffmpeg.status, 'warn');
     assert.ok(ffmpeg.detail.includes('N-92722-gf22fcd4483'), ffmpeg.detail);
-    assert.ok(ffmpeg.detail.includes('tools'), ffmpeg.detail);
+    assert.ok(ffmpeg.detail.includes('应用自带'), ffmpeg.detail);
   });
 
   it('python 探测返回 3.12.10 → pass 且 detail 含版本', async () => {
@@ -288,8 +288,11 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     assert.equal(report.checks.find((c) => c.id === 'dir-material').status, 'pass');
     assert.equal(report.checks.find((c) => c.id === 'dir-ending').status, 'fail');
     assert.equal(report.checks.find((c) => c.id === 'dir-draft').status, 'pass');
-    // ocr-env 是固定展示项,不受命令失败影响
-    assert.equal(report.checks.find((c) => c.id === 'ocr-env').status, 'pass');
+    // 内置运行环境/剪映版本是本地事实项,不受命令失败影响
+    assert.ok(report.checks.find((c) => c.id === 'runtime-portable'));
+    assert.ok(['pass', 'warn'].includes(report.checks.find((c) => c.id === 'jianying-version').status));
+    // P0:没有「恒 pass」的假检测项
+    assert.equal(report.checks.some((c) => c.id === 'ocr-env'), false);
     for (const check of report.checks) {
       assert.ok(['pass', 'warn', 'fail'].includes(check.status), JSON.stringify(check));
     }
@@ -313,7 +316,7 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     for (const id of ['dir-material', 'dir-ending', 'dir-draft']) {
       const check = report.checks.find((c) => c.id === id);
       assert.equal(check.status, 'warn', id);
-      assert.ok(check.detail.includes('未提供路径'), check.detail);
+      assert.ok(check.detail.includes('还没设置路径'), check.detail);
     }
   });
 });
@@ -333,7 +336,8 @@ describe('checkEnvironment(真实环境冒烟,不 mock)', () => {
       'dir-ending',
       'dir-draft',
       'disk',
-      'ocr-env',
+      'runtime-portable',
+      'jianying-version',
     ]) {
       assert.ok(ids.includes(expected), `缺少检查项 ${expected}`);
     }

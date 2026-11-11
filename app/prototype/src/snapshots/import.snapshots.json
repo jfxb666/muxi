@@ -40,7 +40,7 @@
     {
       "id": "import-step3-canvas",
       "name": "第 3 步 · 画布尺寸选择",
-      "purpose": "评审两个互斥画布选项卡、推荐标记、混档说明与预计输出摘要",
+      "purpose": "评审两个互斥画布选项卡、推荐标记、画幅差异说明与预计输出摘要",
       "priority": "p0",
       "state": {
         "currentStep": 1,

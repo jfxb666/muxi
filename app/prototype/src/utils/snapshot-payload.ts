@@ -18,6 +18,6 @@ export const buildSnapshotPreflightField = (
   const unrun = report.items.filter((item) => item.unrun === true).length;
   const parts = [`${count('pass')} 通过`, `${count('warn')} 警告`, `${count('fail')} 失败`];
   if (unrun > 0) parts.push(`${unrun} 未运行`);
-  const prefix = report.runState === 'not-run' ? '尚未运行产线' : '预检实算';
+  const prefix = report.runState === 'not-run' ? '尚未运行分析' : '预检实算';
   return `${prefix}:${parts.join(' / ')};警告项未自动处理`;
 };

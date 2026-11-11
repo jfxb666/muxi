@@ -95,7 +95,7 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
       set({
         artifacts: null,
         loadStatus: 'error',
-        loadError: '未接:需桌面应用——理解页数据来自本机产线产物,浏览器直开无法读取',
+        loadError: '未接:需桌面应用——理解页数据来自本机分析产物,浏览器直开无法读取',
       });
       return;
     }
@@ -136,7 +136,7 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
     } catch (err) {
       set({
         loadStatus: 'error',
-        loadError: `读取产线产物失败:${err instanceof Error ? err.message : String(err)}`,
+        loadError: `读取分析产物失败:${err instanceof Error ? err.message : String(err)}`,
       });
     }
   },
@@ -147,7 +147,7 @@ export const useUnderstandStore = create<UnderstandPageState>((set, get) => ({
 
   testAiConnection: () => {
     // M2 无 AI 后端,连接测试未实现:如实告知,不模拟 HTTP 结果
-    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(产线为纯本地,无外部模型调用)' });
+    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(分析为纯本地,无外部模型调用)' });
   },
   fetchAiModels: () => set({ aiModelListOpen: true }),
   setRoleModel: (role, model) =>

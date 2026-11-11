@@ -634,7 +634,7 @@ export default function ImportPage() {
                 <div className="px-base py-tight border-b border-status-warning/25 bg-status-warning/[0.06] flex items-start gap-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-status-warning mt-micro shrink-0" />
                   <span className="text-micro text-text-secondary leading-relaxed flex-1 min-w-0">
-                    预检 10 项由产线产物实算(分辨率/片尾/BGM/帧率/重叠等);未运行产线时各项如实显示「未运行(数据缺失)」,不预设结论、不判失败。
+                    预检各项由分析产物实算(分辨率/片尾/BGM/帧率/重叠等);未运行分析时各项如实显示「未运行(数据缺失)」,不预设结论、不判失败。
                   </span>
                   <button
                     type="button"
@@ -657,7 +657,7 @@ export default function ImportPage() {
                       </div>
                     )}
                   </div>
-                  <div className="text-micro text-text-muted">{episodes.length > 0 ? `共 ${episodes.length} 个分集;是否生成归一化副本由产线按画幅混档决定` : '未探测:先在第 1 步选择素材目录'}</div>
+                  <div className="text-micro text-text-muted">{episodes.length > 0 ? `共 ${episodes.length} 个分集;画幅不一致时由分析决定是否统一画面尺寸` : '未探测:先在第 1 步选择素材目录'}</div>
 
                   {isLoadingMode && (
                     <div className="h-[3px] w-full bg-surface-elevated rounded-full overflow-hidden mt-micro">
@@ -685,7 +685,7 @@ export default function ImportPage() {
                       <EmptyState
                         icon={<FileVideo className="w-5 h-5" />}
                         title="未探测"
-                        description="第 1 步选择素材目录后,这里显示逐集真实 ffprobe 结果;是否生成归一化副本由产线按画幅混档决定"
+                        description="第 1 步选择素材目录后,这里显示逐集真实探测结果;画幅不一致时由分析决定是否统一画面尺寸"
                       />
                     </div>
                   )}
@@ -710,7 +710,7 @@ export default function ImportPage() {
                             将生成副本
                           </span>
                         ) : (
-                          <span className="text-text-muted text-micro font-sans" title="是否生成归一化副本由产线按画幅混档决定">按产线归一化</span>
+                          <span className="text-text-muted text-micro font-sans" title="画幅不一致时由分析决定是否统一画面尺寸">按分析统一尺寸</span>
                         )}
                         <button
                           type="button"
@@ -758,9 +758,9 @@ export default function ImportPage() {
 
                 <div className="bg-surface-raised border border-border-subtle rounded-md px-snug py-tight text-caption font-mono text-text-muted flex items-center gap-tight flex-wrap">
                   <span>预计输出：</span>
-                  <span>单一输出画布由产线 spec_draft.json 决定（剪映草稿限制）</span>
+                  <span>输出画布由分析统一决定（剪映草稿要求）</span>
                   <span className="text-brand-primary">{canvasSizeText}</span>
-                  <span>，切片条数由产线排条决定</span>
+                  <span>，切片条数由分析自动排定</span>
                 </div>
               </div>
             ) : (
@@ -1076,7 +1076,7 @@ export default function ImportPage() {
             if (draftPath) {
               void desktop?.openPath(draftPath);
             } else {
-              window.alert('尚未生成草稿:先运行产线(生成切点 → 建稿),再生成剪映草稿工程');
+              window.alert('尚未生成草稿:先运行分析(生成切点 → 建稿),再生成剪映草稿工程');
             }
           });
         }}
@@ -1156,7 +1156,7 @@ export default function ImportPage() {
 
             {previewEp.copy && (
               <div className="shrink-0 bg-surface-base border border-border-subtle rounded-md p-snug">
-                <span className="text-micro text-text-muted">未接:转码前后帧对比(M3 随归一化链路提供,不造模拟帧)</span>
+                <span className="text-micro text-text-muted">未接:转码前后帧对比(随统一画面尺寸能力提供,不造模拟帧)</span>
               </div>
             )}
           </aside>

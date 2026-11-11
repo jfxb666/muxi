@@ -55,7 +55,7 @@ test('resolveCanvasDisplay:优先产线 spec_draft.json 画布并标注来源', 
   });
   assert.equal(result.width, 1882);
   assert.equal(result.height, 1080);
-  assert.match(result.source, /spec_draft\.json/);
+  assert.match(result.source, /分析产物/);
   assert.match(result.aspect, /1\.74/);
 });
 
@@ -73,7 +73,7 @@ test('resolveCanvasDisplay:无产物时退探测众数并注明尚未运行产�
   assert.match(result.source, /探测表众数/);
   assert.match(result.source, /未取得 spec_draft\.json/);
   // 不能断言产线状态:可能已跑过,只是产物尚未加载/缺失
-  assert.doesNotMatch(result.source, /尚未运行产线/);
+  assert.doesNotMatch(result.source, /尚未运行分析/);
 });
 
 test('resolveCanvasDisplay:全无数据 → 留「未接/待探测」,不显示任何数字', () => {
@@ -89,7 +89,7 @@ test('mixHint:混档只提示不阻断,不写无执行代码支撑的结论', ()
     { width: 1882, height: 1080 },
     { width: 1920, height: 1080 },
   ]);
-  assert.match(hint, /2 档/);
+  assert.match(hint, /2 种/);
   assert.match(hint, /仅提示/);
   assert.match(hint, /不阻断/);
   assert.doesNotMatch(hint, /统一输出到|letterbox|不缩放|不裁切/);

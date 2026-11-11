@@ -251,7 +251,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
     try {
       const arts = await bridge.pipelineArtifacts();
       if (!arts.ok) {
-        resetToNone(arts.error || '尚未运行产线');
+        resetToNone(arts.error || '尚未运行分析');
         return { ok: false, source: 'none' as const };
       }
       const files = arts.offsets?.files ?? [];
@@ -276,7 +276,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
       });
       return { ok: true, source: 'artifacts' as const };
     } catch {
-      resetToNone('加载产线产物失败');
+      resetToNone('加载分析产物失败');
       return { ok: false, source: 'none' as const };
     }
   },
@@ -294,7 +294,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
 
   testAiConnection: () => {
     // M2 无 AI 后端:如实告知,不模拟 HTTP 结果(cut/import 页设置抽屉同款)
-    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(产线为纯本地,无外部模型调用)' });
+    set({ aiTestStatus: 'fail', aiTestMessage: '未接:AI 模型连接测试未实现(分析为纯本地,无外部模型调用)' });
   },
   loadSettingsInfo: async () => {
     if (!desktop) return;

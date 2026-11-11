@@ -250,11 +250,22 @@ export interface PipelineSnapshotsResult {
   reason?: string;
 }
 
+/** 单项修复入口:auto=应用自己能修(建目录/改回自带路径);guide=只能给步骤 */
+export interface DesktopEnvFixInfo {
+  kind: 'auto' | 'guide';
+  label: string;
+  action?: string;
+  steps?: string[];
+  url?: string;
+}
+
 export interface DesktopEnvCheckItem {
   id: string;
   label: string;
   status: 'pass' | 'warn' | 'fail';
   detail: string;
+  /** 非 pass 项才有:一键修复或分步指引 */
+  fix?: DesktopEnvFixInfo;
 }
 
 /** 预检三态:pass 通过 / warn 警告(附兜底) / fail 阻断(02-PRD.md §17.1) */
@@ -297,6 +308,15 @@ export interface DesktopEnvCheckReport {
   checks: DesktopEnvCheckItem[];
   summary: { pass: number; warn: number; fail: number; worst: 'pass' | 'warn' | 'fail' };
   generatedAt: string;
+}
+
+/** desktop:env-fix 结果:message 说明做了什么,envReport 是修完后的最新体检 */
+export interface DesktopEnvFixResult {
+  ok: boolean;
+  message: string;
+  kind?: 'auto' | 'guide';
+  checkId: string;
+  envReport?: DesktopEnvCheckReport;
 }
 
 /**
@@ -355,6 +375,10 @@ export interface DesktopAppInfo {
   userData: string;
   configFile: string;
   dev: boolean;
+  /** 内置示例项目目录(首启向导「先跑一遍」用);打包/开发都在 <root>/tools/sample-project */
+  sampleDir?: string;
+  /** 示例目录是否真的存在(打包漏带时为 false,UI 不要给入口) */
+  sampleReady?: boolean;
 }
 
 /**
@@ -493,10 +517,16 @@ export interface DesktopBridge {
   pipelineSnapshots(): Promise<PipelineSnapshotsResult>;
   pipelinePreflight(): Promise<PreflightReport>;
   envCheck(opts?: DesktopEnvCheckOptions): Promise<DesktopEnvCheckReport>;
+  /** 一键修复一个检测项;成功时 envReport 已是修复后重测的结果 */
+  envFix(payload: { checkId: string; opts?: DesktopEnvCheckOptions }): Promise<DesktopEnvFixResult>;
+  /** 启动后台体检推送:窗口加载完成后主进程主动给一次 */
+  onEnvStatus(callback: (report: DesktopEnvCheckReport) => void): () => void;
   /** 草稿检查(只读):root 缺省时主进程自动探测剪映默认草稿根;inspectDraftsRoot 结果原样返回 */
   draftInspect(root?: string): Promise<DesktopDraftInspectReport>;
   mediaUrl(absPath: string): Promise<DesktopMediaUrlResult>;
   openPath(target: string): Promise<boolean | { ok: boolean; error?: string }>;
+  /** 系统浏览器打开 http(s) 链接(只放行 http/https) */
+  openUrl(url: string): Promise<{ ok: boolean; error?: string }>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;

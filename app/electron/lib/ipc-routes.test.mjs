@@ -1,20 +1,22 @@
 'use strict';
 // ipc-routes.test.mjs — 频道注册回归测试:
-// 拆分前 main.cjs 内联注册 35 个频道(33 个 ipcMain.handle + 2 个 ipcMain.on),
-// 本测试用假 ipcMain 断言五个域路由 + 协议处理器注册后的频道集合与拆分前完全一致。
+// 拆分前 main.cjs 内联注册 35 个频道(33 个 ipcMain.handle + 2 个 ipcMain.on);
+// 改版新增 2 个(env-fix 一键修复、open-url 外链),现为 37 个(handle 35 + on 2)。
+// 本测试用假 ipcMain 断言五个域路由 + 协议处理器注册后的频道集合与基准完全一致。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-// 拆分前 main.cjs 的 35 个频道基准(handle 33 + on 2:config-sync、set-page)
-const BEFORE = new Set([
+// 频道基准(handle 35 + on 2:config-sync、set-page)
+const EXPECTED = new Set([
   'desktop:ai-analyze', 'desktop:ai-points-get', 'desktop:ai-points-set', 'desktop:app-info',
   'desktop:check-directory', 'desktop:combo-estimate', 'desktop:config-get', 'desktop:config-set',
   'desktop:config-sync', 'desktop:draft-inspect', 'desktop:env-check', 'desktop:ffmpeg-set-path',
   'desktop:ffmpeg-status', 'desktop:list-episodes', 'desktop:llm-key-masked', 'desktop:llm-key-set',
-  'desktop:llm-test', 'desktop:media-url', 'desktop:open-path', 'desktop:pick-directory',
+  'desktop:env-fix', 'desktop:llm-test', 'desktop:media-url', 'desktop:open-path', 'desktop:open-url',
+  'desktop:pick-directory',
   'desktop:pick-file', 'desktop:pipeline-artifacts', 'desktop:pipeline-cancel',
   'desktop:pipeline-preflight', 'desktop:pipeline-run', 'desktop:pipeline-snapshots',
   'desktop:probe-directory', 'desktop:probe-media', 'desktop:project-config-get',
@@ -34,7 +36,7 @@ const fakeIpcMain = () => {
 
 const noop = () => {};
 
-test('拆分后注册的频道集合与拆分前 35 频道完全一致', () => {
+test('拆分后注册的频道集合与基准 37 频道完全一致', () => {
   const { api, calls } = fakeIpcMain();
   const getStore = () => ({ get: () => ({}), patch: noop });
   const shared = {
@@ -64,12 +66,12 @@ test('拆分后注册的频道集合与拆分前 35 频道完全一致', () => {
 
   const registered = new Set([...calls.handle, ...calls.on]);
   // 集合一致性:双向 diff 均为空
-  const missing = [...BEFORE].filter((c) => !registered.has(c));
-  const extra = [...registered].filter((c) => !BEFORE.has(c));
+  const missing = [...EXPECTED].filter((c) => !registered.has(c));
+  const extra = [...registered].filter((c) => !EXPECTED.has(c));
   assert.deepEqual(missing, [], '拆分后丢失的频道');
   assert.deepEqual(extra, [], '拆分后多出的频道');
-  assert.equal(registered.size, 35);
-  assert.equal(calls.handle.length, 33);
+  assert.equal(registered.size, 37);
+  assert.equal(calls.handle.length, 35);
   assert.equal(calls.on.length, 2);
 });
 

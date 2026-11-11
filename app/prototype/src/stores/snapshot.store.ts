@@ -65,7 +65,7 @@ export const useSnapshotStore = create<SnapshotStoreState>((set, get) => ({
         missing: result.missing,
         loading: false,
         error: '',
-        emptyReason: result.ok ? '' : result.reason || '尚未运行产线或本次产线未产出快照',
+        emptyReason: result.ok ? '' : result.reason || '尚未运行分析或本次分析未产出快照',
       });
     } catch (err) {
       set({

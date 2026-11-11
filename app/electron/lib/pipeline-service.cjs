@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const { runPipelineProcess } = require('./pyrunner.cjs');
 const { validateSpec, validateResult } = require('./contract.cjs');
+const pyenv = require('./pyenv.cjs');
 
 // run_pipeline.py 全路径:__dirname = <仓库根>/app/electron/lib,
 // 向上三级 lib → electron → app → 仓库根,再进 skills/muxi-pipeline。
@@ -30,14 +31,6 @@ const resolveRunPipelineScript = (repoRoot) =>
 
 const RUN_PIPELINE_SCRIPT = resolveRunPipelineScript();
 
-const isFile = (target) => {
-  try {
-    return Boolean(target) && fs.statSync(target).isFile();
-  } catch {
-    return false;
-  }
-};
-
 const messageOf = (error) => String((error && error.message) || error);
 
 /** 只留目录名安全字符;清完为空(如纯中文 jobId)就用时间戳兜底 */
@@ -49,24 +42,21 @@ const sanitizeJobId = (jobId) => {
 const nonEmptyString = (value) => typeof value === 'string' && value.trim() !== '';
 
 /**
- * 选产线用的 Python 解释器:
+ * 选产线用的 Python 解释器(选址规则见 pyenv.cjs,和 envcheck 完全一致):
  * ① config 显式配置的路径(用户自己负责,原样采信,不在这做存在性检查)
- * ② 仓库自带 tools/pyenv/.venv/Scripts/python.exe(存在才用)
- * ③ PATH 上的 `python` 兜底
+ * ② 应用自带 tools/pyenv/portable/python.exe(安装包里的便携运行时)
+ * ③ 开发机 tools/pyenv/.venv/Scripts/python.exe
+ * ④ PATH 上的 `python` 兜底
+ * 每次 run 都重新选(见 getPythonPath),改路径不用重启应用。
  */
-const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
-  const manual = typeof configPythonPath === 'string' ? configPythonPath.trim() : '';
-  if (manual) return manual;
-  const root = typeof repoRoot === 'string' && repoRoot.trim() ? repoRoot : __dirname;
-  const venvPython = path.join(root, 'tools', 'pyenv', '.venv', 'Scripts', 'python.exe');
-  if (isFile(venvPython)) return venvPython;
-  return 'python';
-};
+const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) =>
+  pyenv.pickPythonPath({ repoRoot: repoRoot || __dirname, configPythonPath });
 
 /**
  * 创建产线服务单例。
  * @param {object} opts
  * @param {string} [opts.pythonPath] - python 可执行文件全路径(主进程用 resolvePythonPath 选好传入)
+ * @param {() => string} [opts.getPythonPath] - 每次生成时重新选址(改了设置立即生效);缺省用 opts.pythonPath
  * @param {string} [opts.repoRoot] - 仓库根(放 skills/ 与 tools/)。打包态由 main.cjs 传
  *   <resources>/app-root;runPipelineScript 未注入时,产线脚本取 <repoRoot>/skills/muxi-pipeline/run_pipeline.py
  * @param {string} [opts.runPipelineScript] - 产线脚本全路径,缺省按 opts.repoRoot(再缺省 dev 布局)推导(测试注入 fake)
@@ -81,6 +71,7 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) => {
  */
 const createPipelineService = ({
   pythonPath,
+  getPythonPath,
   repoRoot,
   runPipelineScript,
   getFfmpegPaths,
@@ -93,7 +84,19 @@ const createPipelineService = ({
   const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
     ? runPipelineScript
     : resolveRunPipelineScript(repoRoot);
-  const pyPath = nonEmptyString(pythonPath) ? pythonPath : 'python';
+  const defaultPyPath = nonEmptyString(pythonPath) ? pythonPath : 'python';
+  /** 每次生成重新选址:用户在设置里改了 Python 路径立刻生效,不用重启应用 */
+  const currentPyPath = () => {
+    if (typeof getPythonPath === 'function') {
+      try {
+        const next = getPythonPath();
+        if (nonEmptyString(next)) return next;
+      } catch {
+        // 选址失败不影响本次:退回创建时的默认值
+      }
+    }
+    return defaultPyPath;
+  };
   /** 当前任务的 AbortController;非 null 即有任务在跑(单实例锁) */
   let controller = null;
 
@@ -193,7 +196,7 @@ const createPipelineService = ({
 
         // ---- e. 跑产线子进程 ----
         const proc = await runPipelineProcess({
-          command: pyPath,
+          command: currentPyPath(),
           args: [scriptPath, '--spec', specPath, '--work', spec.workDir],
           cwd: spec.workDir,
           env: { ...process.env },

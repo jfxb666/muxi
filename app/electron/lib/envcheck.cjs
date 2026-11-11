@@ -1,24 +1,26 @@
 'use strict';
 
 /**
- * 环境检测:把本机事实(剪映 / ffmpeg / ffprobe / Python / 目录 / 磁盘)检测出来给用户看。
- * 不 import electron;命令执行统一走可注入的 _internals.runCapture,便于测试。
+ * 环境自检:把本机事实(剪映 / ffmpeg / ffprobe / 内置运行环境 / 目录 / 磁盘)检测出来给用户看。
+ * 不 import electron;命令执行统一走可注入的 _internals.runCapture(异步,不阻塞主进程)。
+ * 每项除 {id,label,status,detail} 外,未通过时还带 fix:告诉 UI 能一键修还是只能给指引。
  */
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const media = require('./media.cjs');
+const pyenv = require('./pyenv.cjs');
 
 // 默认仓库根只按 dev 布局推导(__dirname = <仓库根>/app/electron/lib 向上三级)。
-// T23 打包约定:本文件是库、不 import electron,「是否打包」的判断只放调用方——
-// main.cjs(app.isPackaged)总是显式传 opts.repoRoot(打包态 = <resources>/app-root,
-// extraResources 布局见 app/electron-builder.yml);不传 repoRoot 直调本模块时,默认值即 dev 推导。
+// 打包态由 main.cjs(app.isPackaged)通过 opts.repoRoot 注入(<resources>/app-root)。
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const RUN_TIMEOUT_MS = 15000;
 const EXPECTED_ONNXRUNTIME_VERSION = '1.20.1';
+// 剪映 11.7 起草稿默认加密,生成的草稿仍可能打不开:只能警示,不能自动修。
+const JIANYING_ENCRYPTED_FROM = [11, 7];
 
 const PY_VERSION_SNIPPET = 'import sys;print(sys.version.split()[0])';
 // 每个 import 单独 try,失败收集进 missing;顺带带回 onnxruntime 版本
@@ -41,36 +43,53 @@ const PY_PACKAGES_SNIPPET = [
 // 基础工具
 // ---------------------------------------------------------------------------
 
-const runCapture = (exe, args) => {
-  if (!exe) {
-    return { ok: false, code: null, stdout: '', stderr: '命令为空' };
-  }
-  try {
-    const result = spawnSync(exe, args, {
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: RUN_TIMEOUT_MS,
-    });
-    if (result.error) {
-      return {
-        ok: false,
-        code: result.status,
-        stdout: result.stdout || '',
-        stderr: String(result.error.message || result.error),
-      };
+/** 异步跑一个命令并收 stdout/stderr:超过 RUN_TIMEOUT_MS 直接杀进程,永不 reject。 */
+const runCapture = (exe, args) =>
+  new Promise((resolve) => {
+    if (!exe) {
+      resolve({ ok: false, code: null, stdout: '', stderr: '命令为空' });
+      return;
     }
-    return {
-      ok: result.status === 0,
-      code: result.status,
-      stdout: result.stdout || '',
-      stderr: result.stderr || '',
+    let settled = false;
+    let child;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
     };
-  } catch (error) {
-    return { ok: false, code: null, stdout: '', stderr: String(error && error.message) };
-  }
-};
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* 进程可能已退出 */
+      }
+      finish({ ok: false, code: null, stdout: '', stderr: '执行超时' });
+    }, RUN_TIMEOUT_MS);
+    try {
+      child = spawn(exe, Array.isArray(args) ? args : [], { windowsHide: true });
+    } catch (error) {
+      finish({ ok: false, code: null, stdout: '', stderr: String((error && error.message) || error) });
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on('error', (error) => {
+      finish({ ok: false, code: null, stdout, stderr: String((error && error.message) || error) });
+    });
+    child.on('close', (code) => {
+      finish({ ok: code === 0, code, stdout, stderr });
+    });
+  });
 
-// 测试通过替换这两个成员注入假实现(晚绑定,内部一律经 _internals 调用)
+// 测试通过替换这两个成员注入假实现(晚绑定,内部一律经 _internals 调用;
+// 假实现返回普通对象也能被 await,测试无需改成 async)
 const _internals = {
   runCapture,
   detectFfmpeg: media.detectFfmpeg,
@@ -119,7 +138,6 @@ const tail = (text, max = 300) => {
 /**
  * `ffmpeg version 6.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2023 …`
  *   → `6.1.1-essentials_build`(取 `version ` 之后、第一个空格之前,再去掉 `-www.*` 站点后缀)
- * `ffmpeg version N-92722-gf22fcd4483 Copyright (c) 2000-2018 …` → `N-92722-gf22fcd4483`
  * 不匹配 → null
  */
 const parseFfmpegVersionLine = (line) => {
@@ -134,10 +152,7 @@ const parseFfmpegVersionLine = (line) => {
   return token.replace(/-www\.[A-Za-z0-9.-]+$/, '') || null;
 };
 
-/**
- * 从目录名列表里挑剪映版本目录(形如 `8.9.0.13361` / `11.8.0.14716`,纯数字点分段 ≥3 段),
- * 返回数值最大的那个;空数组 / 无匹配 → null。
- */
+/** 从目录名列表里挑剪映版本目录(形如 `8.9.0.13361`),返回数值最大的那个;无匹配 → null。 */
 const VERSION_DIR_PATTERN = /^\d+(?:\.\d+){2,}$/;
 
 const versionToParts = (name) => name.split('.').map((part) => Number.parseInt(part, 10));
@@ -203,7 +218,6 @@ const summarize = (checks) => {
 
 /**
  * 「版本早于 2020」的启发式:版本行里没有 `essentials_build`,且 Copyright 年份 ≤ 2018。
- * 命中本机 PATH 上 `ffmpeg version N-92722-gf22fcd4483 Copyright (c) 2000-2018` 这类老快照。
  */
 const isLegacyFfmpegLine = (line) => {
   const text = String(line || '');
@@ -215,6 +229,65 @@ const isLegacyFfmpegLine = (line) => {
 };
 
 // ---------------------------------------------------------------------------
+// 修复指引:status 不是 pass 的项带 fix,UI 据此出一键修复按钮或分步指引
+// ---------------------------------------------------------------------------
+
+const FIX_GUIDES = {
+  jianying: {
+    kind: 'guide',
+    label: '安装剪映',
+    url: 'https://lv.ulikecam.com/',
+    steps: ['到剪映官网下载并安装(免费)', '安装后重新点「重新检测」', '装好后剪映会自动建好自己的草稿目录'],
+  },
+  'jianying-version': {
+    kind: 'guide',
+    label: '版本兼容说明',
+    steps: [
+      '剪映 11.7 起草稿默认加密,生成出来的草稿可能打不开',
+      '稳妥做法:用剪映 11.6 或更早版本打开草稿',
+      '也可以先生成一条,用当前剪映打开试试;打不开再降版本',
+      '这条路没法自动修,只能事前提醒',
+    ],
+  },
+  'jianying-draft-root': {
+    kind: 'guide',
+    label: '怎么让剪映建好草稿目录',
+    steps: ['打开剪映,随便新建一个草稿再关掉', '或者在设置里把草稿输出目录改成自己的文件夹', '改完点「重新检测」'],
+  },
+  'jianying-draft-custom': { kind: 'auto', action: 'create-dir', target: 'draftDir', label: '自动创建草稿目录' },
+  ffmpeg: { kind: 'auto', action: 'use-bundled-ffmpeg', label: '改用应用自带的 ffmpeg' },
+  ffprobe: { kind: 'auto', action: 'use-bundled-ffmpeg', label: '改用应用自带的 ffprobe' },
+  python: { kind: 'auto', action: 'reset-python-path', label: '恢复使用内置运行环境' },
+  'runtime-portable': {
+    kind: 'guide',
+    label: '内置运行环境说明',
+    steps: ['安装版自带运行环境,不需要额外安装', '开发版请先运行 pnpm build:pyenv 生成 tools/pyenv/portable', '或在设置里手动指定 Python 解释器'],
+  },
+  'python-venv-packages': {
+    kind: 'auto',
+    action: 'reinstall-packages',
+    label: '重新检查组件',
+    steps: ['内置运行环境损坏时,重新安装应用即可修复', '开发版可删掉 tools/pyenv/portable 后重新运行 pnpm build:pyenv'],
+  },
+  'dir-material': { kind: 'auto', action: 'create-dir', target: 'materialDir', label: '自动新建素材目录' },
+  'dir-ending': { kind: 'auto', action: 'create-dir', target: 'endingDir', label: '自动新建片尾目录' },
+  'dir-draft': { kind: 'auto', action: 'create-dir', target: 'draftDir', label: '自动新建草稿输出目录' },
+  disk: {
+    kind: 'guide',
+    label: '腾出空间的办法',
+    steps: ['清空回收站', '把旧的草稿/成片挪到别的盘', '至少留 10GB 再开始生成'],
+  },
+};
+
+/** 只给未通过的项挂 fix(pass 项 UI 不需要按钮) */
+const decorateFixes = (checks) =>
+  (Array.isArray(checks) ? checks : []).map((check) => {
+    if (!check || check.status === 'pass') return check;
+    const guide = FIX_GUIDES[check.id];
+    return guide ? { ...check, fix: { ...guide } } : check;
+  });
+
+// ---------------------------------------------------------------------------
 // 各检测项构造
 // ---------------------------------------------------------------------------
 
@@ -222,7 +295,7 @@ const buildJianyingCheck = (jianyingRoot) => {
   const id = 'jianying';
   const label = '剪映';
   if (!dirExists(jianyingRoot)) {
-    return { id, label, status: 'fail', detail: `未检测到剪映(目录不存在: ${jianyingRoot})` };
+    return { id, label, status: 'fail', detail: '没检测到剪映(先装好剪映再回来检测)' };
   }
   const appsDir = path.join(jianyingRoot, 'Apps');
   const appsExists = dirExists(appsDir);
@@ -248,198 +321,191 @@ const buildJianyingCheck = (jianyingRoot) => {
         id,
         label,
         status: 'warn',
-        detail: `发现版本目录 ${version} 但未找到 JianyingPro.exe(扫描: ${scanDir})`,
+        detail: `找到剪映 ${version} 的目录,但没找到启动程序(目录: ${scanDir})`,
       };
     }
-    return { id, label, status: 'fail', detail: `剪映目录存在但未找到 JianyingPro.exe: ${jianyingRoot}` };
+    return { id, label, status: 'fail', detail: `剪映目录在,但没找到启动程序(${jianyingRoot}),建议重装剪映` };
   }
   if (version) {
+    return { id, label, status: 'pass', detail: `已安装,版本 ${version}` };
+  }
+  return { id, label, status: 'pass', detail: '已安装(版本号没读出来,不影响使用)' };
+};
+
+/** 剪映 11.7+ 草稿加密:单独一项,只警示、不阻断(草稿生成不依赖剪映进程) */
+const buildJianyingVersionCheck = (version) => {
+  const id = 'jianying-version';
+  const label = '剪映版本兼容';
+  if (!version) {
+    return { id, label, status: 'warn', detail: '没读到剪映版本号,无法判断草稿能不能打开' };
+  }
+  const parts = versionToParts(version);
+  if (compareVersionParts(parts, JIANYING_ENCRYPTED_FROM) >= 0) {
     return {
       id,
       label,
-      status: 'pass',
-      detail: `版本 ${version},待确认能否打开 11.x 多时间线草稿(启动器: ${exePath})`,
+      status: 'warn',
+      detail: `剪映 ${parts[0]}.${parts[1]} 会加密草稿,生成出来的草稿可能打不开;建议用 11.6 或更早版本`,
     };
   }
-  return { id, label, status: 'pass', detail: `检测到 JianyingPro.exe,未识别出版本目录(启动器: ${exePath})` };
+  return { id, label, status: 'pass', detail: `剪映 ${version},可以打开生成的草稿` };
 };
 
 const buildDraftRootCheck = (defaultDraftRoot) => {
   const id = 'jianying-draft-root';
-  const label = '剪映草稿根目录';
+  const label = '剪映草稿目录';
   if (dirExists(defaultDraftRoot)) {
-    return { id, label, status: 'pass', detail: `草稿根目录存在: ${defaultDraftRoot}` };
+    return { id, label, status: 'pass', detail: '已找到剪映的草稿目录' };
   }
   return {
     id,
     label,
     status: 'fail',
-    detail: `草稿根目录不存在: ${defaultDraftRoot}(需在本机剪映里打开过草稿才会生成)`,
+    detail: '剪映还没建草稿目录(在本机剪映里新建过一个草稿就会有)',
   };
 };
 
 const buildDirCheck = (id, label, rawDir) => {
   const target = typeof rawDir === 'string' ? rawDir.trim() : '';
   if (!target) {
-    return { id, label, status: 'warn', detail: '未提供路径,跳过' };
+    return { id, label, status: 'warn', detail: '还没设置路径,先选一个文件夹' };
   }
   // 复用 media.cjs 的 checkDirectory(存在性 + 可读 + 写删临时文件)
   const result = media.checkDirectory(target, { writable: true });
   if (result.ok) {
-    return { id, label, status: 'pass', detail: `目录存在且可写: ${target}` };
+    return { id, label, status: 'pass', detail: `可以读写: ${target}` };
   }
-  return { id, label, status: 'fail', detail: `${result.error || '目录不可用'}: ${target}` };
+  return { id, label, status: 'fail', detail: `这个文件夹用不了(${result.error || '不可写'}): ${target}` };
 };
 
-const probeVersion = (exe) => {
-  const res = _internals.runCapture(exe, ['-version']);
+/** ffmpeg/ffprobe 探测(异步,和 Python 探测并行跑) */
+const probeVersion = async (exe) => {
+  const res = await _internals.runCapture(exe, ['-version']);
   const line = firstNonEmptyLine(res.stdout);
   return { res, line, version: parseFfmpegVersionLine(line) };
 };
 
 /**
  * ffmpeg / ffprobe 共用:手动路径 / PATH(detectFfmpeg)命中 → 跑 `-version` 取版本;
- * PATH 命中的是 2018 老快照且仓库自带 tools\ffmpeg\bin 可用 → 改用仓库自带(pass,detail 记录事实);
- * tools 也拿不到 → warn 建议改用 tools;什么都找不到 → fail。
+ * PATH 命中的是 2018 老快照且应用自带 tools\\ffmpeg\\bin 可用 → 改用自带(pass,detail 记录事实);
+ * 应用自带也拿不到 → warn;什么都找不到 → fail。
  */
-const buildFfToolCheck = (kind, label, detect, toolsBinDir, rawManualPath) => {
+const buildFfToolCheck = async (kind, label, detect, toolsBinDir, rawManualPath) => {
   const info = kind === 'ffmpeg' ? detect.ffmpeg : detect.ffprobe;
   const toolsExe = path.join(toolsBinDir, process.platform === 'win32' ? `${kind}.exe` : kind);
   const manual = typeof rawManualPath === 'string' ? rawManualPath.trim() : '';
   const manualHit = Boolean(manual) && info.found && samePath(info.path, manual);
 
   if (info.found && info.path) {
-    const { res, line, version } = probeVersion(info.path);
+    const { res, line, version } = await probeVersion(info.path);
     if (version) {
       if (!manualHit && isLegacyFfmpegLine(line)) {
-        const toolsProbe = probeVersion(toolsExe);
+        const toolsProbe = await probeVersion(toolsExe);
         if (toolsProbe.version) {
           return {
             id: kind,
             label,
             status: 'pass',
-            detail: `PATH 上是老快照(版本 ${version},2018 年及以前),已改用仓库自带 tools\\ffmpeg\\bin:版本 ${toolsProbe.version}(${toolsExe})`,
+            detail: `系统里装的是 2018 年及以前的旧版本,已自动改用应用自带版本 ${toolsProbe.version}`,
           };
         }
         return {
           id: kind,
           label,
           status: 'warn',
-          detail: `PATH 上的版本过旧(版本 ${version},2018 年及以前),建议改用仓库自带 tools\\ffmpeg\\bin${
-            isFile(toolsExe) ? '' : '(该文件当前不存在)'
-          }或在设置中手动指定路径(PATH 命中: ${info.path})`,
+          detail: `系统里的版本太旧(${version}),建议改用应用自带版本${isFile(toolsExe) ? '' : '(当前设备上没有自带版本)'}`,
         };
       }
       return {
         id: kind,
         label,
         status: 'pass',
-        detail: `版本 ${version}(${manualHit ? '手动指定' : 'PATH'}: ${info.path})`,
+        detail: `版本 ${version}(${manualHit ? '手动指定' : '系统安装'})`,
       };
     }
-    // 命中了但取不到版本 → tools 兜底
-    const toolsProbe = probeVersion(toolsExe);
+    // 命中了但取不到版本 → 自带兜底
+    const toolsProbe = await probeVersion(toolsExe);
     if (toolsProbe.version) {
-      return {
-        id: kind,
-        label,
-        status: 'pass',
-        detail: `版本 ${toolsProbe.version}(仓库自带: ${toolsExe};${info.path} 未能取到版本)`,
-      };
+      return { id: kind, label, status: 'pass', detail: `版本 ${toolsProbe.version}(应用自带)` };
     }
     return {
       id: kind,
       label,
       status: 'fail',
-      detail: `${label} 存在但版本探测失败: ${tail(res.stderr) || tail(res.stdout, 120) || `退出码 ${res.code}`}`,
+      detail: `${label} 找到了但跑不起来: ${tail(res.stderr) || tail(res.stdout, 120) || '没有输出'}`,
     };
   }
 
   if (isFile(toolsExe)) {
-    const toolsProbe = probeVersion(toolsExe);
+    const toolsProbe = await probeVersion(toolsExe);
     if (toolsProbe.version) {
-      return { id: kind, label, status: 'pass', detail: `版本 ${toolsProbe.version}(仓库自带: ${toolsExe})` };
+      return { id: kind, label, status: 'pass', detail: `版本 ${toolsProbe.version}(应用自带)` };
     }
-    return {
-      id: kind,
-      label,
-      status: 'fail',
-      detail: `${label} 执行失败: ${tail(toolsProbe.res.stderr) || `退出码 ${toolsProbe.res.code}`}`,
-    };
+    return { id: kind, label, status: 'fail', detail: `${label} 跑不起来: ${tail(toolsProbe.res.stderr) || '没有输出'}` };
   }
 
-  return {
-    id: kind,
-    label,
-    status: 'fail',
-    detail: `未找到 ${label}(手动路径${manual ? '无效' : '未提供'}、PATH 上没有、${toolsExe} 也不存在)`,
-  };
+  return { id: kind, label, status: 'fail', detail: `没找到 ${label}(系统里没有,应用自带目录里也没有)` };
 };
 
-/** 依次尝试 手动路径 → tools\pyenv\.venv → PATH `python`,返回选中的解释器。 */
-const resolvePython = (rawManualPath, venvPython) => {
+/** 依次尝试 手动路径 → 内置运行环境 → 开发机 venv → PATH `python`,返回选中的解释器。 */
+const resolvePython = async (rawManualPath, repoRoot) => {
   const tried = [];
-  const candidates = [];
-  const manual = typeof rawManualPath === 'string' ? rawManualPath.trim() : '';
-  if (manual) candidates.push({ exe: manual, source: '手动指定' });
-  candidates.push({ exe: venvPython, source: 'tools\\pyenv\\.venv' });
-  candidates.push({ exe: 'python', source: 'PATH' });
-
-  for (const candidate of candidates) {
+  for (const candidate of pyenv.pythonCandidates({ repoRoot, configPythonPath: rawManualPath })) {
+    const where = pyenv.PYTHON_SOURCE_LABELS[candidate.source] || candidate.source;
     if (candidate.exe !== 'python' && !isFile(candidate.exe)) {
-      tried.push(`${candidate.exe}(不存在)`);
+      tried.push(`${where}(未安装)`);
       continue;
     }
-    const res = _internals.runCapture(candidate.exe, ['-c', PY_VERSION_SNIPPET]);
+    const res = await _internals.runCapture(candidate.exe, ['-c', PY_VERSION_SNIPPET]);
     const out = String(res.stdout || '').trim();
     if (res.ok && /^3\.\d+/.test(out)) {
-      return { selected: { exe: candidate.exe, source: candidate.source, version: out }, tried };
+      return {
+        selected: { exe: candidate.exe, source: candidate.source, label: where, version: out },
+        tried,
+      };
     }
-    tried.push(
-      `${candidate.exe}(退出码 ${res.code},${out ? `输出 ${out.slice(0, 40)}` : tail(res.stderr, 80) || '无输出'})`,
-    );
+    tried.push(`${where}(启动失败)`);
   }
   return { selected: null, tried };
 };
 
 const buildPythonCheck = (probe) => {
   const id = 'python';
-  const label = 'Python';
-  if (!probe) return { id, label, status: 'fail', detail: '未找到 Python 3.x' };
-  if (probe.error) return { id, label, status: 'fail', detail: `Python 探测异常: ${probe.error}` };
+  const label = '运行环境';
+  if (!probe) return { id, label, status: 'fail', detail: '没找到可用的运行环境' };
+  if (probe.error) return { id, label, status: 'fail', detail: `运行环境检测出错: ${probe.error}` };
   if (probe.selected) {
-    const { exe, source, version } = probe.selected;
-    return { id, label, status: 'pass', detail: `Python ${version}(${source}: ${exe})` };
+    return {
+      id,
+      label,
+      status: 'pass',
+      detail: `${probe.selected.label} ${probe.selected.version}(已就绪,不用另装)`,
+    };
   }
   return {
     id,
     label,
     status: 'fail',
-    detail: `未找到 Python 3.x。尝试过: ${probe.tried.join('; ') || '(无候选)'}`,
+    detail: `没找到可用的运行环境。内置、系统、手动指定都试过了: ${probe.tried.join('; ') || '(无候选)'}`,
   };
 };
 
-const buildPackagesCheck = (probe) => {
+const buildPackagesCheck = async (probe) => {
   const id = 'python-venv-packages';
-  const label = 'Python 依赖包';
+  const label = '运行组件';
   const selected = probe && probe.selected;
   if (!selected) {
-    return { id, label, status: 'fail', detail: '未找到可用 Python,跳过依赖包检测' };
+    return { id, label, status: 'fail', detail: '运行环境没就绪,组件检测先跳过' };
   }
-  const res = _internals.runCapture(selected.exe, ['-c', PY_PACKAGES_SNIPPET]);
+  const res = await _internals.runCapture(selected.exe, ['-c', PY_PACKAGES_SNIPPET]);
   if (!res.ok) {
-    return {
-      id,
-      label,
-      status: 'fail',
-      detail: `依赖检测脚本执行失败: ${tail(res.stderr) || `退出码 ${res.code}`}`,
-    };
+    return { id, label, status: 'fail', detail: `组件检测失败: ${tail(res.stderr) || '没有输出'}` };
   }
   let parsed;
   try {
     parsed = JSON.parse(String(res.stdout || '').trim() || '{}');
   } catch {
-    return { id, label, status: 'fail', detail: `依赖检测输出无法解析: ${tail(res.stdout, 160)}` };
+    return { id, label, status: 'fail', detail: `组件检测结果读不出来: ${tail(res.stdout, 160)}` };
   }
   const missing = Array.isArray(parsed.missing) ? parsed.missing.map(String) : [];
   if (missing.length) {
@@ -447,44 +513,66 @@ const buildPackagesCheck = (probe) => {
       id,
       label,
       status: 'fail',
-      detail: `缺少依赖: ${missing.join(', ')}(需在 venv 安装 rapidocr-onnxruntime / opencv-python / numpy / pillow / onnxruntime==1.20.1)`,
+      detail: `缺少组件: ${missing.join(', ')}(安装版重装应用即可修复)`,
     };
   }
   const onnxVersion = String(parsed.onnxruntime || '');
-  const where = `(${selected.source}: ${selected.exe})`;
   if (onnxVersion && onnxVersion !== EXPECTED_ONNXRUNTIME_VERSION) {
     return {
       id,
       label,
       status: 'warn',
-      detail: `依赖齐备,但 onnxruntime 为 ${onnxVersion}(实测稳定版 ${EXPECTED_ONNXRUNTIME_VERSION},不要升级)${where}`,
+      detail: `组件齐备,但 onnxruntime 是 ${onnxVersion}(实测稳定版 ${EXPECTED_ONNXRUNTIME_VERSION},不要升级)`,
     };
   }
+  return { id, label, status: 'pass', detail: `组件齐备${onnxVersion ? `(onnxruntime ${onnxVersion})` : ''}` };
+};
+
+/** 内置运行环境:零配置的关键。缺失只 warn(开发机上用 .venv 也能跑) */
+const buildPortableCheck = (repoRoot) => {
+  const id = 'runtime-portable';
+  const label = '内置运行环境';
+  const exe = pyenv.portablePython(repoRoot);
+  if (!isFile(exe)) {
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: '这台机器上没有内置运行环境(安装版才带),当前用的是系统环境',
+    };
+  }
+  const info = pyenv.readPortableRuntime(repoRoot);
+  const version = info && info.pythonVersion ? String(info.pythonVersion) : '';
   return {
     id,
     label,
     status: 'pass',
-    detail: `依赖齐备${onnxVersion ? `(onnxruntime ${onnxVersion})` : ''}${where}`,
+    detail: `已内置${version ? ` Python ${version}` : ''},用户不用装任何东西`,
   };
 };
 
 const buildDiskCheck = (repoRoot) => {
   const id = 'disk';
-  const label = '磁盘剩余空间';
-  const stats = fs.statfsSync(repoRoot);
+  const label = '磁盘空间';
+  let stats;
+  try {
+    stats = fs.statfsSync(repoRoot);
+  } catch {
+    return { id, label, status: 'warn', detail: '读不到磁盘可用空间,略过这项' };
+  }
   const freeBytes = Number(stats.bavail) * Number(stats.bsize);
   if (!Number.isFinite(freeBytes) || freeBytes < 0) {
-    return { id, label, status: 'fail', detail: `statfs 返回异常(repoRoot: ${repoRoot})` };
+    return { id, label, status: 'warn', detail: '读不到磁盘可用空间,略过这项' };
   }
   const freeGb = freeBytes / 1024 ** 3;
   const drive = path.parse(repoRoot).root || repoRoot;
   if (freeGb < 1) {
-    return { id, label, status: 'fail', detail: `剩余空间仅 ${freeGb.toFixed(2)} GB(< 1GB,建稿可能失败): ${drive}` };
+    return { id, label, status: 'fail', detail: `只剩 ${freeGb.toFixed(2)} GB(${drive}),生成草稿可能失败` };
   }
   if (freeGb < 10) {
-    return { id, label, status: 'warn', detail: `剩余空间 ${freeGb.toFixed(1)} GB(< 10GB,偏紧): ${drive}` };
+    return { id, label, status: 'warn', detail: `只剩 ${freeGb.toFixed(1)} GB(${drive}),建议先清出空间` };
   }
-  return { id, label, status: 'pass', detail: `剩余 ${freeGb.toFixed(1)} GB(${drive})` };
+  return { id, label, status: 'pass', detail: `可用 ${freeGb.toFixed(1)} GB(${drive})` };
 };
 
 // ---------------------------------------------------------------------------
@@ -494,6 +582,7 @@ const buildDiskCheck = (repoRoot) => {
 /**
  * opts: {ffmpegPath?, ffprobePath?, pythonPath?, draftDir?, materialDir?, endingDir?, repoRoot?}
  * 返回 {checks, summary, generatedAt};任何单项异常都折成该项 fail,不让总检抛。
+ * 命令探测全部异步并行,主进程不会被 spawnSync 卡住。
  */
 const checkEnvironment = async (opts = {}) => {
   const options = opts && typeof opts === 'object' ? opts : {};
@@ -502,40 +591,26 @@ const checkEnvironment = async (opts = {}) => {
       ? path.resolve(options.repoRoot.trim())
       : DEFAULT_REPO_ROOT;
   const toolsBinDir = path.join(repoRoot, 'tools', 'ffmpeg', 'bin');
-  const venvPython = path.join(repoRoot, 'tools', 'pyenv', '.venv', 'Scripts', 'python.exe');
   const jianyingRoot = path.join(os.homedir(), 'AppData', 'Local', 'JianyingPro');
   const defaultDraftRoot = path.join(jianyingRoot, 'User Data', 'Projects', 'com.lveditor.draft');
 
-  const checks = [];
-  const push = (id, label, build) => {
-    try {
-      checks.push(classifyCheck(build()));
-    } catch (error) {
-      checks.push(
-        classifyCheck({
-          id,
-          label,
-          status: 'fail',
-          detail: `检测项内部异常: ${(error && error.message) || error}`,
-        }),
-      );
-    }
-  };
-
-  // 剪映
-  push('jianying', '剪映', () => buildJianyingCheck(jianyingRoot));
-  push('jianying-draft-root', '剪映草稿根目录', () => buildDraftRootCheck(defaultDraftRoot));
-
-  // 自定义草稿目录(与剪映默认草稿根不同才另报一项)
-  const draftDir = typeof options.draftDir === 'string' ? options.draftDir.trim() : '';
-  const draftDirIsDefault = draftDir && samePath(draftDir, defaultDraftRoot);
-  if (draftDir && !draftDirIsDefault) {
-    push('jianying-draft-custom', '剪映草稿目录(自定义)', () =>
-      buildDirCheck('jianying-draft-custom', '剪映草稿目录(自定义)', draftDir),
-    );
+  // 剪映目录只读一次,版本项和安装项共用
+  let jianyingVersion = null;
+  try {
+    const appsDir = path.join(jianyingRoot, 'Apps');
+    const scanDir = dirExists(appsDir) ? appsDir : jianyingRoot;
+    if (dirExists(scanDir)) jianyingVersion = pickJianyingAppsRootScan(fs.readdirSync(scanDir));
+  } catch {
+    jianyingVersion = null;
   }
 
-  // ffmpeg / ffprobe(detectFfmpeg 只调一次,两项共用)
+  // 先启动探测(立即开始),再按声明顺序收集结果
+  const pythonProbePromise = resolvePython(options.pythonPath, repoRoot).catch((error) => ({
+    error: String((error && error.message) || error),
+    selected: null,
+    tried: [],
+  }));
+
   let detect = {
     ffmpeg: { found: false, path: '', version: '' },
     ffprobe: { found: false, path: '', version: '' },
@@ -547,37 +622,58 @@ const checkEnvironment = async (opts = {}) => {
       ffmpeg: { ffmpegPath: options.ffmpegPath || '', ffprobePath: options.ffprobePath || '' },
     });
   } catch (error) {
-    // 保底:让两项各自走 tools 兜底 / fail,而不是总检抛
     detect.detectError = String((error && error.message) || error);
   }
-  push('ffmpeg', 'ffmpeg', () => buildFfToolCheck('ffmpeg', 'ffmpeg', detect, toolsBinDir, options.ffmpegPath));
-  push('ffprobe', 'ffprobe', () => buildFfToolCheck('ffprobe', 'ffprobe', detect, toolsBinDir, options.ffprobePath));
 
-  // Python(先选解释器,依赖检测复用同一个)
-  let pythonProbe = null;
-  try {
-    pythonProbe = resolvePython(options.pythonPath, venvPython);
-  } catch (error) {
-    pythonProbe = { error: String((error && error.message) || error), selected: null, tried: [] };
+  const tasks = [];
+  const add = (id, label, build) => {
+    tasks.push(
+      (async () => {
+        try {
+          return classifyCheck(await build());
+        } catch (error) {
+          return classifyCheck({
+            id,
+            label,
+            status: 'fail',
+            detail: `检测项内部异常: ${(error && error.message) || error}`,
+          });
+        }
+      })(),
+    );
+  };
+
+  // 剪映
+  add('jianying', '剪映', () => buildJianyingCheck(jianyingRoot));
+  add('jianying-version', '剪映版本兼容', () => buildJianyingVersionCheck(jianyingVersion));
+  add('jianying-draft-root', '剪映草稿目录', () => buildDraftRootCheck(defaultDraftRoot));
+
+  // 自定义草稿目录(与剪映默认草稿根不同才另报一项)
+  const draftDir = typeof options.draftDir === 'string' ? options.draftDir.trim() : '';
+  const draftDirIsDefault = draftDir && samePath(draftDir, defaultDraftRoot);
+  if (draftDir && !draftDirIsDefault) {
+    add('jianying-draft-custom', '剪映草稿目录(自定义)', () =>
+      buildDirCheck('jianying-draft-custom', '剪映草稿目录(自定义)', draftDir),
+    );
   }
-  push('python', 'Python', () => buildPythonCheck(pythonProbe));
-  push('python-venv-packages', 'Python 依赖包', () => buildPackagesCheck(pythonProbe));
+
+  add('ffmpeg', 'ffmpeg', () => buildFfToolCheck('ffmpeg', 'ffmpeg', detect, toolsBinDir, options.ffmpegPath));
+  add('ffprobe', 'ffprobe', () => buildFfToolCheck('ffprobe', 'ffprobe', detect, toolsBinDir, options.ffprobePath));
+
+  // 运行环境:先选解释器,组件检测复用同一个
+  add('python', '运行环境', async () => buildPythonCheck(await pythonProbePromise));
+  add('runtime-portable', '内置运行环境', () => buildPortableCheck(repoRoot));
+  add('python-venv-packages', '运行组件', async () => buildPackagesCheck(await pythonProbePromise));
 
   // 目录可写
-  push('dir-material', '素材目录', () => buildDirCheck('dir-material', '素材目录', options.materialDir));
-  push('dir-ending', '片尾目录', () => buildDirCheck('dir-ending', '片尾目录', options.endingDir));
-  push('dir-draft', '草稿输出目录', () => buildDirCheck('dir-draft', '草稿输出目录', options.draftDir));
+  add('dir-material', '素材目录', () => buildDirCheck('dir-material', '素材目录', options.materialDir));
+  add('dir-ending', '片尾目录', () => buildDirCheck('dir-ending', '片尾目录', options.endingDir));
+  add('dir-draft', '草稿输出目录', () => buildDirCheck('dir-draft', '草稿输出目录', options.draftDir));
 
   // 磁盘(repoRoot 所在盘)
-  push('disk', '磁盘剩余空间', () => buildDiskCheck(repoRoot));
+  add('disk', '磁盘空间', () => buildDiskCheck(repoRoot));
 
-  // OCR 环境变量:不是检测当前 shell,是给 UI 的说明项(运行时由 pyrunner 注入)
-  push('ocr-env', 'OCR 环境变量', () => ({
-    id: 'ocr-env',
-    label: 'OCR 环境变量',
-    status: 'pass',
-    detail: '由 run_pipeline.py 运行时注入 OMP_NUM_THREADS=1、KMP_DUPLICATE_LIB_OK=TRUE',
-  }));
+  const checks = decorateFixes(await Promise.all(tasks));
 
   return {
     checks,
@@ -591,6 +687,8 @@ module.exports = {
   pickJianyingAppsRootScan,
   classifyCheck,
   summarize,
+  decorateFixes,
   checkEnvironment,
+  FIX_GUIDES,
   _internals,
 };

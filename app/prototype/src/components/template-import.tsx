@@ -54,7 +54,7 @@ export function TemplateImport() {
       if (picked.canceled || !picked.path) return;
       await desktop.setConfig({ template: { video: picked.path } });
       setVideoPath(picked.path);
-      showToast(`已选择模板视频「${fileNameOf(picked.path)}」· 抠图与注入在产线运行时执行`);
+      showToast(`已选择模板视频「${fileNameOf(picked.path)}」· 抠图与注入在分析建稿时执行`);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : '模板视频选择失败');
     } finally {
@@ -69,7 +69,7 @@ export function TemplateImport() {
     try {
       await desktop.setConfig({ template: { video: '' } });
       setVideoPath('');
-      showToast('已清除模板视频 · 产线将生成无模板叠加的草稿');
+      showToast('已清除模板视频 · 建稿将生成无模板叠加的草稿');
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : '清除模板失败');
     } finally {
@@ -154,7 +154,7 @@ export function TemplateImport() {
               </span>
               <span className="text-micro font-mono text-text-muted break-all leading-relaxed">{videoPath}</span>
               <span className="text-micro text-text-muted leading-relaxed">
-                抠图与注入在产线运行时执行,模板元素侵入字幕区(画面下方 78%–95%)会在产线硬校验报错
+                抠图与注入在建稿时执行,模板元素侵入字幕区(画面下方 78%–95%)会在建稿校验时报错
               </span>
               <div className="flex items-center gap-snug pt-micro">
                 <button
@@ -169,14 +169,14 @@ export function TemplateImport() {
             </div>
           ) : (
             <div className="rounded-lg border border-border-subtle bg-surface-base/60 px-snug py-snug flex flex-col gap-micro">
-              <span className="text-caption text-text-secondary">未设置模板(可选):产线将生成无模板叠加的草稿</span>
+              <span className="text-caption text-text-secondary">未设置模板(可选):建稿将生成无模板叠加的草稿</span>
             </div>
           )}
 
           <div className="flex items-start gap-micro text-micro text-text-muted leading-relaxed">
             <Info className="w-3 h-3 mt-micro shrink-0" />
             <span>
-              界面只保存模板视频的绝对路径，不做抠图预览、不做元素识别；产线运行时由 ffprobe 判定抠图路线并注入 Overlay 轨。
+              界面只保存模板视频的绝对路径，不做抠图预览、不做元素识别；建稿时自动判定抠图方式并写入贴纸轨。
             </span>
           </div>
             </div>

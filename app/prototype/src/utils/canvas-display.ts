@@ -66,7 +66,7 @@ export const resolveCanvasDisplay = (input: {
       width,
       height,
       aspect: formatAspect(width, height),
-      source: '来源:产线 spec_draft.json 画布',
+      source: '来源:分析产物画布',
       distinctCount,
     };
   }
@@ -93,5 +93,5 @@ export const resolveCanvasDisplay = (input: {
 export const mixHint = (dims: Dims[]): string => {
   const count = new Set(toDims(dims).map((d) => `${d.width}x${d.height}`)).size;
   if (count <= 1) return '当前为单档素材,画布按实测尺寸;仅提示,不阻断';
-  return `检测到 ${count} 档分辨率,产线将按众数画布归一;仅提示,不阻断`;
+  return `检测到 ${count} 种分辨率,将统一按出现最多的画幅输出;仅提示,不阻断`;
 };

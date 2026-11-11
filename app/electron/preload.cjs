@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld('desktop', {
   /** 预检真算(T15):素材 7 项 + 编排 3 项,从产线产物实算,返回 {items, summary} */
   pipelinePreflight: () => ipcRenderer.invoke('desktop:pipeline-preflight'),
   envCheck: (opts) => ipcRenderer.invoke('desktop:env-check', opts),
+  /** 一键修复一个检测项:返回 {ok, message, envReport}(envReport 是修完后的最新体检) */
+  envFix: (payload) => ipcRenderer.invoke('desktop:env-fix', payload),
   /** 草稿检查(只读):不传 root 时主进程自动探测剪映默认草稿根;返回 {ok, root, drafts, summary, warnings} */
   draftInspect: (root) => ipcRenderer.invoke('desktop:draft-inspect', root),
 
@@ -53,6 +55,8 @@ contextBridge.exposeInMainWorld('desktop', {
   mediaUrl: (filePath) => ipcRenderer.invoke('desktop:media-url', filePath),
 
   openPath: (target) => ipcRenderer.invoke('desktop:open-path', target),
+  /** 用系统浏览器打开 http(s) 链接(只放行 http/https) */
+  openUrl: (url) => ipcRenderer.invoke('desktop:open-url', url),
 
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),
 
@@ -74,5 +78,12 @@ contextBridge.exposeInMainWorld('desktop', {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('desktop:progress', handler);
     return () => ipcRenderer.removeListener('desktop:progress', handler);
+  },
+
+  /** 启动后台体检结果(窗口加载完成后主进程主动推一次) */
+  onEnvStatus: (callback) => {
+    const handler = (_event, report) => callback(report);
+    ipcRenderer.on('desktop:env-status', handler);
+    return () => ipcRenderer.removeListener('desktop:env-status', handler);
   },
 });

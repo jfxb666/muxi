@@ -98,7 +98,7 @@ export const useAiStore = create<AiWorkbenchState>((set, get) => ({
     } catch (err) {
       set({
         loading: false,
-        error: `读取标记点失败：${errText(err)}。请确认已运行产线，或点击「刷新」重试。`,
+        error: `读取标记点失败：${errText(err)}。请确认已运行分析，或点击「刷新」重试。`,
         statusText: '',
       });
     }
@@ -128,7 +128,7 @@ export const useAiStore = create<AiWorkbenchState>((set, get) => ({
         statusText: '',
         error: result.ok
           ? ''
-          : `${result.reason || 'AI 识别未完成'}。请先完成「理解」步骤运行产线，再重试识别。`,
+          : `${result.reason || 'AI 识别未完成'}。请先完成「理解」步骤运行分析，再重试识别。`,
       });
       // aiAnalyze 后统一刷新：标记点以主进程落盘为准，并联动组合预估
       await get().refresh();
@@ -137,7 +137,7 @@ export const useAiStore = create<AiWorkbenchState>((set, get) => ({
         analyzing: false,
         batchRunning: false,
         statusText: '',
-        error: `AI 识别失败：${errText(err)}。请检查 API Key 与产线产物后重试。`,
+        error: `AI 识别失败：${errText(err)}。请检查 API Key 与分析产物后重试。`,
       });
     }
   },

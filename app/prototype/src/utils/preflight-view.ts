@@ -60,8 +60,8 @@ export const derivePreflightView = ({
       blocked: false,
       showEmpty: true,
       showGoRun: true,
-      footer: '尚未运行产线,以下检查项无产物可判(不是失败)',
-      headline: '尚未运行产线',
+      footer: '尚未运行分析,以下检查项无产物可判(不是失败)',
+      headline: '尚未运行分析',
     };
   }
   // 产线跑过但部分产物仍缺失:同样给出出口,别让用户卡在没有结论的列表里
@@ -70,7 +70,7 @@ export const derivePreflightView = ({
       blocked: false,
       showEmpty: true,
       showGoRun: true,
-      footer: '部分产线产物缺失,请运行产线后重新检查(不是失败)',
+      footer: '部分分析产物缺失,请运行分析后重新检查(不是失败)',
       headline: '部分产物缺失',
     };
   }

@@ -4,7 +4,7 @@
     {
       "id": "start-baseline",
       "name": "默认态（帮助收起）",
-      "purpose": "评审五个入口与即将上线三张灰卡",
+      "purpose": "评审入口与上手引导",
       "priority": "p0",
       "state": {
         "isHelpOpen": false,
@@ -23,7 +23,7 @@
     },
     {
       "id": "start-upcoming-toast",
-      "name": "即将上线轻提示",
+      "name": "页面内轻提示",
       "purpose": "评审点击待开发能力后的页面内轻提示",
       "priority": "p1",
       "state": {

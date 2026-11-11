@@ -63,6 +63,19 @@ function run(label, command, commandArgs, opts = {}) {
   return code;
 }
 
+// ── ⓪ 内置 Python 运行环境 ────────────────────────────────────────────────
+// 安装包要零配置:没有 tools/pyenv/portable 就不能打——否则又回到「用户自己装 Python」。
+const PYENV_PORTABLE = path.join(ROOT, '..', 'tools', 'pyenv', 'portable');
+if (!existsSync(path.join(PYENV_PORTABLE, 'python.exe'))) {
+  console.error('[package-win] 缺少内置 Python 运行环境:' + PYENV_PORTABLE);
+  console.error('[package-win] 先执行 node scripts/build-pyenv.mjs(开发机已装依赖时约 1 分钟)');
+  process.exit(1);
+}
+if (!existsSync(path.join(PYENV_PORTABLE, 'runtime.json'))) {
+  console.error('[package-win] 内置 Python 运行环境没通过自检(缺 runtime.json),重跑 node scripts/build-pyenv.mjs --force');
+  process.exit(1);
+}
+
 // ── ① 渲染层 ────────────────────────────────────────────────────────────
 if (!SKIP_RENDER) {
   // pnpm 在 Windows 上是 .cmd,Node 18+ 不带 shell 起不了 .cmd,这里走 shell:true 整串执行。
@@ -169,4 +182,11 @@ if (!exeFound) {
   console.error('[package-win] 退出码 0 但没找到 ' + (DIR_ONLY ? unpackedExe : setupExe));
   process.exit(1);
 }
+// 内置运行环境必须真的进包:win-unpacked 下没有 = 装完还是跑不起来
+const packedPython = path.join(RELEASE, 'win-unpacked', 'resources', 'app-root', 'tools', 'pyenv', 'portable', 'python.exe');
+if (!existsSync(packedPython)) {
+  console.error('[package-win] ✗ 产物里没有内置 Python:' + packedPython);
+  process.exit(1);
+}
+console.log('[package-win] 内置 Python 已进包:' + packedPython);
 console.log('[package-win] 完成');

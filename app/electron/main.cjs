@@ -6,6 +6,7 @@ const { ConfigStore } = require('./lib/config.cjs');
 const { createWindowSaver } = require('./lib/window-state.cjs');
 const { detectFfmpeg } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
+const envcheck = require('./lib/envcheck.cjs');
 const { registerConfigRoutes } = require('./lib/ipc/config-routes.cjs');
 const { registerMediaRoutes } = require('./lib/ipc/media-routes.cjs');
 const { registerSystemRoutes } = require('./lib/ipc/system-routes.cjs');
@@ -28,6 +29,7 @@ let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
 let windowSaver = null;
 let currentSender = null; // 产线进度发往的 sender(pipeline-run 时记录)
+let lastEnvReport = null; // 启动后台体检结果:窗口还没就绪时先存着,加载完再推
 const getStore = () => (store || (store = new ConfigStore(app.getPath('userData'))));
 const workDirOf = () => getStore().get().pipeline?.lastWorkDir || path.join(app.getPath('userData'), 'pipeline', 'current');
 
@@ -52,6 +54,7 @@ const createWindow = () => {
   mainWindow.on('unmaximize', () => windowSaver.onUnmaximize());
   if (windowSaver.shouldRestoreMaximized(getStore().get())) mainWindow.maximize();
   mainWindow.once('ready-to-show', () => { if (mainWindow) mainWindow.show(); });
+  mainWindow.webContents.on('did-finish-load', () => pushEnvReport());
   const DEV_URL = process.env.ELECTRON_START_URL || '';
   const rendererHtml = path.resolve(__dirname, '../prototype/dist/desktop.html');
   if (DEV_URL) {
@@ -69,10 +72,38 @@ const createWindow = () => {
   mainWindow.on('closed', () => { mainWindow = null; });
 };
 
+/** 把最近一次体检结果推给窗口(没有就什么都不做) */
+const pushEnvReport = () => {
+  if (!lastEnvReport || !mainWindow || mainWindow.isDestroyed()) return;
+  try { mainWindow.webContents.send('desktop:env-status', lastEnvReport); } catch { /* 窗口正在关,忽略 */ }
+};
+
+/** 启动后后台体检:首屏不等它,结果到了再推(envcheck 已是异步,不会卡 UI) */
+const runStartupEnvCheck = () => {
+  const config = getStore().get() || {};
+  const paths = config.paths || {};
+  const ffmpeg = config.ffmpeg || {};
+  return envcheck.checkEnvironment({
+    ffmpegPath: ffmpeg.ffmpegPath || '',
+    ffprobePath: ffmpeg.ffprobePath || '',
+    pythonPath: (config.pipeline && config.pipeline.pythonPath) || '',
+    materialDir: paths.materialRoot || '',
+    endingDir: paths.endingRoot || '',
+    draftDir: paths.draftOutput || '',
+    repoRoot: REPO_ROOT,
+  }).then((report) => { lastEnvReport = report; pushEnvReport(); return report; })
+    .catch(() => null);
+};
+
 /** IPC 分发:五个域路由 + deps 显式注入,路由模块自身不引 electron */
 const registerIpc = () => {
+  // 每次生成都重新选址:设置里改了 Python 路径立刻生效,不用重启(audit-11)
+  const currentPythonPath = () => resolvePythonPath({
+    configPythonPath: getStore().get().pipeline?.pythonPath, repoRoot: REPO_ROOT,
+  });
   const pipelineService = createPipelineService({
-    pythonPath: resolvePythonPath({ configPythonPath: getStore().get().pipeline?.pythonPath, repoRoot: REPO_ROOT }),
+    pythonPath: currentPythonPath(),
+    getPythonPath: currentPythonPath,
     repoRoot: REPO_ROOT,
     getFfmpegPaths: () => { const s = detectFfmpeg(getStore().get()); return { ffmpegPath: s.ffmpeg.path || '', ffprobePath: s.ffprobe.path || '' }; },
     getDefaultDirs: () => getStore().get().paths || {},
@@ -87,7 +118,7 @@ const registerIpc = () => {
   registerConfigRoutes({ ipcMain, getStore });
   registerMediaRoutes({ ipcMain, dialog, shell, getMainWindow: () => mainWindow, getStore, collectMediaRoots,
     sendProgress: (sender, payload) => { if (sender && !sender.isDestroyed()) sender.send('desktop:progress', payload); } });
-  registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore,
+  registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
   registerProjectRoutes({ ...shared, resolvePythonPath });
   registerPipelineRoutes({ ...shared, pipelineService,
@@ -104,6 +135,7 @@ if (!gotLock) {
     registerMediaProtocol({ protocol, net, getConfig: () => getStore().get(), collectMediaRoots });
     registerIpc();
     createWindow();
+    runStartupEnvCheck(); // 不 await:首屏先出,体检结果异步推
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => {

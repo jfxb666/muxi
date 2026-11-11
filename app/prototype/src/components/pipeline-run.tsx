@@ -1,37 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   desktop,
+  type DesktopEnvCheckReport,
   type DesktopPipelineResult,
   type DesktopPipelineSpec,
 } from '../desktop/bridge';
 import {
   AlertTriangle,
   CheckCircle2,
+  Loader2,
   Play,
+  Settings2,
   Square,
+  Wrench,
 } from 'lucide-react';
 import { PipelineProgress } from './ui/pipeline-progress';
 import { StatusDot } from './ui/status-dot';
+import { envCheckLabel, pipelineStepPlain, plainJargon, splitErrorCode } from './settings/plain-copy';
+import { useSettingsStore } from '../stores/settings.store';
+import { navigateTo } from '../core/navigation';
 
-/** 产线阶段中文映射(pipelineTask → 文案;映射不到就原样显示 id) */
-const PIPELINE_TASK_LABEL: Record<string, string> = {
-  probe: '探测',
-  ocr: 'OCR 字幕',
-  merge: '合并',
-  plan: '排条',
-  validate: '校验',
-  draft: '建稿',
-  verify: '自检',
-  snapshot: '快照',
-};
-
-/** phase → 文案(产线用 start/run/done/error;probing 是探测类事件,兜进来以防串台) */
+/** phase → 白话(产线用 start/run/done/error;probing 是探测类事件,兜进来以防串台) */
 const PIPELINE_PHASE_LABEL: Record<string, string> = {
-  start: '开始',
-  run: '运行中',
-  done: '完成',
-  error: '出错',
-  probing: '探测中',
+  start: '刚刚开始',
+  run: '正在做',
+  done: '这一步好了',
+  error: '这一步出了问题',
+  probing: '正在看素材',
 };
 
 /**
@@ -44,6 +39,22 @@ const strField = (value: unknown): string | undefined =>
 
 const numField = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+/** 主进程给的 envReport 落在索引签名里,收窄成体检报告再用 */
+const readEnvReport = (value: unknown): DesktopEnvCheckReport | null => {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as { checks?: unknown; summary?: unknown };
+  if (!Array.isArray(candidate.checks) || !candidate.summary) return null;
+  return value as DesktopEnvCheckReport;
+};
+
+/** 秒 → 「3 分 20 秒」;不足 5 秒就说「快好了」,不硬凑精度 */
+const formatRemain = (seconds: number): string => {
+  if (seconds < 5) return '快好了';
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+};
 
 type RunPhase = 'idle' | 'running' | 'done' | 'error';
 
@@ -78,23 +89,35 @@ export function PipelineRun({
   /* 运行态与进度(进度只来自 task=pipeline 的产线事件) */
   const [phase, setPhase] = useState<RunPhase>('idle');
   const [progress, setProgress] = useState<ProgressState>(IDLE_PROGRESS);
+  const [remainText, setRemainText] = useState('');
   const [result, setResult] = useState<DesktopPipelineResult | null>(null);
+  /* 环境闸门:主进程说没就绪时把体检报告留下来做修复卡 */
+  const [envGate, setEnvGate] = useState<DesktopEnvCheckReport | null>(null);
+  const [envFixBusy, setEnvFixBusy] = useState('');
+  const [envFixMessage, setEnvFixMessage] = useState('');
   /* openPath 打不开目录时的轻提示(不弹窗,组件内消化) */
   const [openError, setOpenError] = useState('');
+  const startedAtRef = useRef(0);
 
   /* 订阅产线进度事件,组件卸载时退订(与导入页探测订阅同一写法) */
   useEffect(() => {
     if (!desktop?.onProgress) return undefined;
     return desktop.onProgress((event) => {
       if (event.task !== 'pipeline') return;
-      const taskLabel =
-        PIPELINE_TASK_LABEL[event.pipelineTask ?? ''] ?? event.pipelineTask ?? '';
       setProgress({
         percent: event.percent,
-        label: `${taskLabel} ${PIPELINE_PHASE_LABEL[event.phase] ?? event.phase}`,
+        label: pipelineStepPlain(event.pipelineTask),
         current: event.current ?? 0,
         total: event.total ?? 0,
       });
+      /* 剩余时间:有过 8% 才估,估出来的量级按 30 秒取整,不给假精度 */
+      const elapsed = (Date.now() - startedAtRef.current) / 1000;
+      if (event.percent >= 8 && event.percent < 100 && elapsed > 2) {
+        const remain = (elapsed / event.percent) * (100 - event.percent);
+        setRemainText(formatRemain(Math.round(remain / 30) * 30 || Math.round(remain)));
+      } else if (event.percent < 8) {
+        setRemainText('');
+      }
     });
   }, []);
 
@@ -104,7 +127,7 @@ export function PipelineRun({
     if (!picked.canceled && picked.path) apply(picked.path);
   };
 
-  const startRun = async () => {
+  const startRun = async (allowUnready = false) => {
     if (!desktop?.pipelineRun || !materialDir || phase === 'running') return;
     const spec: DesktopPipelineSpec = {
       jobId: `m1-${Date.now()}`,
@@ -113,16 +136,31 @@ export function PipelineRun({
       endingDir: endingDir.trim() || undefined,
       draftOutputDir: draftOutputDir.trim() || undefined,
       timelineCount: Math.max(1, Math.floor(timelineCount) || 20),
+      ...(allowUnready ? { allowUnready: true } : {}),
     };
     setPhase('running');
     setResult(null);
+    setEnvGate(null);
+    setEnvFixMessage('');
     setOpenError('');
-    setProgress({ percent: 0, label: '启动产线…', current: 0, total: 0 });
+    setRemainText('');
+    startedAtRef.current = Date.now();
+    setProgress({ percent: 0, label: '准备开始', current: 0, total: 0 });
     try {
       const runResult = await desktop.pipelineRun(spec);
       setResult(runResult);
-      setPhase(runResult.ok ? 'done' : 'error');
-      if (runResult.ok) onDone?.(runResult);
+      if (runResult.ok) {
+        setPhase('done');
+        onDone?.(runResult);
+      } else {
+        const gateReport = readEnvReport((runResult as Record<string, unknown>).envReport);
+        const isEnvGate = runResult.stage === 'env' && (runResult as Record<string, unknown>).gate === 'env';
+        if (isEnvGate && gateReport) {
+          setEnvGate(gateReport);
+          setEnvFixMessage('');
+        }
+        setPhase('error');
+      }
     } catch (err) {
       // pipeline-service 承诺不 reject,这里是保险丝(旧版主进程等异常路径)
       setResult({ ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -139,19 +177,39 @@ export function PipelineRun({
     }
   };
 
+  const fixEnv = async (checkId: string) => {
+    if (!desktop?.envFix) return;
+    setEnvFixBusy(checkId);
+    try {
+      const fixed = await desktop.envFix({ checkId });
+      const next = readEnvReport(fixed.envReport);
+      if (next) setEnvGate(next);
+      setEnvFixMessage(plainJargon(fixed.message || (fixed.ok ? '已经处理好了。' : '这一步没成功，可以照着提示手动补一下。')));
+    } catch (err) {
+      setEnvFixMessage('修复没成功：' + plainJargon(String((err as Error)?.message ?? err)));
+    } finally {
+      setEnvFixBusy('');
+    }
+  };
+
+  const goFixEnv = () => {
+    useSettingsStore.getState().setLayer('daily');
+    navigateTo('settings');
+  };
+
   const openTarget = async (target?: string) => {
     if (!target) return;
     if (!desktop?.openPath) {
-      setOpenError('未接:需在桌面应用内打开本地目录');
+      setOpenError('浏览器预览打不开本地文件夹，请在桌面应用内操作。');
       return;
     }
     try {
       const opened = await desktop.openPath(target);
       if (opened && typeof opened === 'object' && opened.error) {
-        setOpenError(opened.error);
+        setOpenError(plainJargon(opened.error));
       }
     } catch {
-      setOpenError('打开目录失败');
+      setOpenError('没打开这个文件夹，可以手动到资源管理器里找。');
     }
   };
 
@@ -169,14 +227,19 @@ export function PipelineRun({
   const planTsv = result ? strField(result.planTsv) : undefined;
   const snapshotPath = result ? strField(result.snapshotPath) : undefined;
   const stderrTail = result ? strField(result.stderrTail) : undefined;
-  const failedStep = result
-    ? (strField(result.failedStep) ?? strField(result.stage))
+  const failedStepRaw = result ? (strField(result.failedStep) ?? strField(result.stage)) : undefined;
+  const failedStepPlain = failedStepRaw
+    ? failedStepRaw === 'env'
+      ? '运行环境检查'
+      : pipelineStepPlain(failedStepRaw)
     : undefined;
   const canceled = Boolean(result?.canceled);
+  const errorText = result?.error ? splitErrorCode(plainJargon(result.error)) : null;
   const warnings =
     result && Array.isArray(result.warnings)
       ? result.warnings.filter((w): w is string => typeof w === 'string' && w.trim() !== '')
       : [];
+  const blockedChecks = envGate ? envGate.checks.filter((check) => check.status !== 'pass') : [];
 
   return (
     <div className="ui-card p-base flex flex-col gap-tight shadow-sm">
@@ -185,32 +248,32 @@ export function PipelineRun({
         <Play className="w-4 h-4 text-brand-primary shrink-0" />
         <h3 className="text-body font-semibold text-text-primary">生成切点 → 建稿</h3>
         <span className="text-micro text-text-muted">
-          真跑产线:探测 → OCR 字幕 → 排条 → 校验 → 建稿 → 快照
+          读素材 → 认出字幕 → 挑开头配后文 → 校验 → 在剪映里建草稿 → 存一份记录
         </span>
       </div>
 
       {/* 浏览器降级:没有主进程就没有产线 */}
       {!desktopReady && (
         <div className="bg-surface-elevated border border-border-subtle rounded-md px-snug py-micro text-caption text-text-muted">
-          未接:需在桌面应用内运行
+          这个功能要在桌面应用里用；浏览器预览只能看界面。
         </div>
       )}
 
       {/* spec 表单:素材目录来自第 1 步,只读回显 */}
       <div className="flex flex-col gap-micro">
-        <label className="text-caption text-text-secondary">素材目录(第 1 步已选)</label>
+        <label className="text-caption text-text-secondary">素材目录（上一步已选）</label>
         <input
           type="text"
           readOnly
           value={materialDir}
-          placeholder="先在第 1 步选择素材目录"
+          placeholder="先在上一步选择素材目录"
           className="ui-field font-mono"
         />
       </div>
 
       <div className="grid grid-cols-[1fr_110px] gap-snug">
         <div className="flex flex-col gap-micro">
-          <label className="text-caption text-text-secondary">剧名(≤40 字)</label>
+          <label className="text-caption text-text-secondary">剧名（最多 40 个字）</label>
           <input
             type="text"
             value={draftName}
@@ -234,7 +297,7 @@ export function PipelineRun({
       </div>
 
       <div className="flex flex-col gap-micro">
-        <label className="text-caption text-text-secondary">片尾目录(留空由主进程兜底)</label>
+        <label className="text-caption text-text-secondary">片尾目录（留空就用设置里的）</label>
         <div className="flex gap-tight">
           <input
             type="text"
@@ -255,7 +318,7 @@ export function PipelineRun({
       </div>
 
       <div className="flex flex-col gap-micro">
-        <label className="text-caption text-text-secondary">草稿输出目录(留空由主进程兜底)</label>
+        <label className="text-caption text-text-secondary">草稿输出目录（留空就用设置里的）</label>
         <div className="flex gap-tight">
           <input
             type="text"
@@ -287,23 +350,24 @@ export function PipelineRun({
           开始生成
         </button>
         {desktopReady && !materialDir && (
-          <span className="text-caption text-status-warning">先在第 1 步选择素材目录</span>
+          <span className="text-caption text-status-warning">先在上一步选择素材目录</span>
         )}
-        {openError && (
-          <span className="text-caption text-status-error break-all">{openError}</span>
-        )}
+        {openError && <span className="text-caption text-status-error break-all">{openError}</span>}
       </div>
 
-      {/* 运行中:统一进度组件(W1 pipeline-progress,spring 插值)+ 当前阶段 + current/total + 取消 */}
+      {/* 运行中:一句人话说明这一步在做什么 + 剩余时间 + 取消 */}
       {busy && (
         <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro">
           <PipelineProgress
-            task={progress.label || '运行中'}
+            task={progress.label || '正在准备'}
             percent={progress.percent}
             current={progress.total > 0 ? progress.current : undefined}
             total={progress.total > 0 ? progress.total : undefined}
-            phase="running" /* 此分支仅在 running 态渲染;done/error 各有独立结果区 */
+            phase="running"
           />
+          <span className="text-micro text-text-muted">
+            {remainText ? `${remainText}做完；` : '这一步开始后会给个大概时间；'}整个过程不用守着，可以先做别的事。
+          </span>
           <button
             type="button"
             onClick={() => void cancelRun()}
@@ -315,17 +379,72 @@ export function PipelineRun({
         </div>
       )}
 
+      {/* 环境闸门:主进程拦下来了,就地给修复与「仍然尝试」 */}
+      {envGate && !busy && (
+        <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-snug py-tight flex flex-col gap-tight u-fade-in">
+          <div className="flex items-center gap-tight">
+            <AlertTriangle className="w-4 h-4 text-status-warning shrink-0" />
+            <span className="text-caption font-medium text-status-warning">运行环境还没就绪</span>
+            <span className="text-micro text-text-muted">先把下面这些补上，再点一次开始就好。</span>
+          </div>
+          <div className="flex flex-col gap-micro">
+            {blockedChecks.map((check) => (
+              <div key={check.id} className="flex flex-wrap items-center gap-tight text-micro">
+                <StatusDot status={check.status === 'fail' ? 'fail' : 'warn'} />
+                <span className="text-text-primary">{envCheckLabel(check.id, check.label)}</span>
+                <span className="text-text-muted flex-1 min-w-[160px]">{plainJargon(check.detail)}</span>
+                {check.fix?.kind === 'auto' && (
+                  <button
+                    type="button"
+                    onClick={() => void fixEnv(check.id)}
+                    disabled={Boolean(envFixBusy)}
+                    className="ui-btn ui-btn--secondary"
+                    aria-busy={envFixBusy === check.id}
+                  >
+                    {envFixBusy === check.id ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Wrench size={13} />
+                    )}
+                    一键修复
+                  </button>
+                )}
+              </div>
+            ))}
+            {blockedChecks.length === 0 && (
+              <span className="text-micro text-text-muted">这次没查出具体是哪一项，去设置页重新检测一次看看。</span>
+            )}
+          </div>
+          {envFixMessage && <span className="text-micro text-status-warning">{envFixMessage}</span>}
+          <div className="flex items-center gap-tight flex-wrap">
+            <button type="button" onClick={goFixEnv} className="ui-btn ui-btn--primary flex items-center gap-micro">
+              <Settings2 size={14} />
+              去补环境
+            </button>
+            <button
+              type="button"
+              onClick={() => void startRun(true)}
+              className="ui-btn ui-btn--secondary"
+            >
+              仍然尝试
+            </button>
+            <span className="text-micro text-text-muted">仍然尝试会照现在的环境硬跑，多半会中途停下。</span>
+          </div>
+        </div>
+      )}
+
       {/* 完成:绿条摘要 + 警告黄条 + 打开目录 + 路径明文 */}
       {phase === 'done' && result && (
         <div className="flex flex-col gap-tight animate-in fade-in duration-200">
           <div className="bg-status-success/10 text-status-success border border-status-success/20 rounded-md px-snug py-tight flex items-center gap-tight text-caption">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
-              生成完成:
-              {timelines !== undefined ? `${timelines} 条时间线` : '时间线数量未知'}
+              生成完成：
+              {timelines !== undefined ? `${timelines} 条` : '条数未知'}
               {minSeconds !== undefined && maxSeconds !== undefined
-                ? `,时长 ${minSeconds}–${maxSeconds} 秒`
+                ? `，每条 ${minSeconds}–${maxSeconds} 秒`
                 : ''}
+              ，草稿已经在剪映里了。
             </span>
           </div>
 
@@ -339,50 +458,36 @@ export function PipelineRun({
                   <span className="mt-[4px] shrink-0">
                     <StatusDot status="warn" />
                   </span>
-                  <span className="break-all">{warning}</span>
+                  <span className="break-all">{plainJargon(warning)}</span>
                 </span>
               ))}
             </div>
           )}
 
           <div className="flex items-center gap-tight flex-wrap">
-            <button
-              type="button"
-              onClick={() => void openTarget(draftPath)}
-              disabled={!draftPath}
-              className="ui-btn ui-btn--secondary"
-            >
+            <button type="button" onClick={() => void openTarget(draftPath)} disabled={!draftPath} className="ui-btn ui-btn--secondary">
               打开草稿目录
             </button>
-            <button
-              type="button"
-              onClick={() => void openTarget(workDir)}
-              disabled={!workDir}
-              className="ui-btn ui-btn--secondary"
-            >
-              打开工作目录
+            <button type="button" onClick={() => void openTarget(workDir)} disabled={!workDir} className="ui-btn ui-btn--secondary">
+              打开中间文件
             </button>
           </div>
 
           {(planTsv || snapshotPath) && (
             <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-micro flex flex-col gap-micro">
               {planTsv && (
-                <span className="text-micro font-mono text-text-muted break-all">
-                  plan.tsv:{planTsv}
-                </span>
+                <span className="text-micro font-mono text-text-muted break-all">这次用到的切点清单：{planTsv}</span>
               )}
               {snapshotPath && (
-                <span className="text-micro font-mono text-text-muted break-all">
-                  快照:{snapshotPath}
-                </span>
+                <span className="text-micro font-mono text-text-muted break-all">这次的记录：{snapshotPath}</span>
               )}
             </div>
           )}
         </div>
       )}
 
-      {/* 失败:红条错误 + 失败阶段 + stderr 尾部折叠(取消走黄条) */}
-      {phase === 'error' && result && (
+      {/* 失败:环境闸门已单独成卡,这里只在其他失败时出现 */}
+      {phase === 'error' && result && !envGate && (
         <div
           className={`rounded-md px-snug py-tight flex flex-col gap-micro animate-in fade-in duration-200 border ${
             canceled
@@ -393,25 +498,33 @@ export function PipelineRun({
           <span className="text-caption flex items-start gap-micro">
             <AlertTriangle className="w-3.5 h-3.5 mt-micro shrink-0" />
             <span className="break-all">
-              {canceled ? '已取消:' : ''}
-              {result.error || '产线失败(未返回错误信息)'}
+              {canceled ? '已取消：' : ''}
+              {errorText ? errorText.text : '这次没跑成功，也没留下原因。'}
             </span>
           </span>
-          {failedStep && (
-            <span className="text-micro font-mono">失败阶段: {failedStep}</span>
-          )}
-          {stderrTail && (
+          {errorText?.meaning && (
             <details className="text-micro">
               <summary className="cursor-pointer select-none rounded-sm px-micro py-micro -mx-micro hover:bg-surface-base/60 transition-colors">
-                查看错误输出尾部
+                这是什么？
               </summary>
-              <pre className="mt-micro max-h-[160px] overflow-auto whitespace-pre-wrap break-all font-mono bg-surface-base rounded-sm p-snug border border-border-subtle text-text-secondary">
-                {stderrTail}
-              </pre>
+              <p className="mt-micro leading-relaxed">{errorText.meaning}</p>
             </details>
           )}
+          {failedStepPlain && <span className="text-micro">卡在这一步：{failedStepPlain}</span>}
           {workDir && (
-            <span className="text-micro font-mono opacity-70 break-all">工作目录: {workDir}</span>
+            <details className="text-micro">
+              <summary className="cursor-pointer select-none rounded-sm px-micro py-micro -mx-micro hover:bg-surface-base/60 transition-colors">
+                看更细的过程记录
+              </summary>
+              <div className="mt-micro flex flex-col gap-micro">
+                {stderrTail && (
+                  <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap break-all font-mono bg-surface-base rounded-sm p-snug border border-border-subtle text-text-secondary">
+                    {stderrTail}
+                  </pre>
+                )}
+                <span className="font-mono opacity-70 break-all">过程记录放在：{workDir}</span>
+              </div>
+            </details>
           )}
         </div>
       )}

@@ -37,5 +37,5 @@ test('not-run 报告照样如实标注未运行', () => {
     runState: 'not-run',
     items: [{ id: 'res-mix', label: '分辨率', status: 'warn', detail: '未运行', unrun: true }],
   });
-  assert.match(field, /尚未运行产线|未运行/);
+  assert.match(field, /尚未运行分析|未运行/);
 });

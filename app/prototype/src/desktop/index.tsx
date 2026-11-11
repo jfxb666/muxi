@@ -16,6 +16,8 @@ import LibraryPage from '../pages/library.page';
 import SettingsPage from '../pages/settings.page';
 
 import { useUiMotionPresets } from '../components/ui/motion';
+import { DesktopTopbar } from '../components/desktop-topbar';
+import { OnboardingPanel } from '../components/onboarding/onboarding-panel';
 import { desktop } from './bridge';
 
 const PAGE_IDS = ['start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
@@ -89,6 +91,8 @@ function DesktopShell() {
   // 只包渲染层：setPage / slicebench:navigate 导航逻辑零改动，页间跳转淡入淡出（mode="wait" 不叠页）
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
+      {/* 顶栏只在开始页挂：其余页面自带页头，避免两套导航 */}
+      {page === 'start' && <DesktopTopbar current={page} />}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={page}
@@ -101,6 +105,8 @@ function DesktopShell() {
           <PageComponent key={page} />
         </motion.div>
       </AnimatePresence>
+      {/* 首启向导：与页面无关，首次启动无 done 标记时自动展开 */}
+      <OnboardingPanel />
     </div>
   );
 }

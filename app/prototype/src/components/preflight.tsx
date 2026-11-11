@@ -57,7 +57,7 @@ export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: Prefli
     setLoading(true);
     if (!desktop || typeof desktop.pipelinePreflight !== 'function') {
       setLoading(false);
-      setOfflineReason('未接:浏览器预览没有桌面桥,预检需在桌面端读取产线产物后实算');
+      setOfflineReason('未接:浏览器预览没有桌面桥,预检需在桌面端读取分析产物后实算');
       return;
     }
     desktop
@@ -118,14 +118,14 @@ export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: Prefli
             <header className="px-base py-snug border-b border-border-subtle flex items-start justify-between gap-base shrink-0">
               <div className="flex flex-col gap-micro min-w-0">
                 <span className="text-caption text-text-muted">
-                  {from === 'import' ? '开跑前预检' : '建稿前复核'} · 产线产物实算
+                  {from === 'import' ? '开跑前预检' : '建稿前复核'} · 分析产物实算
                 </span>
                 <Dialog.Title asChild>
                   <span className="text-body font-semibold text-text-primary">预检清单</span>
                 </Dialog.Title>
                 <span className="text-micro text-text-muted leading-relaxed">
-                  素材 7 项 + 编排 3 项全部真实计算(产物服务 / coverage.json / 片尾探测 / 环境位)。
-                  未运行产线时显示「未运行(数据缺失)」,不伪装成通过也不误判为失败;只有真实失败才阻断。
+                  素材与编排各项全部真实计算。
+                  未运行分析时显示「未运行(数据缺失)」,不伪装成通过也不误判为失败;只有真实失败才阻断。
                 </span>
               </div>
               <Dialog.Close
@@ -180,11 +180,11 @@ export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: Prefli
                     <Info className="w-4 h-4 text-brand-primary mt-micro shrink-0" />
                     <div className="flex flex-col gap-micro min-w-0">
                       <span className="text-caption font-semibold text-text-primary">
-                        尚未运行产线 · 以下检查项无产物可判
+                        尚未运行分析 · 以下检查项无产物可判
                       </span>
                       <span className="text-micro text-text-secondary leading-relaxed">
-                        {report?.unrunCount ?? 0} 项依赖 offsets.json / plan.tsv 等产线产物,当前标为「未运行(数据缺失)」,不是失败。
-                        请回到导入页第 2 步运行产线,再点「重新检查」查看真实判定。
+                        {report?.unrunCount ?? 0} 项依赖分析产物,当前标为「未运行(数据缺失)」,不是失败。
+                        请回到导入页第 2 步运行分析,再点「重新检查」查看真实判定。
                       </span>
                     </div>
                   </div>
@@ -197,7 +197,7 @@ export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: Prefli
                         className="px-snug py-tight rounded-md bg-brand-primary text-text-inverse text-caption font-semibold flex items-center gap-micro hover:brightness-110"
                       >
                         <Play className="w-3.5 h-3.5" />
-                        去跑产线
+                        去运行分析
                       </button>
                     )}
                     <button
@@ -248,7 +248,7 @@ export function Preflight({ onClose, onContinue, onGoRunPipeline, from }: Prefli
                   <ShieldAlert className="w-3.5 h-3.5 text-brand-primary mt-micro shrink-0" />
                   <span className="text-micro text-text-muted leading-relaxed">
                     阈值口径:相邻切点重叠 ≤60% 警告 / &gt;65% 阻断;片尾复用 ≤6 次/段 警告 / &gt;8 次/段 阻断;
-                    磁盘 ≥10GB;混档差 1–2px 走对齐裁切。当前版本不自动执行兜底动作,警告项需在产线/建稿阶段按报告人工处理。
+                    磁盘 ≥10GB;画幅规格差 1–2px 走对齐裁切。当前版本不自动执行兜底动作,警告项需在分析/建稿阶段按报告人工处理。
                   </span>
                 </div>
               )}

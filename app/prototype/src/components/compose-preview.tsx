@@ -186,7 +186,7 @@ export function ComposePreview({ onClose, from, orientation }: ComposePreviewPro
                   </div>
                   <div className="flex-1 min-w-[200px] flex flex-col gap-micro text-caption">
                     <span className="text-text-muted">
-                      画布：{orientation === 'portrait' ? '竖屏 9:16' : orientation === 'landscape' ? '横屏 16:9' : '跟随素材实测'} · 检查基于归一化布局实算
+                      画布：{orientation === 'portrait' ? '竖屏 9:16' : orientation === 'landscape' ? '横屏 16:9' : '跟随素材实测'} · 检查按统一画面尺寸实算
                     </span>
                     {conflicts.length === 0 ? (
                       <span className="text-text-primary flex items-center gap-micro">
@@ -202,7 +202,7 @@ export function ComposePreview({ onClose, from, orientation }: ComposePreviewPro
                       ))
                     )}
                     <span className="text-micro text-text-muted leading-relaxed">
-                      抽样帧来自产线切点表的真实素材；模板抠图与 Overlay 轨注入仍在建稿步骤执行，此处只做字位与裁切复核。
+                      抽样帧来自切点表对应的真实素材；模板抠图与贴纸轨写入在建稿时进行，这里只核对字位与裁切。
                     </span>
                   </div>
                 </div>
@@ -215,7 +215,7 @@ export function ComposePreview({ onClose, from, orientation }: ComposePreviewPro
                   </div>
                   <span className="text-body font-semibold text-text-secondary">暂无可预览的抽样帧</span>
                   <span className="text-caption text-text-muted leading-relaxed">
-                    请先在「理解」步骤运行产线生成切点表，再回到这里重新抽帧。
+                    请先在「理解」步骤运行分析生成切点表，再回到这里重新抽帧。
                   </span>
                 </div>
               )}

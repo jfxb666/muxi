@@ -9,6 +9,7 @@ const { inspectDraftsRoot, defaultDraftsRoot } = require('../draft-inspect.cjs')
 const { computePreflight, probeEndings } = require('../preflight.cjs');
 const { detectFfmpeg, checkDirectory } = require('../media.cjs');
 const envcheck = require('../envcheck.cjs');
+const envfix = require('../envfix.cjs');
 const { buildSpecOverrides } = require('../project-config.cjs');
 
 /**
@@ -32,14 +33,47 @@ const registerPipelineRoutes = ({
 }) => {
   const workDirOf = resolveWorkDir;
 
-  ipcMain.handle('desktop:pipeline-run', (event, spec) => {
+  /** 检测参数统一从配置取,和设置页看到的一致(渲染层可再覆盖) */
+  const envOptions = () => {
+    const config = getStore().get() || {};
+    const paths = config.paths || {};
+    const ffmpeg = config.ffmpeg || {};
+    return {
+      ffmpegPath: ffmpeg.ffmpegPath || '',
+      ffprobePath: ffmpeg.ffprobePath || '',
+      pythonPath: (config.pipeline && config.pipeline.pythonPath) || '',
+      materialDir: paths.materialRoot || '',
+      endingDir: paths.endingRoot || '',
+      draftDir: paths.draftOutput || '',
+      repoRoot,
+    };
+  };
+
+  ipcMain.handle('desktop:pipeline-run', async (event, payload) => {
     setCurrentSender(event.sender);
+    const spec = payload && typeof payload === 'object' ? payload : {};
+    const { allowUnready, ...cleanSpec } = spec;
+    // 生成闸门:环境没就绪先拦住,并把体检报告一起返回(UI 直接出修复按钮);
+    // 用户看过报告后可以显式 allowUnready 再试一次。
+    if (allowUnready !== true) {
+      const report = await envcheck.checkEnvironment(envOptions());
+      if (report.summary.fail > 0) {
+        const failed = report.checks.filter((check) => check.status === 'fail');
+        return {
+          ok: false,
+          stage: 'env',
+          gate: 'env',
+          error: `运行环境还没就绪: ${failed.map((check) => check.label).join('、')}`,
+          envReport: report,
+        };
+      }
+    }
     // 参数中心是唯一来源：同名参数以设置为准，表单只提供路径/剧名等工程字段
     const overrides = buildSpecOverrides(getStore().get().project || {});
     // Key 只在本进程内存注入 spawn env，不写 spec.json / project.json / 日志 / 快照
     const key = readLlmKey();
     if (key) process.env.MUXI_LLM_API_KEY = key;
-    return pipelineService.run({ ...(spec || {}), ...overrides });
+    return pipelineService.run({ ...cleanSpec, ...overrides });
   });
 
   ipcMain.handle('desktop:pipeline-cancel', () => pipelineService.cancel());
@@ -128,10 +162,29 @@ const registerPipelineRoutes = ({
 
   ipcMain.handle('desktop:env-check', (_event, opts) =>
     envcheck.checkEnvironment({
+      ...envOptions(),
       ...(opts && typeof opts === 'object' ? opts : {}),
       repoRoot,
     }),
   );
+
+  // 一键修复(环境自愈):只做安全动作(建目录 / 改回自带路径),其余回指引;
+  // 修完顺手重跑一次检测,渲染层拿到的 envReport 就是最新事实。
+  ipcMain.handle('desktop:env-fix', async (_event, payload) => {
+    const input = payload && typeof payload === 'object' ? payload : {};
+    const checkId = typeof input.checkId === 'string' ? input.checkId.trim() : '';
+    if (!checkId) return { ok: false, message: '缺少检测项,先重新检测' };
+    const opts = {
+      ...envOptions(),
+      ...(input.opts && typeof input.opts === 'object' ? input.opts : {}),
+      repoRoot,
+    };
+    const before = await envcheck.checkEnvironment(opts);
+    const check = before.checks.find((item) => item.id === checkId);
+    const result = envfix.applyFix({ checkId, check, opts, store: getStore(), repoRoot });
+    const envReport = result.ok ? await envcheck.checkEnvironment(opts) : before;
+    return { ...result, checkId, envReport };
+  });
 
   // 草稿检查(只读):root 缺省时自动探测剪映默认草稿根;lib 只 stat/readdir/read,不写盘
   ipcMain.handle('desktop:draft-inspect', (_event, root) =>

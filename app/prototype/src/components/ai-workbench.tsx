@@ -158,7 +158,7 @@ export function AiWorkbench() {
             <EmptyState
               icon={<Sparkles className="w-5 h-5 text-brand-primary" />}
               title="尚未生成标记点"
-              description="请先在『理解』步骤运行产线，再点击上方「AI 识别」。浏览器直开无法读取本机标记点，请在桌面应用内操作。"
+              description="请先在『理解』步骤运行分析，再点击上方「AI 识别」。浏览器直开无法读取本机标记点，请在桌面应用内操作。"
               action={
                 <button
                   type="button"
@@ -168,7 +168,7 @@ export function AiWorkbench() {
                     navigateTo('understand');
                   }}
                 >
-                  去『理解』步骤跑产线
+                  去『理解』步骤运行分析
                 </button>
               }
             />

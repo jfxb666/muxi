@@ -82,7 +82,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                   项目「{projectTitle}」· 快照（{projectId || '未关联项目'}）
                 </span>
                 <Dialog.Title asChild>
-                  <span className="text-body font-semibold text-text-primary">产线明文快照</span>
+                  <span className="text-body font-semibold text-text-primary">明文快照</span>
                 </Dialog.Title>
               </div>
               <div className="flex items-center gap-micro shrink-0">
@@ -111,7 +111,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                 /* 读取中 */
                 <div className="flex-1 flex flex-col items-center justify-center gap-snug text-text-muted">
                   <Loader2 className="w-5 h-5 animate-spin text-brand-primary" />
-                  <span className="text-caption">正在扫描产线快照目录…</span>
+                  <span className="text-caption">正在扫描快照目录…</span>
                 </div>
               ) : error ? (
                 /* 桥接调用失败：错误态，带重试 */
@@ -134,7 +134,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                   <EmptyState
                     icon={<FolderOpen className="w-5 h-5 text-text-muted" />}
                     title="暂无快照"
-                    description={emptyReason || '尚未运行产线或本次产线未产出快照。运行一次产线并完成建稿后，明文快照会自动落在产线工作目录的 snapshot/ 下。'}
+                    description={emptyReason || '尚未运行分析或本次分析未产出快照。完成分析并建稿后，明文快照会自动落在工作目录的 snapshot/ 下。'}
                   />
                 </div>
               ) : (
@@ -149,7 +149,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                       </span>
                       {plan ? (
                         <span className="text-micro text-text-muted font-mono u-num">
-                          {sizeText(plan.size)} · 整次产线共用一份
+                          {sizeText(plan.size)} · 整次分析共用一份
                         </span>
                       ) : (
                         <span className="text-micro text-text-muted">快照目录里没有 plan.tsv</span>
@@ -227,7 +227,7 @@ export function SnapshotPanel({ projectId, projectTitle, onClose }: SnapshotPane
                       <span className="text-micro text-text-muted leading-relaxed min-w-0">
                         快照根目录：
                         <PathText path={workDir} maxChars={72} />
-                        ；剪映打开并保存后草稿会变密文，这里保留的是产线落盘的明文副本，只增不改。
+                        ；剪映打开并保存后草稿会变密文，这里保留的是分析落盘的明文副本，只增不改。
                       </span>
                     </div>
                   )}

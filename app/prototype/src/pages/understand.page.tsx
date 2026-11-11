@@ -151,26 +151,26 @@ export default function UnderstandPage() {
             {!hasArtifacts && (loadStatus === 'none' || loadStatus === 'loading') ? (
               <div className="ui-card px-base py-base flex flex-col items-center gap-snug min-w-80">
                 <RefreshCw className="w-5 h-5 text-brand-primary animate-spin" />
-                <span className="ui-text-caption text-text-secondary">正在读取产线产物…</span>
+                <span className="ui-text-caption text-text-secondary">正在读取分析产物…</span>
                 <Skeleton rows={2} className="w-56" />
               </div>
             ) : loadStatus === 'error' ? (
               <div className="min-w-80 max-w-[520px]">
                 <EmptyState
                   icon={<AlertCircle className="w-6 h-6 text-status-error" />}
-                  title="读取产线产物失败"
-                  description={loadError || '未接:需桌面应用——理解页数据来自本机产线产物,浏览器直开无法读取'}
+                  title="读取分析产物失败"
+                  description={loadError || '未接:需桌面应用——理解页数据来自本机分析产物,浏览器直开无法读取'}
                 />
               </div>
             ) : (
               <div className="min-w-80 max-w-[520px]">
                 <EmptyState
                   icon={<AlertCircle className="w-6 h-6 text-status-warning" />}
-                  title="尚未运行产线"
-                  description={`理解页数据来自产线产物（plan / offsets / subs_abs）${artifacts?.error ? ` · ${artifacts.error}` : ''}`}
+                  title="尚未运行分析"
+                  description={`理解页数据来自分析产物${artifacts?.error ? ` · ${artifacts.error}` : ''}`}
                   action={
                     <button type="button" onClick={handleGoImport} className="ui-btn ui-btn--primary">
-                      去导入页运行产线
+                      去导入页运行分析
                     </button>
                   }
                 />
@@ -226,7 +226,7 @@ export default function UnderstandPage() {
                     <EmptyState
                       icon={<AlertCircle className="w-5 h-5 text-status-warning" />}
                       title="未生成切点"
-                      description="产线 plan.tsv 尚未输出切点;运行产线后这里显示机制级候选"
+                      description="分析尚未输出切点;运行后这里显示机制级候选"
                     />
                   </div>
                 ) : (
@@ -413,7 +413,7 @@ export default function UnderstandPage() {
                     <EmptyState
                       icon={<AlertCircle className="w-6 h-6 text-status-warning" />}
                       title="本集无字幕数据"
-                      description="subs_abs.tsv 未输出该集;运行产线后按集展示真实分句"
+                      description="分析尚未输出该集;运行后按集展示真实分句"
                     />
                   ) : (
                     subs.map((sub, index) => {
