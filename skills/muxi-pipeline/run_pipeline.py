@@ -7,7 +7,7 @@
   merge    03_merge_ocr.py  --work                          (子进程)
   plan     auto_planner.build_plan(work_dir, spec)          (同进程, 延迟导入, T5 提供)
   validate 04_validate_plan.py --plan --offsets --subs --audio --src --ffmpeg ... --mode quality
-           退出码非 0 → auto_planner.adjust_after_report(report, 轮次) 重排再验,最多 3 轮
+           退出码非 0 → auto_planner.adjust_after_report(report, 轮次) 重排再验,最多 5 轮修正(共 6 次校验)
   draft    multitimeline_builder.py build --spec spec_draft.json --drafts-root ... (子进程, JY_SKILL_ROOT)
   verify   multitimeline_builder.py verify --spec ... --drafts-root ...       (子进程, JY_SKILL_ROOT)
   template template_extract.py --template --canvas --out --ffmpeg --ffprobe --report
@@ -62,7 +62,7 @@ DEFAULTS = {
     "video_speed": "none",  # T6 轻随机变速:none=关;random=每条时间线 0.99~1.03 随机,只作用正文切段
 }
 OCR_FPS = "2"
-MAX_VALIDATE_ROUNDS = 5
+MAX_VALIDATE_ROUNDS = 6
 STDERR_TAIL_LINES = 200
 
 # 全管线累计进度权重(总和 100)。T20 新增 template 步:权重从 verify 匀出
