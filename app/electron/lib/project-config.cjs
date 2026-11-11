@@ -35,9 +35,9 @@ const PARAM_SCHEMA = [
   { key: 'crop', group: '素材', label: '字幕识别区', type: 'string', default: '',
     advanced: true, target: 'crop', hint: '留空自动按素材分辨率定位字幕带；w:h:x:y 仅影响识别区域，不改画布' },
   { key: 'headTemplate', group: '素材', label: '片头模板', type: 'string', default: '',
-    target: 'headTemplate', hint: '每条成片开头整段加入；留空不使用。从模板库选择或导入自己的视频' },
+    target: 'head_template', hint: '每条成片开头整段加入；留空不使用。从模板库选择或导入自己的视频' },
   { key: 'tailTemplate', group: '素材', label: '片尾模板', type: 'string', default: '',
-    target: 'tailTemplate', hint: '加在每条成片最末尾（分段片尾之后）；留空不使用' },
+    target: 'tail_template', hint: '加在每条成片最末尾（分段片尾之后）；留空不使用' },
 
   // ---- AI 分析 ----
   { key: 'llmEnabled', group: 'AI 分析', label: '启用 AI 语义分析', type: 'boolean', default: true,
@@ -95,9 +95,9 @@ const PARAM_SCHEMA = [
     slider: true, target: 'maxTotal', hint: '拉拽条 0–10 分钟；常用 2–8 分钟' },
 
   // ---- 视觉增强（默认全关；开启会偏离草稿结构铁律）----
-  { key: 'videoSpeed', group: '视觉增强', label: '视频加速', type: 'enum', default: 'none',
-    options: [{ value: 'none', label: '无' }, { value: 'fast', label: '加速' }],
-    target: 'videoSpeed', risk: '开启会偏离 1 视频轨 / 硬切 / scale=1.0 铁律' },
+  { key: 'videoSpeed', group: '视觉增强', label: '轻随机变速', type: 'enum', default: 'none',
+    options: [{ value: 'none', label: '关' }, { value: 'random', label: '每条成片 0.99~1.03 随机微调（规避相似）' }],
+    target: 'video_speed', risk: '开启后每条成片时长有 ±3% 内浮动；片尾与模板不受影响' },
   { key: 'endFreeze', group: '视觉增强', label: '结尾定格', type: 'boolean', default: false,
     target: 'endFreeze', risk: '开启会偏离草稿结构铁律' },
   { key: 'frontSticker', group: '视觉增强', label: '前贴', type: 'enum', default: 'none',

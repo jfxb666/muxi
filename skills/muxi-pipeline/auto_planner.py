@@ -797,6 +797,7 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "orientation": orientation,
         "head_template": head_template,
         "tail_template": tail_template,
+        "video_speed": str(spec.get("video_speed") or "none"),
         "source_pattern": "{n}.mp4",
         "ending_pattern": "{n}.mp4",
         "rows": spec_rows,

@@ -96,11 +96,17 @@ const validateSpec = (spec) => {
     errors.push(`spec.orientation 必须是 ${ORIENTATIONS.join('/')} 之一`);
   }
 
-  // 片头/片尾模板(T4):可选路径,空串 = 不使用;给了必须是字符串
-  for (const field of ['headTemplate', 'tailTemplate']) {
+  // 片头/片尾模板(T4):可选路径,空串 = 不使用;给了必须是字符串(snake 与产线键一致)
+  for (const field of ['head_template', 'tail_template']) {
     if (!isMissing(spec[field]) && typeof spec[field] !== 'string') {
       errors.push(`spec.${field} 必须是字符串(模板视频路径,空串=不使用)`);
     }
+  }
+
+  // 轻随机变速(T6):可选枚举,缺省 = none
+  const VIDEO_SPEEDS = ['none', 'random'];
+  if (!isMissing(spec.video_speed) && !VIDEO_SPEEDS.includes(spec.video_speed)) {
+    errors.push(`spec.video_speed 必须是 ${VIDEO_SPEEDS.join('/')} 之一`);
   }
 
   // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,

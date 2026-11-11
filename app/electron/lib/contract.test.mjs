@@ -104,15 +104,23 @@ test('validateSpec: orientation 合法枚举放行,缺省合法,非法值报错(
   assert.ok(bad.errors.some((e) => e.includes('orientation')), `errors: ${bad.errors.join('; ')}`);
 });
 
-test('validateSpec: headTemplate/tailTemplate 空串合法,非字符串报错(T4 模板)', () => {
-  const r = validateSpec({ ...minSpec(), headTemplate: 'D:/lib/head.mp4', tailTemplate: '' });
+test('validateSpec: head_template/tail_template 空串合法,非字符串报错(T4 模板)', () => {
+  const r = validateSpec({ ...minSpec(), head_template: 'D:/lib/head.mp4', tail_template: '' });
   assert.equal(r.ok, true);
-  const bad = validateSpec({ ...minSpec(), headTemplate: 42 });
+  const bad = validateSpec({ ...minSpec(), head_template: 42 });
   assert.equal(bad.ok, false);
-  assert.ok(bad.errors.some((e) => e.includes('headTemplate')), `errors: ${bad.errors.join('; ')}`);
-  const badTail = validateSpec({ ...minSpec(), tailTemplate: [] });
+  assert.ok(bad.errors.some((e) => e.includes('head_template')), `errors: ${bad.errors.join('; ')}`);
+  const badTail = validateSpec({ ...minSpec(), tail_template: [] });
   assert.equal(badTail.ok, false);
-  assert.ok(badTail.errors.some((e) => e.includes('tailTemplate')));
+  assert.ok(badTail.errors.some((e) => e.includes('tail_template')));
+});
+
+test('validateSpec: video_speed 枚举白名单(T6 轻随机变速)', () => {
+  assert.equal(validateSpec({ ...minSpec(), video_speed: 'none' }).ok, true);
+  assert.equal(validateSpec({ ...minSpec(), video_speed: 'random' }).ok, true);
+  const bad = validateSpec({ ...minSpec(), video_speed: 'fast' });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.includes('video_speed')));
 });
 
 test('validateSpec: 缺 jobId → ok false,errors 含字段名', () => {

@@ -13,6 +13,7 @@
 import hashlib
 import json
 import os
+import random
 import shutil
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import uuid
 
 from utils.formatters import get_default_drafts_root
 from jy_wrapper import JyProject
+from pyJianYingDraft.segment import Speed
 from pyJianYingDraft import (
     ClipSettings,
     TextBackground,
@@ -125,6 +127,7 @@ def load_spec(path):
     # T4 片头/片尾模板(整段视频,可选):空串=不使用;与 PNG 模板(templateVideo)互不影响
     spec["head_template"] = str(spec.get("head_template") or "")
     spec["tail_template"] = str(spec.get("tail_template") or "")
+    spec["video_speed"] = str(spec.get("video_speed") or "none")
     spec["timeline_name_pattern"] = spec.get("timeline_name_pattern") or "时间线{n:02d}"
     spec["texts"] = spec.get("texts") or []
     spec["fit"] = spec.get("fit") or {}
@@ -355,6 +358,11 @@ def build_timeline(spec, row, out_root, timeline_id=None):
     project.script.fps = spec["fps"]
 
     clips = build_clips(spec, row)
+    # T6 轻随机变速:每条时间线抽一个速度,只作用于正文切段;
+    # whole(片尾/模板/整段贴)不动,保证片尾与模板时长稳定
+    tl_speed = None
+    if str(spec.get("video_speed") or "none") == "random":
+        tl_speed = random.uniform(0.99, 1.03)
     cursor_us = 0
     for clip in clips:
         if clip.get("whole"):
@@ -375,6 +383,11 @@ def build_timeline(spec, row, out_root, timeline_id=None):
         # 用户长期规则：无论 spec 写了什么，落盘一律 scale=1.0、位置 (0,0)。
         seg.clip_settings = ClipSettings(scale_x=1.0, scale_y=1.0,
                                         transform_x=0.0, transform_y=0.0)
+        if tl_speed and not clip.get("whole") and seg.source_timerange:
+            src_us = seg.source_timerange.duration
+            seg.target_timerange.duration = max(1, int(round(src_us / tl_speed)))
+            # speed 导出读 segment.speed(MediaSegment);原位变更保 global_id 与 extra_material_refs 一致
+            seg.speed.speed = tl_speed
         # 硬规则：音频随视频片段走，不生成独立音频轨（audio_segments 恒为 0）
         # 整数微秒游标 = 实际写入片段末端，避免帧对齐累计重叠
         cursor_us = seg.target_timerange.start + seg.target_timerange.duration

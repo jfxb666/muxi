@@ -59,6 +59,7 @@ DEFAULTS = {
     "orientation": "follow",  # 输出画幅:follow=跟随素材;portrait/landscape/square=强制比例,不符时建稿层居中裁切
     "head_template": "",  # T4 片头模板视频(整段贴每条时间线最前);空=不使用
     "tail_template": "",  # T4 片尾模板视频(整段贴每条时间线最末);空=不使用
+    "video_speed": "none",  # T6 轻随机变速:none=关;random=每条时间线 0.99~1.03 随机,只作用正文切段
 }
 OCR_FPS = "2"
 MAX_VALIDATE_ROUNDS = 3
