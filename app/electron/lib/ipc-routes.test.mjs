@@ -1,0 +1,85 @@
+'use strict';
+// ipc-routes.test.mjs — 频道注册回归测试:
+// 拆分前 main.cjs 内联注册 35 个频道(33 个 ipcMain.handle + 2 个 ipcMain.on),
+// 本测试用假 ipcMain 断言五个域路由 + 协议处理器注册后的频道集合与拆分前完全一致。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
+// 拆分前 main.cjs 的 35 个频道基准(handle 33 + on 2:config-sync、set-page)
+const BEFORE = new Set([
+  'desktop:ai-analyze', 'desktop:ai-points-get', 'desktop:ai-points-set', 'desktop:app-info',
+  'desktop:check-directory', 'desktop:combo-estimate', 'desktop:config-get', 'desktop:config-set',
+  'desktop:config-sync', 'desktop:draft-inspect', 'desktop:env-check', 'desktop:ffmpeg-set-path',
+  'desktop:ffmpeg-status', 'desktop:list-episodes', 'desktop:llm-key-masked', 'desktop:llm-key-set',
+  'desktop:llm-test', 'desktop:media-url', 'desktop:open-path', 'desktop:pick-directory',
+  'desktop:pick-file', 'desktop:pipeline-artifacts', 'desktop:pipeline-cancel',
+  'desktop:pipeline-preflight', 'desktop:pipeline-run', 'desktop:pipeline-snapshots',
+  'desktop:probe-directory', 'desktop:probe-media', 'desktop:project-config-get',
+  'desktop:project-config-set', 'desktop:project-preset', 'desktop:sample-frames',
+  'desktop:set-page', 'desktop:state-load', 'desktop:state-save',
+]);
+
+/** 记录 handle/on 调用的假 ipcMain(deps 注入用,不引 electron) */
+const fakeIpcMain = () => {
+  const calls = { handle: [], on: [] };
+  const api = {
+    handle: (channel, fn) => { calls.handle.push(channel); },
+    on: (channel, fn) => { calls.on.push(channel); },
+  };
+  return { api, calls };
+};
+
+const noop = () => {};
+
+test('拆分后注册的频道集合与拆分前 35 频道完全一致', () => {
+  const { api, calls } = fakeIpcMain();
+  const getStore = () => ({ get: () => ({}), patch: noop });
+  const shared = {
+    ipcMain: api,
+    getStore,
+    repoRoot: process.cwd(),
+    resolveWorkDir: () => '/tmp/workdir',
+    secretsFile: () => '/tmp/llm-secrets.json',
+  };
+  require('../lib/ipc/config-routes.cjs').registerConfigRoutes({ ipcMain: api, getStore });
+  require('../lib/ipc/media-routes.cjs').registerMediaRoutes({
+    ipcMain: api, dialog: {}, shell: {}, getMainWindow: () => null, getStore,
+    collectMediaRoots: () => [],
+    sendProgress: noop,
+  });
+  require('../lib/ipc/system-routes.cjs').registerSystemRoutes({
+    ipcMain: api, app: {}, getMainWindow: () => null, getStore,
+    appName: '幕析', devUrl: '',
+  });
+  require('../lib/ipc/project-routes.cjs').registerProjectRoutes({ ...shared, resolvePythonPath: () => 'python' });
+  require('../lib/ipc/pipeline-routes.cjs').registerPipelineRoutes({
+    ...shared,
+    pipelineService: { run: noop, cancel: noop },
+    readLlmKey: () => '',
+    setCurrentSender: noop,
+  });
+
+  const registered = new Set([...calls.handle, ...calls.on]);
+  // 集合一致性:双向 diff 均为空
+  const missing = [...BEFORE].filter((c) => !registered.has(c));
+  const extra = [...registered].filter((c) => !BEFORE.has(c));
+  assert.deepEqual(missing, [], '拆分后丢失的频道');
+  assert.deepEqual(extra, [], '拆分后多出的频道');
+  assert.equal(registered.size, 35);
+  assert.equal(calls.handle.length, 33);
+  assert.equal(calls.on.length, 2);
+});
+
+test('media-protocol-handler 不注册任何 ipcMain 频道(走 protocol.handle)', () => {
+  const { api, calls } = fakeIpcMain();
+  require('../lib/ipc/media-protocol-handler.cjs').registerMediaProtocol({
+    protocol: { handle: noop },
+    net: {},
+    getConfig: () => ({}),
+    collectMediaRoots: () => [],
+  });
+  assert.equal(calls.handle.length + calls.on.length, 0);
+});
