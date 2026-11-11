@@ -281,7 +281,7 @@ class TestValidateRetry(RunStepsTestBase):
         validate_runs = [e for e in self.events if e["task"] == "validate" and e["phase"] == "run"]
         self.assertEqual(len(validate_runs), 2)
 
-    def test_e_validate_three_rounds_all_fail(self):
+    def test_e_validate_five_rounds_all_fail(self):
         spec = make_spec(self.root)
 
         def behavior(script, argv, n):
@@ -294,7 +294,7 @@ class TestValidateRetry(RunStepsTestBase):
         self.assertEqual(result["failedStep"], "validate")
         self.assertIn("❌", result["error"])
         self.assertIn("相邻重叠 75% 超上限", result["error"])
-        self.assertEqual(len(runner.argvs_of("04_validate_plan.py")), 3)
+        self.assertEqual(len(runner.argvs_of("04_validate_plan.py")), 5)
 
 
 class TestSuccessResult(RunStepsTestBase):

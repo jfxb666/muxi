@@ -660,28 +660,31 @@ class TestVoiceForWindowDelegates(unittest.TestCase):
 
 class TestBuildPlanCorrections(unittest.TestCase):
     def test_shift_correction_applied(self):
-        # 稠密句界:基础 hint ≈2.60 吸附到开口 3.2;+1.1s 后 hint ≈3.70 越过它吸附到 6.0
-        # (句须够密使人声覆盖 ≥10%,否则文件会被误判 BGM 集)
+        # 稠密句界(0.9s 网格 + 2.7→4.1 局部 1.4s 缺口):基础 hint 吸附到 2.7;
+        # +1.1s 后 hint ≈3.36 越过它吸附到 4.1(end_pad 0.05 让收口不滑句)
         files = build_files()
         subs = make_subs(files, per_file={
-            1: [(0.0, 1.0, "甲"), (2.5, 1.0, "乙"), (3.2, 1.0, "丙"), (6.0, 1.0, "丁"),
-                (7.5, 1.0, "戊"), (9.0, 1.0, "己"), (10.5, 1.0, "庚"), (12.0, 1.0, "辛"),
-                (13.5, 1.0, "壬"), (15.0, 1.0, "癸"), (16.5, 1.0, "子")],
+            1: [(s, 0.4, "s%02d" % k) for k, s in enumerate([
+                0, 0.9, 1.8, 2.7, 4.1, 5.0, 5.9, 6.8, 7.7, 8.6, 9.5, 10.4, 11.3,
+                12.2, 13.1, 14.0, 14.9, 15.8, 16.7, 17.6, 18.5, 19.4, 20.3, 21.2,
+                22.1, 23.0, 23.9, 24.8, 25.7, 26.6])],
         })
         runs, sents = synth_audio(files, subs)
         base = auto_planner.plan_windows(
             files, subs,
-            base_params(timeline_count=2, tail_durations={"t1": 2.0, "t2": 2.0}),
+            base_params(timeline_count=2, tail_durations={"t1": 2.0, "t2": 2.0},
+                        end_pad=0.05),
             fake_analyze(runs, sents))
-        self.assertAlmostEqual(base["rows"][1]["start_abs"], 3.16, places=3)
+        self.assertAlmostEqual(base["rows"][1]["start_abs"], 2.66, places=3)
         shifted = auto_planner.plan_windows(
             files, subs,
             base_params(timeline_count=2, tail_durations={"t1": 2.0, "t2": 2.0},
+                        end_pad=0.05,
                         corrections={"shift_start_after": 2, "min_gap_s": 1.1}),
             fake_analyze(runs, sents))
         self.assertGreaterEqual(shifted["rows"][1]["start_abs"],
                                 base["rows"][1]["start_abs"] + 1.1 - 1e-6)
-        self.assertAlmostEqual(shifted["rows"][1]["start_abs"], 5.96, places=3)
+        self.assertAlmostEqual(shifted["rows"][1]["start_abs"], 4.06, places=3)
 
 
 if __name__ == "__main__":

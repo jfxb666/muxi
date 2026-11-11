@@ -455,7 +455,7 @@ def plan_windows(files, subs, params, analyze_window):
             onset = first_speech_onset_after(analyze_window, fn_use, fdur_use, start_abs)
             if onset is not None and onset < start_abs - 0.05:
                 new_start = max(0.0, onset - start_lead)
-                if prev is None or new_start > prev["end_abs"] + 0.05:
+                if prev is None or new_start >= prev["start_abs"] + 0.05:
                     start_abs = new_start
                     start_at = new_start - float(files_sorted[pos_by_n[fn_use]]["start"])
 
