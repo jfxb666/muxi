@@ -577,6 +577,9 @@ _RE_TOTAL_HI = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+>")
 _RE_EAT_ONSET = re.compile(r"第(\d+)条\s+起点\s+[\d.]+s?\s*吃句首\s+[\d.]+s（该句开口\s+[\d.]+，应取\s+([\d.]+)）")
 _RE_END_FIX = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+静音仅\s+[\d.]+s\s+<\s+[\d.]+s（该句语音结束\s+[\d.]+，止点应\s+≥\s+([\d.]+)）")
 _RE_SPEAK_CUT = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+切在人声内（该句讲到\s+([\d.]+)\s*才完")
+# 重叠超限报文自带精确落点:「起点需后移 ≥2.5s 至 232.33」
+_RE_OVERLAP_FIX = re.compile(
+    r"第(\d+)条\s+与上条重叠\s+[\d.]+%.*?起点需后移\s*≥\s*[\d.]+s?\s*至\s*([\d.]+)")
 _RE_TOTAL_DELTA = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<.*?止点需后移\s+([\d.]+)")
 MIN_TOTAL_MARGIN_S = 0.12   # 下限内缩余量:防 2 位小数舍入吃掉边界(见 search_end)
 
@@ -585,10 +588,10 @@ def adjust_after_report(report_text, round_no):
     """解析 04_validate_plan stdout 的 ❌ 行 → 参数修正指令(精确修正值优先;M1 最小实现)。
 
     吃句首(「应取 X」)→ {'start_fix': {N: X}};静音不足(「止点应 ≥ X」)→ end_fix[N]=X;
-    成片越界(「第N条 成片 … < / > …」)→ end_fix[N]=None(占位:止点延长 0.15s 重扫,
-    由 plan_windows 消费)。start_fix/end_fix 任一非空即直接返回;否则重叠超限
-    (「第N条 与上条重叠 …%」)→ {'shift_start_after': N, 'min_gap_s': 1.1};
-    解析不出 / 轮次 > 3 → {}(放弃修正)。round_no 从 1 计。
+    切在人声内(「讲到 X」)→ end_fix[N]=X+0.37(一次给足 0.35s 静音带);
+    成片不足(「止点需后移 X」)→ end_delta[N]=X+0.1;无精确量 → end_fix[N]=None 占位;
+    重叠超限(「起点需后移 ≥Xs 至 Y」)→ start_fix[N]=max(已有, Y),无落点才退
+    {'shift_start_after': N, 'min_gap_s': 1.1}。解析不出 / 轮次超限 → {}。round_no 从 1 计。
     """
     if round_no is None or int(round_no) > _ADJUST_MAX_ROUND:
         return {}
@@ -600,11 +603,18 @@ def adjust_after_report(report_text, round_no):
     for m in _RE_END_FIX.finditer(text):
         end_fix[str(int(m.group(1)))] = float(m.group(2))
     for m2 in _RE_SPEAK_CUT.finditer(text):
-        end_fix[str(int(m2.group(1)))] = float(m2.group(2))  # 讲到的语音结束点,消费端 +0.01
+        # 讲到的语音结束点 +0.37:一次性给足 0.35s 静音带,否则 +0.01 下一轮
+        # 会以「静音仅 0.01s < 0.35s」复发,每条多耗一轮
+        end_fix[str(int(m2.group(1)))] = round(float(m2.group(2)) + 0.37, 4)
     for m3 in _RE_TOTAL_DELTA.finditer(text):
         no = str(int(m3.group(1)))
         if no not in end_fix:
             end_delta[no] = round(float(m3.group(2)) + 0.1, 4)  # 需后移量 + 贴边余量
+    for m4 in _RE_OVERLAP_FIX.finditer(text):
+        # 重叠要起点后移(晚);与吃句首的「应取 X」(早)冲突时取更晚值,
+        # 否则两项修正互相抵消,永远收敛不了
+        no4 = str(int(m4.group(1)))
+        start_fix[no4] = max(start_fix.get(no4, 0.0), float(m4.group(2)))
     m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
     if m and str(int(m.group(1))) not in end_delta:
         end_fix[str(int(m.group(1)))] = None  # 占位:rescan 语义(报文无精确量)

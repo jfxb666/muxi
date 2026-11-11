@@ -581,7 +581,20 @@ class TestAdjustAfterReport(unittest.TestCase):
 
     def test_overlap_sample_shifts(self):
         inst = auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 1)
-        self.assertEqual(inst, {"shift_start_after": 4, "min_gap_s": 1.1})
+        self.assertEqual(inst, {"start_fix": {"4": 512.30}})
+        # 无「至 Y」落点的老报文仍回退 shift_start_after
+        no_tgt = self.SAMPLE_OVERLAP.replace("(起点需后移 ≥0.9s 至 512.30)", "")
+        self.assertEqual(auto_planner.adjust_after_report(no_tgt, 1),
+                         {"shift_start_after": 4, "min_gap_s": 1.1})
+
+    def test_overlap_fix_exact_target(self):
+        report = (
+            "❌ 违规 1 项:\n"
+            "  - 第6条 与上条重叠 67.1% > 65%(起点需后移 ≥2.5s 至 232.33)\n"
+        )
+        self.assertEqual(auto_planner.adjust_after_report(report, 1),
+                         {"start_fix": {"6": 232.33}})
+
 
     def test_total_low_rescans(self):
         # 契约更新(边界收敛批次):报文带「止点需后移 X」→ end_delta=X+0.1 精确延长;
@@ -604,7 +617,7 @@ class TestAdjustAfterReport(unittest.TestCase):
             "  - 第6条 止点 351.58 切在人声内（该句讲到 352.99 才完，差 -1.41s）「我们就可以再免费们送您一杯」"
         )
         self.assertEqual(auto_planner.adjust_after_report(report, 1),
-                         {"end_fix": {"3": 213.53, "6": 352.99}})
+                         {"end_fix": {"3": 213.9, "6": 353.36}})
 
     def test_combined_report_all_parsed(self):
         report = (
@@ -615,7 +628,7 @@ class TestAdjustAfterReport(unittest.TestCase):
         )
         inst = auto_planner.adjust_after_report(report, 1)
         self.assertEqual(inst["end_delta"], {"1": 0.6})
-        self.assertEqual(inst["end_fix"], {"3": 213.53})
+        self.assertEqual(inst["end_fix"], {"3": 213.9})
         self.assertEqual(inst["start_fix"], {"5": 191.16})
 
     def test_empty_and_unparsable(self):
@@ -624,7 +637,7 @@ class TestAdjustAfterReport(unittest.TestCase):
 
     def test_round_cap(self):
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 5),
-                         {"shift_start_after": 4, "min_gap_s": 1.1})
+                         {"start_fix": {"4": 512.30}})
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 6), {})
 
 

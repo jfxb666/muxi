@@ -431,13 +431,24 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                                 merged[field] = base_map
                     if merged:
                         patched = False
+                        patch_err = ""
                         if plan_builder is None:
                             # 顺剪模式:外科修补直改现有 plan,行边界不漂移;
                             # 修补不了(缺文件/无可用修正/行号越界)再回退整轮重排。
                             try:
                                 patched = auto_planner.patch_plan(work, merged)
-                            except Exception:
-                                patched = False
+                            except Exception as exc:
+                                patch_err = repr(exc)
+                        try:
+                            with open(os.path.join(work, "adjust_log.txt"), "a",
+                                      encoding="utf-8") as _fp:
+                                _fp.write("round %d patched=%s err=%s merged=%s report=%s"
+                                          % (rnd, patched, patch_err,
+                                             json.dumps(merged, ensure_ascii=False),
+                                             (last_out or "")[:220].replace("\n", " | ")))
+                                _fp.write("\n")
+                        except Exception:
+                            pass
                         if not patched:
                             if plan_builder is not None:
                                 plan_builder(work, spec, corrections=merged)
