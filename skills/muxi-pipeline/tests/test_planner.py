@@ -584,14 +584,39 @@ class TestAdjustAfterReport(unittest.TestCase):
         self.assertEqual(inst, {"shift_start_after": 4, "min_gap_s": 1.1})
 
     def test_total_low_rescans(self):
-        # 契约更新(坐标修正批次):成片越界 → end_fix[no]=None 占位,
-        # 语义 = 该条止点延长 0.15s 重扫,由 plan_windows 消费(不再有 rescan_end)
+        # 契约更新(边界收敛批次):报文带「止点需后移 X」→ end_delta=X+0.1 精确延长;
+        # 报文无精确量时才回退 end_fix[no]=None(0.15s 重扫占位)
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_LO, 1),
+                         {"end_delta": {"7": 1.9}})
+
+        no_delta = self.SAMPLE_TOTAL_LO.replace("止点需后移 1.8", "")
+        self.assertEqual(auto_planner.adjust_after_report(no_delta, 1),
                          {"end_fix": {"7": None}})
 
     def test_total_high_rescans(self):
         self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_TOTAL_HI, 2),
                          {"end_fix": {"2": None}})
+
+    def test_speak_cut_speech_end(self):
+        report = (
+            "❌ 违规 2 项:\n"
+            "  - 第3条 止点 212.66 切在人声内（该句讲到 213.53 才完，差 -0.87s）「喝可可以」\n"
+            "  - 第6条 止点 351.58 切在人声内（该句讲到 352.99 才完，差 -1.41s）「我们就可以再免费们送您一杯」"
+        )
+        self.assertEqual(auto_planner.adjust_after_report(report, 1),
+                         {"end_fix": {"3": 213.53, "6": 352.99}})
+
+    def test_combined_report_all_parsed(self):
+        report = (
+            "❌ 违规 3 项:\n"
+            "  - 第1条 成片 119.49s < 120s(下限 2 分钟),止点需后移 0.5s\n"
+            "  - 第3条 止点 212.66 切在人声内（该句讲到 213.53 才完，差 -0.87s）「喝可可以」\n"
+            "  - 第5条 起点 191.63 吃句首 0.47s（该句开口 191.20，应取 191.16）「谢谢谢学长」"
+        )
+        inst = auto_planner.adjust_after_report(report, 1)
+        self.assertEqual(inst["end_delta"], {"1": 0.6})
+        self.assertEqual(inst["end_fix"], {"3": 213.53})
+        self.assertEqual(inst["start_fix"], {"5": 191.16})
 
     def test_empty_and_unparsable(self):
         self.assertEqual(auto_planner.adjust_after_report("", 1), {})
@@ -829,6 +854,6 @@ class TestQualityGaps(unittest.TestCase):
         inst = auto_planner.adjust_after_report(report, 1)
         self.assertEqual(inst.get("start_fix", {}).get("3"), 106.32)
         self.assertEqual(inst.get("end_fix", {}).get("2"), 181.30)
-        self.assertEqual(inst.get("end_fix", {}).get("20"), None)
-        # 成片越界 = end_fix 占位键(None=延长 0.15s 重扫),按键存在断言而非真值
-        self.assertIn("20", inst.get("end_fix", {}), "成片越界应有修正指令")
+        self.assertEqual(inst.get("end_delta", {}).get("20"), 0.2)  # 0.1 + 0.1 贴边余量
+        # 成片越界带「止点需后移 X」= end_delta 精确延长;无精确量才回退 end_fix None 占位
+        self.assertIn("20", inst.get("end_delta", {}), "成片越界应有修正指令")

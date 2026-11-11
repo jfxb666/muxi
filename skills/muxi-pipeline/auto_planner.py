@@ -475,6 +475,12 @@ def plan_windows(files, subs, params, analyze_window):
                 if loc_fix is not None:
                     e_fn, e_at = loc_fix
                 end_abs = (end_abs + 0.15) if corr_end_raw is None else max(end_abs, float(corr_end_raw) + 0.01)
+            elif (corr.get("end_delta") or {}).get(str(no)) is not None:
+                # end_delta:成片越界报文带「止点需后移 Xs」精确量 → 直接延长并重算 file@at
+                end_abs += float(corr["end_delta"][str(no)])
+                loc_fix = abs_to_file_at(end_abs, files_sorted)
+                if loc_fix is not None:
+                    e_fn, e_at = loc_fix
             main_s = end_abs - start_abs
 
             # 唯一性:结尾句已用过 → 推迟到本句之后重挑(受重试预算约束)
@@ -570,6 +576,8 @@ _RE_TOTAL_HI = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+>")
 # 真素材 04 回归新增:吃句首(带「应取 X」精确修正)/ 静音不足(带「止点应 ≥ X」)
 _RE_EAT_ONSET = re.compile(r"第(\d+)条\s+起点\s+[\d.]+s?\s*吃句首\s+[\d.]+s（该句开口\s+[\d.]+，应取\s+([\d.]+)）")
 _RE_END_FIX = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+静音仅\s+[\d.]+s\s+<\s+[\d.]+s（该句语音结束\s+[\d.]+，止点应\s+≥\s+([\d.]+)）")
+_RE_SPEAK_CUT = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+切在人声内（该句讲到\s+([\d.]+)\s*才完")
+_RE_TOTAL_DELTA = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<.*?止点需后移\s+([\d.]+)")
 MIN_TOTAL_MARGIN_S = 0.12   # 下限内缩余量:防 2 位小数舍入吃掉边界(见 search_end)
 
 
@@ -586,21 +594,28 @@ def adjust_after_report(report_text, round_no):
         return {}
     text = report_text or ""
     # 优先吃句首/静音不足(报文自带「应取 X / 止点应 ≥ X」精确修正值)
-    start_fix, end_fix = {}, {}
+    start_fix, end_fix, end_delta = {}, {}, {}
     for m in _RE_EAT_ONSET.finditer(text):
         start_fix[str(int(m.group(1)))] = float(m.group(2))
     for m in _RE_END_FIX.finditer(text):
         end_fix[str(int(m.group(1)))] = float(m.group(2))
+    for m2 in _RE_SPEAK_CUT.finditer(text):
+        end_fix[str(int(m2.group(1)))] = float(m2.group(2))  # 讲到的语音结束点,消费端 +0.01
+    for m3 in _RE_TOTAL_DELTA.finditer(text):
+        no = str(int(m3.group(1)))
+        if no not in end_fix:
+            end_delta[no] = round(float(m3.group(2)) + 0.1, 4)  # 需后移量 + 贴边余量
     m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
-    if m and m.group(1) not in end_fix:
-        # 成片越界:该条止点后移 0.15s(下限贴边类),由下一轮 search_end 重扫
-        end_fix[str(int(m.group(1)))] = None  # 占位:rescan 语义
-    if start_fix or end_fix:
+    if m and str(int(m.group(1))) not in end_delta:
+        end_fix[str(int(m.group(1)))] = None  # 占位:rescan 语义(报文无精确量)
+    if start_fix or end_fix or end_delta:
         inst: dict = {}
         if start_fix:
             inst["start_fix"] = start_fix
         if end_fix:
             inst["end_fix"] = end_fix
+        if end_delta:
+            inst["end_delta"] = end_delta
         return inst
     m = _RE_OVERLAP.search(text)
     if m:
