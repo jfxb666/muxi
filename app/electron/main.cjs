@@ -16,6 +16,7 @@ const {
 } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
 const { collectArtifacts } = require('./lib/artifacts.cjs');
+const { collectSnapshots } = require('./lib/snapshots.cjs');
 const { inspectDraftsRoot, defaultDraftsRoot } = require('./lib/draft-inspect.cjs');
 const { computePreflight, probeEndings } = require('./lib/preflight.cjs');
 const envcheck = require('./lib/envcheck.cjs');
@@ -725,6 +726,9 @@ const registerIpc = () => {
     }
     return collectArtifacts(lastWorkDir);
   });
+
+  // 明文快照列表(S2):列 workDir/snapshot/ 下真实落盘的草稿快照与 plan.tsv,无产物 → {ok:false, reason}
+  ipcMain.handle('desktop:pipeline-snapshots', () => collectSnapshots(workDirOf()));
 
   // 预检真算(T15):素材 7 项 + 编排 3 项全部从产线产物实算,无演示数据。
   // 数据收集在这里,纯算在 lib/preflight.cjs(computePreflight 缺数据折 warn/fail 不抛)。
