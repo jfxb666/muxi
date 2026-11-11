@@ -370,6 +370,7 @@ def build_timeline(spec, row, out_root, timeline_id=None):
     content_path = os.path.join(project.draft_dir, "draft_content.json")
     # JyProject 会把画布设成首个素材的分辨率；spec 里的画布必须为准（否则 1922 宽素材会改画布）
     rewrite_json(content_path, {"canvas_config": {"width": w, "height": h, "ratio": "original"}})
+    aspect_crops = apply_aspect_crop(content_path, spec)
     if timeline_id:
         rewrite_json(content_path, {"id": timeline_id})
     return {
@@ -378,10 +379,62 @@ def build_timeline(spec, row, out_root, timeline_id=None):
         "path": project.draft_dir,
         "clips": len(clips),
         "texts": text_count,
+        "aspect_crops": aspect_crops,
         "end_s": round(cursor_us / 1e6, 3),
         "scale": round(scale, 6),
         "scale_source": scale_src,
     }
+
+
+def _crop_corners(sw, sh, tw, th):
+    """源/目标画幅比例不一致时返回居中裁切的归一化角点(左上x,y,右下x,y);一致则 None。
+
+    比例差 <=0.5% 视为同比例不裁;源更宽裁左右,源更高裁上下;任一边缺失返回 None。
+    """
+    if not sw or not sh or not tw or not th:
+        return None
+    src_r, tgt_r = sw / sh, tw / th
+    if abs(src_r - tgt_r) <= 0.005:
+        return None
+    if src_r > tgt_r:
+        keep = tgt_r / src_r
+        x0 = (1.0 - keep) / 2.0
+        return (x0, 0.0, x0 + keep, 1.0)
+    keep = src_r / tgt_r
+    y0 = (1.0 - keep) / 2.0
+    return (0.0, y0, 1.0, y0 + keep)
+
+
+def apply_aspect_crop(content_path, spec):
+    """画幅策略非 follow 时,对草稿视频素材写居中裁切角点(建稿层补丁,不重编码)。
+
+    VideoMaterial 导出恒带 crop/crop_scale 字段,这里只按 spec 画布与素材宽高改角点;
+    正片与片尾同样处理。返回打了补丁的素材数;follow 或画布缺失时不做任何修改。
+    """
+    spec = spec or {}
+    orientation = str(spec.get("orientation") or "follow")
+    canvas = spec.get("canvas") or {}
+    tw, th = int(canvas.get("width") or 0), int(canvas.get("height") or 0)
+    if orientation == "follow" or not tw or not th:
+        return 0
+    content = read_json(content_path)
+    patched = 0
+    for material in ((content.get("materials") or {}).get("videos") or []):
+        corners = _crop_corners(int(material.get("width") or 0),
+                                int(material.get("height") or 0), tw, th)
+        if corners is None:
+            continue
+        material["crop"] = {
+            "upper_left_x": corners[0], "upper_left_y": corners[1],
+            "upper_right_x": corners[2], "upper_right_y": corners[1],
+            "lower_left_x": corners[0], "lower_left_y": corners[3],
+            "lower_right_x": corners[2], "lower_right_y": corners[3],
+        }
+        material["crop_scale"] = 1.0
+        patched += 1
+    if patched:
+        write_json(content_path, content)
+    return patched
 
 
 # ---------------------------------------------------------------- JSON 工具

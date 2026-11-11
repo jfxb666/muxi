@@ -641,6 +641,34 @@ def pick_canvas_fps(files):
     return {"width": w, "height": h}, float(fps)
 
 
+ASPECT_PRESETS = {
+    "9:16": (1080, 1920),
+    "16:9": (1920, 1080),
+    "1:1": (1080, 1080),
+}
+
+
+ORIENTATION_TO_PRESET = {
+    "portrait": "9:16",
+    "landscape": "16:9",
+    "square": "1:1",
+}
+
+
+def resolve_canvas(files, orientation="follow"):
+    """按输出画幅策略决定成片画布。
+
+    follow=跟随素材实测(pick_canvas_fps 众数);portrait/landscape/square=预设比例,
+    帧率仍取素材众数。与素材不符的裁切在建稿层完成(居中裁切,不重编码)。
+    """
+    canvas, fps = pick_canvas_fps(files)
+    key = ORIENTATION_TO_PRESET.get(orientation)
+    if not key:
+        return canvas, fps
+    w, h = ASPECT_PRESETS[key]
+    return {"width": w, "height": h}, fps
+
+
 def write_plan_tsv(path, rows, with_text=True):
     TAB, CR, LF = chr(9), chr(13), chr(10)
     def _clean(v):
@@ -717,12 +745,13 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         warnings.append("片尾目录探测失败(%s),回退 04 默认片尾时长" % ending_dir)
 
     coverage_files, all_bgm = [], False
+    orientation = str(spec.get("orientation") or "follow")
     if not files:
         warnings.append("offsets 无文件,无法排条")
         rows = []
         canvas, fps = {"width": 0, "height": 0}, 30.0
     else:
-        canvas, fps = pick_canvas_fps(files)
+        canvas, fps = resolve_canvas(files, orientation)
         analyzer = analyze_window or make_analyze_window(ff, material, files)
         params = {"timeline_count": tl, "min_total": min_total, "max_total": max_total,
                   "max_overlap_pct": max_ov, "end_pad": end_pad, "start_lead": start_lead,
@@ -749,6 +778,7 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "drafts_root": spec.get("draftOutputDir") or "",
         "canvas": canvas,
         "fps": fps,
+        "orientation": orientation,
         "source_pattern": "{n}.mp4",
         "ending_pattern": "{n}.mp4",
         "rows": spec_rows,

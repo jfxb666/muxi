@@ -56,6 +56,7 @@ DEFAULTS = {
     "startLead": 0.04,
     "endingSegmentCount": 6,
     "crop": "",  # 空=按素材分辨率自动派生字幕带(02 的 derive_crop,1080x1920 校准);显式 w:h:x:y 原样下发,越界由 02 收敛
+    "orientation": "follow",  # 输出画幅:follow=跟随素材;portrait/landscape/square=强制比例,不符时建稿层居中裁切
 }
 OCR_FPS = "2"
 MAX_VALIDATE_ROUNDS = 3

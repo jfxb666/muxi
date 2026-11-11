@@ -88,6 +88,22 @@ test('validateSpec: 最小合法 spec → 默认值补齐(20/120/300/65/0.35/0.0
   assert.equal(spec.endPad, undefined);
 });
 
+test('validateSpec: orientation 合法枚举放行,缺省合法,非法值报错(T3 画幅策略)', () => {
+  // 缺省 = follow(跟随素材),不报错
+  const missing = validateSpec(minSpec());
+  assert.equal(missing.ok, true);
+  // 四个合法枚举都放行
+  for (const o of ['follow', 'portrait', 'landscape', 'square']) {
+    const r = validateSpec({ ...minSpec(), orientation: o });
+    assert.equal(r.ok, true, `orientation=${o} 应放行`);
+    assert.deepEqual(r.errors, []);
+  }
+  // 非法值报错并点名枚举
+  const bad = validateSpec({ ...minSpec(), orientation: 'diagonal' });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.includes('orientation')), `errors: ${bad.errors.join('; ')}`);
+});
+
 test('validateSpec: 缺 jobId → ok false,errors 含字段名', () => {
   const spec = baseSpec();
   delete spec.jobId;

@@ -71,7 +71,7 @@ test('buildSpecOverrides 按 target 映射，排除 target=null 的项', () => {
   assert.equal(spec.maxTotal, 240);
   assert.equal(spec.headSharePct, 60);
   assert.equal('language' in spec, false);
-  assert.equal('orientation' in spec, false);
+  assert.equal(spec.orientation, 'follow', 'orientation 现为 T3 画幅策略 target,默认跟随素材');
   assert.equal('llmApiKey' in spec, false, 'Key 绝不能进 spec');
 });
 

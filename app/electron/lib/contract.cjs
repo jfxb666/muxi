@@ -90,6 +90,12 @@ const validateSpec = (spec) => {
     errors.push('spec.templateVideo 必须是字符串');
   }
 
+  // orientation 可选枚举:缺省 = follow(跟随素材);给了必须在白名单内
+  const ORIENTATIONS = ['follow', 'portrait', 'landscape', 'square'];
+  if (!isMissing(spec.orientation) && !ORIENTATIONS.includes(spec.orientation)) {
+    errors.push(`spec.orientation 必须是 ${ORIENTATIONS.join('/')} 之一`);
+  }
+
   // 数值字段:缺省补默认;给了但不是有限数字则报错并按默认值继续,
   // 避免同字段连锁报错
   const numbers = {};

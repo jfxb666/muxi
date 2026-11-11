@@ -23,9 +23,9 @@ const PARAM_SCHEMA = [
   { key: 'language', group: '工程', label: '素材语言', type: 'enum', default: 'auto',
     options: [{ value: 'auto', label: '自动识别' }, { value: 'zh-CN', label: '中文' }, { value: 'en', label: '英文' }],
     target: null, hint: '自动识别按台词中文字与拉丁字符比例判定' },
-  { key: 'orientation', group: '工程', label: '输出画幅策略', type: 'enum', default: 'follow',
-    options: [{ value: 'follow', label: '跟随素材实测' }, { value: 'portrait', label: '强制竖屏 9:16' }, { value: 'landscape', label: '强制横屏 16:9' }],
-    target: null, hint: '强制比例会走归一化副本，默认跟随 ffprobe 实测值，不限制分辨率' },
+  { key: 'orientation', group: '工程', label: '输出画幅', type: 'enum', default: 'follow',
+    options: [{ value: 'follow', label: '跟随素材' }, { value: 'portrait', label: '竖屏 9:16' }, { value: 'landscape', label: '横屏 16:9' }, { value: 'square', label: '方形 1:1' }],
+    target: 'orientation', hint: '输出与素材画幅不符时，成片按所选比例居中裁切（不改画质、不重编码）；默认跟随素材' },
 
   // ---- 素材 ----
   { key: 'endingSegmentCount', group: '素材', label: '片尾分段数', type: 'number', default: 6, min: 2, max: 12, step: 1,
