@@ -93,6 +93,27 @@ class ComboPlannerTest(unittest.TestCase):
         self.assertLessEqual(r["head_quota"], 2)
         self.assertTrue(any("只有" in w for w in r["warnings"]))
 
+    def test_narration_candidates_rotate_within_pool(self):
+        """T5:同一开头连出多条时,旁白按候选池轮换,不再三条同文。"""
+        cfg = dict(self.cfg)
+        cfg.update({"customQuantity": 3, "headSharePct": 100, "openPerHead": 3,
+                    "firstEpisodeExtra": 0, "avoidSimilar": False})
+        single_hp = make_points(1)[0]
+        # 五个止点,与起点间隔 150-190s,全部落在 120-300s 窗口内
+        # (轮换取对按过滤后列表索引,止点留足冗余保证凑满 3 条)
+        hooks = []
+        for k, extra in enumerate((150000, 160000, 170000, 180000, 190000), start=1):
+            hooks.append({"point_id": "hk_t%d" % k, "episode": 2, "sub_index": 100 + k,
+                          "start_ms": single_hp["start_ms"] + extra - 20000,
+                          "end_ms": single_hp["start_ms"] + extra,
+                          "type": "hook", "score": 0.8, "description": "钩子%d" % k,
+                          "content": "", "tag": "", "end_point_reason": "测试",
+                          "hook_type": ""})
+        r = combo_planner.build_combos(cfg, [single_hp] + hooks)
+        self.assertEqual(r["total"], 3)
+        narrations = [c["narration"] for c in r["combos"]]
+        self.assertEqual(narrations, ["开场一", "开场二", "开场三"])
+
     def test_empty_points_returns_actionable_warning(self):
         r = combo_planner.build_combos(self.cfg, [])
         self.assertEqual(r["total"], 0)

@@ -93,11 +93,15 @@ def load_points(work: Path) -> list[dict]:
     return [p for p in out if p["end_ms"] > p["start_ms"] >= 0]
 
 
-def _narration_of(point: dict) -> str:
-    if point.get("assigned_narration"):
-        return point["assigned_narration"]
-    candidates = point.get("narration_candidates") or []
-    return candidates[0] if candidates else ""
+def _narration_of(point: dict, use_no: int = 0) -> str:
+    """T5 旁白候选池轮换:同一开头的第 N 条组合取第 N 个候选(循环),
+    首条仍优先 assigned_narration;避免多条成片共用同一句旁白。"""
+    candidates = list(point.get("narration_candidates") or [])
+    if not candidates:
+        return str(point.get("assigned_narration") or "")
+    if use_no <= 0:
+        return str(point.get("assigned_narration") or candidates[0])
+    return candidates[use_no % len(candidates)]
 
 
 def _end_candidates(highs: list[dict], hooks: list[dict]) -> list[dict]:
@@ -181,6 +185,8 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
     used_pairs: set = set()
     combos: list[dict] = []
 
+    point_use: dict[str, int] = {}  # 每个开头已用组合数 → 旁白候选池轮换游标
+
     def take(candidates: list[dict], quota: int, bucket_name: str) -> int:
         taken = 0
         # 轮转取，保证「每个开头 N 条」与起点分散，不把配额全压在一个高光上
@@ -194,6 +200,8 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                 if round_no < len(pairs):
                     chosen = pairs[round_no]
                     used_pairs.add((start["point_id"], chosen["end"]["point_id"]))
+                    use_no = point_use.get(start["point_id"], 0)
+                    point_use[start["point_id"]] = use_no + 1
                     end = chosen["end"]
                     combos.append({
                         "no": len(combos) + 1,
@@ -204,7 +212,7 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                         "openType": "highlight",
                         "endType": "hook" if end.get("type") == "hook" else "highlight_fallback",
                         "pointId": start["point_id"],
-                        "narration": _narration_of(start),
+                        "narration": _narration_of(start, use_no),
                         "bucket": bucket_name,
                     })
                     taken += 1
