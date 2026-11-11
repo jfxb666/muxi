@@ -198,7 +198,9 @@ const createPipelineService = ({
         const proc = await runPipelineProcess({
           command: currentPyPath(),
           args: [scriptPath, '--spec', specPath, '--work', spec.workDir],
-          cwd: spec.workDir,
+          // cwd 不能是 workDir 本身:产线启动时会整目录重建 workDir,
+          // Windows 下进程自己的 cwd 会锁住该目录,rmtree 必报 WinError 32
+          cwd: path.dirname(spec.workDir),
           env: { ...process.env },
           signal: controller.signal,
           onEvent: (payload) => {
