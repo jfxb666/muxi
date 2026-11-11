@@ -16,7 +16,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test:lib": "node --test \"electron/lib/*.test.mjs\"",
     "gen:supabase-api": "node ./lib/scripts/generate-supabase-api.mjs",
-    "test:supabase-api": "tsx --test ./lib/scripts/generate-supabase-api.test.mjs ./lib/api-client-react/src/generated/runtime.test.mjs"
+    "test:supabase-api": "tsx --test ./lib/scripts/generate-supabase-api.test.mjs ./lib/api-client-react/src/generated/runtime.test.mjs",
+    "package:win": "node scripts/package-win.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.58.0"

@@ -1,6 +1,8 @@
-# electron-builder 配置(T23)——布局约定:
+# electron-builder 配置(T23 布局约定 + 剪贴板项目打包流程对齐):
 # - files 打进 app.asar:electron 主进程 + prototype/dist 渲染产物 + package.json。
-#   devDependencies(electron/electron-builder)不进包,生产依赖仅 @supabase/supabase-js(无原生模块,asar 安全)。
+#   渲染层由 rspack 全量内联,主进程 bare require 实测只有 electron,
+#   因此 node_modules 整体不进包 —— 无原生模块,npmRebuild:false 只是兜底
+#   (本机无 Python,@electron/rebuild 一旦触发必炸,剪贴板项目同环境实测)。
 # - extraResources 落在 <resources>/app-root/(asar 外,python 子进程可直接读):
 #   打包态 REPO_ROOT = process.resourcesPath/app-root,skills/ 与 tools/ 在包内与仓库同构
 #   (见 electron/main.cjs,那里是唯一知道打包态的地方)。
@@ -8,14 +10,25 @@
 #   外部 python 或目标机自建 venv,envcheck 会如实报告。这是有意决策,不是遗漏。
 appId: com.muxi.desktop
 productName: 幕析
-icon: build/icon.png # 用户提供的 MUXI logo;显式指向 png,避免回落遗留旧 icon.ico(Windows 自动转 ico)
-directories:
-  output: release
+copyright: Copyright © 2026 MUXI
+icon: build/icon.ico # C1 已由新 logo 再生成(2026-11-11 11:43),直接用 ico,不再 png 现转
+
+npmRebuild: false
+buildDependenciesFromSource: false
+
+# 瘦身:Electron 自带 55 个语言包 .pak 共 ~42MB,只用中文(en-US 兜底)。
+# 必须写 zh-CN 不写 zh:写 zh 会连 zh-TW 一起留下(剪贴板项目实测结论)。
+electronLanguages:
+  - zh-CN
+  - en-US
+
 files:
   - electron/**
   - '!electron/**/*.test.mjs'
   - prototype/dist/**
+  - '!**/*.map'
   - package.json
+
 extraResources:
   - from: ../skills/muxi-pipeline
     to: app-root/skills/muxi-pipeline
@@ -25,13 +38,26 @@ extraResources:
     to: app-root/tools/ffmpeg/bin
   - from: ../skills/duanju-cut-planning
     to: app-root/skills/duanju-cut-planning
+
+directories:
+  output: release
+
 win:
+  # 只出 NSIS 安装包;要 win-unpacked 验证走 scripts/package-win.mjs --dir,不占 target。
   target:
-    - target: dir
-    - target: nsis
-      arch:
-        - x64
+    - nsis
+
 nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
   artifactName: muxi-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: 幕析
+
+# 自动更新元数据(对照剪贴板):NSIS 产物会附 latest.yml + .blockmap,供后续接
+# electron-updater;本地打包一律 --publish never,不会真的上传 GitHub。
+publish:
+  provider: github
+  owner: jfxb666
+  repo: muxi
