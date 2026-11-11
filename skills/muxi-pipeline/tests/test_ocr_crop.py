@@ -1,3 +1,4 @@
+import json
 # -*- coding: utf-8 -*-
 """T1/T2:OCR crop 自动派生(derive_crop/clamp_crop)+ 分片并行编排测试。"""
 import importlib.util
@@ -111,3 +112,25 @@ class TestOcrShards(RunStepsTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProbeSizeTest(unittest.TestCase):
+    """probe_size 走真 subprocess:stub run 验证 JSON 解析路径(曾漏 import json)。"""
+
+    def test_probe_size_parses_ffprobe_json(self):
+        from unittest import mock
+        import importlib.util as _ilu
+        script = Path(__file__).resolve().parents[2] / "duanju-cut-planning" / "scripts" / "02_ocr_dir.py"
+        spec = _ilu.spec_from_file_location("ocr_dir_probe", script)
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake = mock.Mock(returncode=0,
+                         stdout=json.dumps({"streams": [{"width": 1920, "height": 1080}]}),
+                         stderr="")
+        with mock.patch.object(mod.subprocess, "run", return_value=fake):
+            self.assertEqual(mod.probe_size("ffprobe", "x.mp4"), (1920, 1080))
+
+        bad = mock.Mock(returncode=1, stdout="", stderr="boom")
+        with mock.patch.object(mod.subprocess, "run", return_value=bad):
+            self.assertIsNone(mod.probe_size("ffprobe", "x.mp4"))

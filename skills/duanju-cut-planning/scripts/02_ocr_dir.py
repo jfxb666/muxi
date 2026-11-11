@@ -13,6 +13,7 @@
 输出: <work>/ocr_part{part}.txt   每行  "文件号|文件内秒|字幕文本"
 """
 import argparse
+import json
 import os
 import re
 import shutil
