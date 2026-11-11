@@ -4,6 +4,7 @@ import { AiServicePanel } from './ai-service-panel';
 import { EnvHealthCard } from './env-health-card';
 import { HintLine, SectionCard } from './help';
 import { ParamField, useProjectConfig } from './project-config';
+import { TemplateSection } from './template-card';
 
 /** 只要影响出片结果的几项，其余留给「高级」 */
 const DAILY_PARAM_KEYS = ['customQuantity', 'minTotal', 'maxTotal', 'headRangeEpisodes'];
@@ -29,6 +30,8 @@ export function DailyPanel() {
       <EnvHealthCard />
 
       <AiServicePanel api={api} />
+
+      <TemplateSection />
 
       <SectionCard title="剪映" desc="只跟你装的剪映和草稿长什么样有关，不涉及出片内容。">
         <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-tight">

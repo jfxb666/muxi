@@ -1,10 +1,20 @@
 import { create } from 'zustand';
-import { desktop, type DesktopFfmpegStatus, type EpisodeEntry } from '../desktop/bridge';
+import {
+  desktop,
+  type DesktopFfmpegStatus,
+  type DesktopTemplateFile,
+  type EpisodeEntry,
+  type ProjectConfigResponse,
+} from '../desktop/bridge';
 import { readPersistedState, writePersistedState } from '../core/desktop-state';
 
 /** 设置页三层：新手只放「选预设 + 三个目录」，常用放会改结果的东西，高级是全部技术参数 */
 export type SettingsLayer = 'novice' | 'daily' | 'expert';
 export type EndingsAllocation = 'auto' | 'manual';
+/** 模板卡分两类：片头 / 片尾 */
+export type TemplateKind = 'head' | 'tail';
+/** 模板操作进行中；空串 = 空闲 */
+export type TemplateBusy = '' | `${TemplateKind}-import` | `${TemplateKind}-delete`;
 
 export interface SettingsPageState {
   layer: SettingsLayer;
@@ -32,6 +42,16 @@ export interface SettingsPageState {
     total: number;
   };
 
+  /** 片头/片尾模板：值 = 模板视频完整路径，空串 = 不使用；选择会同步进参数中心，出片从那里读 */
+  headTemplate: string;
+  tailTemplate: string;
+  /** 模板库清单（片头/片尾两个桶） */
+  templateItems: { head: DesktopTemplateFile[]; tail: DesktopTemplateFile[] };
+  /** 清单读到过没有；用来区分「库是空的」和「还没读到」 */
+  templateLoaded: boolean;
+  templateBusy: TemplateBusy;
+  templateListError: string;
+
   setLayer: (layer: SettingsLayer) => void;
   setMaterialPath: (value: string) => void;
   setEndingPath: (value: string) => void;
@@ -40,6 +60,11 @@ export interface SettingsPageState {
   setJianyingVersion: (value: 'pro' | 'capcut') => void;
   setLogRetentionDays: (days: number) => void;
   setEndingAllocation: (value: EndingsAllocation) => void;
+  setHeadTemplate: (value: string) => void;
+  setTailTemplate: (value: string) => void;
+  refreshTemplates: () => Promise<void>;
+  importTemplate: (kind: TemplateKind) => Promise<void>;
+  deleteTemplate: (kind: TemplateKind, target: string) => Promise<void>;
   verifyOutputDir: () => void;
   refreshFfmpeg: () => Promise<void>;
   chooseFfmpegPath: () => Promise<void>;
@@ -59,6 +84,8 @@ interface PersistedSettings {
   logRetentionDays?: number;
   endingAllocation?: EndingsAllocation;
   draftNamePattern?: string;
+  headTemplate?: string;
+  tailTemplate?: string;
 }
 
 /** 桌面端：config.json 里的设置优先；浏览器预览：localStorage 降级；都没有就留空让用户选 */
@@ -66,6 +93,32 @@ const persistedSettings = readPersistedState<PersistedSettings>('settings', {});
 const desktopPaths = desktop?.initialConfig?.paths;
 
 const isMaterialLabel = (label: string) => label.indexOf('素材') >= 0;
+
+const TEMPLATE_CONFIG_KEY: Record<TemplateKind, 'headTemplate' | 'tailTemplate'> = {
+  head: 'headTemplate',
+  tail: 'tailTemplate',
+};
+
+/** 正在往参数中心写的模板键：写完之前，清单刷新不要拿旧配置盖回去 */
+const pendingTemplatePush: Record<'headTemplate' | 'tailTemplate', boolean> = {
+  headTemplate: false,
+  tailTemplate: false,
+};
+
+/** 模板选择落到参数中心（主进程落盘，出片从那里读路径） */
+const pushTemplateConfig = (kind: TemplateKind, value: string) => {
+  const key = TEMPLATE_CONFIG_KEY[kind];
+  if (!desktop?.setProjectConfig) return Promise.resolve();
+  pendingTemplatePush[key] = true;
+  return desktop
+    .setProjectConfig({ [key]: value })
+    .catch((error: unknown) => {
+      useSettingsStore.setState({ notice: '模板选择没保存上：' + String(error) + '，再试一次就好。' });
+    })
+    .finally(() => {
+      pendingTemplatePush[key] = false;
+    });
+};
 
 export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   layer: persistedSettings.layer ?? 'novice',
@@ -77,6 +130,13 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   endingAllocation: persistedSettings.endingAllocation ?? 'auto',
   outputDir: persistedSettings.outputDir || desktopPaths?.draftOutput || '',
   draftNamePattern: persistedSettings.draftNamePattern ?? '短剧切片_{date}_v{n}',
+
+  headTemplate: persistedSettings.headTemplate ?? '',
+  tailTemplate: persistedSettings.tailTemplate ?? '',
+  templateItems: { head: [], tail: [] },
+  templateLoaded: false,
+  templateBusy: '',
+  templateListError: '',
 
   notice: '',
   writeCheck: 'idle',
@@ -94,6 +154,15 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   setJianyingVersion: (value) => set({ jianyingVersion: value }),
   setLogRetentionDays: (days) => set({ logRetentionDays: days }),
   setEndingAllocation: (value) => set({ endingAllocation: value }),
+
+  setHeadTemplate: (value) => {
+    set({ headTemplate: value });
+    void pushTemplateConfig('head', value);
+  },
+  setTailTemplate: (value) => {
+    set({ tailTemplate: value });
+    void pushTemplateConfig('tail', value);
+  },
 
   verifyOutputDir: () => {
     const dir = get().outputDir.trim();
@@ -239,6 +308,94 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
     })();
   },
 
+  refreshTemplates: async () => {
+    if (!desktop?.templateList) return;
+    try {
+      const list = await desktop.templateList();
+      if (!list.ok) {
+        set({ templateListError: list.error || '模板清单没读到，关掉设置页再打开试试。' });
+        return;
+      }
+      set({ templateItems: { head: list.head, tail: list.tail }, templateLoaded: true, templateListError: '' });
+    } catch (error) {
+      set({ templateListError: '模板清单没读到：' + String(error) });
+      return;
+    }
+    // 参数中心是模板选择的最终去处：读一次对齐，防止在别处改过参数后这里显示旧值
+    if (!desktop.getProjectConfig || get().templateBusy !== '') return;
+    let configValue: ProjectConfigResponse['config'];
+    try {
+      configValue = (await desktop.getProjectConfig()).config;
+    } catch {
+      return;
+    }
+    if (get().templateBusy !== '' || pendingTemplatePush.headTemplate || pendingTemplatePush.tailTemplate) return;
+    const head = typeof configValue.headTemplate === 'string' ? configValue.headTemplate : '';
+    const tail = typeof configValue.tailTemplate === 'string' ? configValue.tailTemplate : '';
+    if (get().headTemplate !== head || get().tailTemplate !== tail) {
+      set({ headTemplate: head, tailTemplate: tail });
+    }
+  },
+
+  importTemplate: async (kind) => {
+    if (!desktop?.templateImport) {
+      set({ notice: '浏览器预览里不能打开系统的选文件窗口，请在桌面应用内导入。' });
+      return;
+    }
+    set({ templateBusy: `${kind}-import`, templateListError: '' });
+    try {
+      const picked = await desktop.templateImport(kind);
+      if (picked.canceled) return;
+      if (!picked.ok || !picked.path) {
+        set({ notice: '没导入成功' + (picked.error ? '：' + picked.error : '') + '。' });
+        return;
+      }
+      if (kind === 'head') set({ headTemplate: picked.path });
+      else set({ tailTemplate: picked.path });
+      await pushTemplateConfig(kind, picked.path);
+      set({ notice: '已导入「' + (picked.name || '视频') + '」，并选为' + (kind === 'head' ? '片头' : '片尾') + '模板。' });
+    } catch (error) {
+      set({ notice: '没导入成功：' + String(error) });
+    } finally {
+      set({ templateBusy: '' });
+      void get().refreshTemplates();
+    }
+  },
+
+  deleteTemplate: async (kind, target) => {
+    if (!desktop?.templateDelete) {
+      set({ notice: '浏览器预览里删不了文件，请在桌面应用内操作。' });
+      return;
+    }
+    // 渲染层守卫：只放行当前清单里的文件（主进程还有目录白名单兜底）
+    const listed = get().templateItems[kind].find((item) => item.path === target);
+    if (!listed) {
+      set({ notice: '只能删除模板库里的文件。' });
+      return;
+    }
+    if (!window.confirm('确定删除模板库里的「' + listed.name + '」吗？删了就找不回来了。')) return;
+    set({ templateBusy: `${kind}-delete` });
+    try {
+      const result = await desktop.templateDelete(target);
+      if (!result.ok) {
+        set({ notice: '没删掉' + (result.error ? '：' + result.error : '') + '。' });
+        return;
+      }
+      const wasSelected = get().headTemplate === target || get().tailTemplate === target;
+      if (wasSelected) {
+        if (kind === 'head') set({ headTemplate: '' });
+        else set({ tailTemplate: '' });
+        await pushTemplateConfig(kind, '');
+      }
+      set({ notice: '已删除「' + listed.name + '」。' + (wasSelected ? (kind === 'head' ? '片头' : '片尾') + '模板已改为不使用。' : '') });
+    } catch (error) {
+      set({ notice: '没删掉：' + String(error) });
+    } finally {
+      set({ templateBusy: '' });
+      void get().refreshTemplates();
+    }
+  },
+
   clearNotice: () => set({ notice: '' }),
 }));
 
@@ -277,5 +434,7 @@ useSettingsStore.subscribe((state) => {
     logRetentionDays: state.logRetentionDays,
     endingAllocation: state.endingAllocation,
     draftNamePattern: state.draftNamePattern,
+    headTemplate: state.headTemplate,
+    tailTemplate: state.tailTemplate,
   } satisfies PersistedSettings);
 });
