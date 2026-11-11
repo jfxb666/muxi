@@ -55,7 +55,7 @@ MAX_END_SLIDES = 5           # 止点向后顺延上限(任务书「最多 5 句
 MAX_START_RETRIES = 3        # 起点 +2s 重试上限
 MAX_OVERLAP_RETRIES = 3      # 重叠回退上限
 MAX_TAIL_SEGMENTS = 12       # 片尾段数探测上限(实现选择,防瞎扫)
-_ADJUST_MAX_ROUND = 3        # 校验修正轮数上限(设计 §4「最多 3 轮」)
+_ADJUST_MAX_ROUND = 5        # 校验修正轮数上限(与 run_pipeline MAX_VALIDATE_ROUNDS 同步)
 _EPS = 1e-6
 
 
@@ -714,6 +714,84 @@ def write_plan_tsv(path, rows, with_text=True):
             if with_text:
                 cells += [_clean(r["open"]), _clean(r["endq"])]
             f.write(sep.join(cells) + LF)
+
+
+def patch_plan(work_dir, corrections):
+    """外科修补:按条目号直改现有 plan.tsv + spec_draft.json,不重排。
+
+    04 报文的修正以「输出条目号」定位;逐轮 build_plan 重排会因 end 延长级联推移
+    后续行 hint(行边界漂移),修正打不准还引出新违规。此处按行号直改:
+      start_fix  → start = X 精确直设(04 已按 −start_lead 折算,不再走字幕吸附)
+      end_fix    → end = max(end, X + 0.01)(「止点应 ≥ / 讲到」的绝对值)
+      end_delta  → end += delta(「止点需后移 X」的精确增量)
+    只改 start/end 并重算 file@at,不重排、不换句;expected_s 随跨度同步。
+    至少修一行 → True;文件缺失 / 无可用修正 / 行号越界 → False,调用方回退重排。
+    """
+    plan_path = os.path.join(work_dir, "plan.tsv")
+    spec_path = os.path.join(work_dir, "spec_draft.json")
+    offsets_path = os.path.join(work_dir, "offsets.json")
+    if not all(os.path.exists(p) for p in (plan_path, spec_path, offsets_path)):
+        return False
+    start_fix, end_fix, end_delta = {}, {}, {}
+    for key, dst in (("start_fix", start_fix), ("end_fix", end_fix), ("end_delta", end_delta)):
+        for k, v in (corrections.get(key) or {}).items():
+            if v is not None:
+                dst[int(k)] = float(v)
+    if not (start_fix or end_fix or end_delta):
+        return False
+
+    with open(offsets_path, encoding="utf-8") as fp:
+        offsets = json.load(fp)
+    files = offsets.get("files") if isinstance(offsets, dict) else offsets
+
+    with open(plan_path, encoding="utf-8", newline="") as fp:
+        lines = [ln for ln in fp.read().split("\n") if ln.strip()]
+    if len(lines) < 2:
+        return False
+    header = lines[0].split("\t")
+    with_text = "open" in header
+    rows = []
+    for ln in lines[1:]:
+        row = dict(zip(header, ln.rstrip("\r").split("\t")))
+        row["start"], row["end"] = float(row["start"]), float(row["end"])
+        rows.append(row)
+
+    with open(spec_path, encoding="utf-8") as fp:
+        spec_draft = json.load(fp)
+    spec_by_idx = {int(r["idx"]): r for r in spec_draft.get("rows", [])}
+
+    patched = 0
+    for row in rows:
+        no = int(row["no"])
+        old_start, old_end = row["start"], row["end"]
+        start_s, end_s = old_start, old_end
+        if no in start_fix and start_fix[no] < old_end:
+            start_s = start_fix[no]
+        if no in end_delta:
+            end_s += end_delta[no]
+        if no in end_fix:
+            end_s = max(end_s, end_fix[no] + 0.01)
+        if start_s >= end_s or (start_s, end_s) == (old_start, old_end):
+            continue
+        s_map = abs_to_file_at(start_s, files)
+        e_map = abs_to_file_at(end_s, files)
+        if s_map is None or e_map is None:
+            continue
+        row["start"], row["end"] = start_s, end_s
+        patched += 1
+        srow = spec_by_idx.get(no)
+        if srow is not None:
+            span_delta = (end_s - start_s) - (old_end - old_start)
+            srow["start"] = {"file": s_map[0], "at_s": round(s_map[1], 3)}
+            srow["end"] = {"file": e_map[0], "at_s": round(e_map[1], 3)}
+            srow["expected_s"] = round(float(srow.get("expected_s", 0)) + span_delta, 2)
+
+    if not patched:
+        return False
+    write_plan_tsv(plan_path, rows, with_text=with_text)
+    with open(spec_path, "w", encoding="utf-8") as fp:
+        json.dump(spec_draft, fp, ensure_ascii=False, indent=1)
+    return True
 
 
 def _sibling_ffprobe(ff):

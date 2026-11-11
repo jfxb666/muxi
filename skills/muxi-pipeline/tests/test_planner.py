@@ -623,7 +623,9 @@ class TestAdjustAfterReport(unittest.TestCase):
         self.assertEqual(auto_planner.adjust_after_report("一切正常 ✅", 1), {})
 
     def test_round_cap(self):
-        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 4), {})
+        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 5),
+                         {"shift_start_after": 4, "min_gap_s": 1.1})
+        self.assertEqual(auto_planner.adjust_after_report(self.SAMPLE_OVERLAP, 6), {})
 
 
 # ---------------------------------------------------------------- 补充:零重写证据

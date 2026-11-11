@@ -430,10 +430,19 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                             if base_map:
                                 merged[field] = base_map
                     if merged:
-                        if plan_builder is not None:
-                            plan_builder(work, spec, corrections=merged)
-                        else:
-                            auto_planner.build_plan(work, spec, corrections=merged)
+                        patched = False
+                        if plan_builder is None:
+                            # 顺剪模式:外科修补直改现有 plan,行边界不漂移;
+                            # 修补不了(缺文件/无可用修正/行号越界)再回退整轮重排。
+                            try:
+                                patched = auto_planner.patch_plan(work, merged)
+                            except Exception:
+                                patched = False
+                        if not patched:
+                            if plan_builder is not None:
+                                plan_builder(work, spec, corrections=merged)
+                            else:
+                                auto_planner.build_plan(work, spec, corrections=merged)
                 except Exception:
                     pass
         if not passed:
