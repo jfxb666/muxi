@@ -152,8 +152,9 @@ test('validateSpec: minTotal 350 > maxTotal 300 → fail', () => {
   assert.ok(r.errors.length > 0);
 });
 
-test('validateSpec: minTotal ≤ 0 → fail', () => {
-  const r = validateSpec({ ...baseSpec(), minTotal: 0 });
+test('validateSpec: minTotal 0 → pass;负值 → fail（拉拽条 0–10 分钟）', () => {
+  assert.equal(validateSpec({ ...baseSpec(), minTotal: 0, maxTotal: 60 }).ok, true);
+  const r = validateSpec({ ...baseSpec(), minTotal: -10 });
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes('minTotal')));
 });
@@ -367,4 +368,29 @@ test('SSOT: 非关系数值字段 schema 上界通过、上界+step 失败', () 
     assert.equal(validateSpec({ ...baseSpec(), [field]: item.max }).ok, true, `${field}=${item.max} 应通过`);
     assert.equal(validateSpec({ ...baseSpec(), [field]: item.max + step }).ok, false, `${field}=${item.max + step} 应失败`);
   }
+});
+
+test('validateSpec: maxTotal 软口径 —— <120 / >480 只出 warning 且 ok 不变;硬界 601 → fail（D-S5a）', () => {
+  // 常用口径边界(含端点):无 warning
+  for (const edge of [120, 300, 480]) {
+    const r = validateSpec({ ...baseSpec(), maxTotal: edge });
+    assert.equal(r.ok, true, `maxTotal=${edge} 应通过`);
+    assert.deepEqual(r.warnings, [], `maxTotal=${edge} 不应有 warning`);
+  }
+
+  // 软口径外、硬界(0–600)内:只警告,不挡流程
+  const low = validateSpec({ ...baseSpec(), minTotal: 60, maxTotal: 119 });
+  assert.equal(low.ok, true, 'maxTotal=119 在硬界内应放行');
+  assert.deepEqual(low.errors, []);
+  assert.ok(low.warnings.some((w) => w.includes('maxTotal')), `warnings: ${low.warnings.join('; ')}`);
+  assert.ok(low.warnings.some((w) => w.includes('2–8 分钟')), 'warning 文案应点名常用口径');
+
+  const high = validateSpec({ ...baseSpec(), maxTotal: 590 });
+  assert.equal(high.ok, true, 'maxTotal=590 在硬界内应放行');
+  assert.ok(high.warnings.some((w) => w.includes('maxTotal')), `warnings: ${high.warnings.join('; ')}`);
+
+  // 硬界外:挡流程(error),不是 warning
+  const over = validateSpec({ ...baseSpec(), maxTotal: 601 });
+  assert.equal(over.ok, false);
+  assert.ok(over.errors.some((e) => e.includes('maxTotal')), `errors: ${over.errors.join('; ')}`);
 });

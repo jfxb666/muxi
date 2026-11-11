@@ -34,6 +34,9 @@ const NUMERIC_DEFAULTS = Object.fromEntries(
 /** 片尾段数常用档(横屏 4 段 / 竖屏 6 段);档外给警告不挡流程 */
 const COMMON_ENDING_SEGMENT_COUNTS = new Set([2, 4, 6, 8]);
 
+/** 时长软口径:常用 2–8 分钟(D-S5a);越界只警告,硬界仍由 schema 派生 0–600 */
+const COMMON_TOTAL_SECONDS = { min: 120, max: 480 };
+
 const isMissing = (value) => value === undefined || value === null;
 
 /**
@@ -115,8 +118,18 @@ const validateSpec = (spec) => {
   if (minTotal < mi.min || minTotal > mi.max) {
     errors.push(`spec.minTotal 必须在 ${mi.min}–${mi.max} 秒`);
   }
+  // 硬界 0–600 与 minTotal 同源(schema);软口径 2–8 分钟只出 warning,不挡流程
+  const ma = rangeOf('maxTotal');
+  if (maxTotal < ma.min || maxTotal > ma.max) {
+    errors.push(`spec.maxTotal 必须在 ${ma.min}–${ma.max} 秒`);
+  }
   if (maxTotal < minTotal) {
     errors.push('spec.maxTotal 必须 ≥ minTotal(总时长上限不能小于下限)');
+  }
+  if (maxTotal < COMMON_TOTAL_SECONDS.min || maxTotal > COMMON_TOTAL_SECONDS.max) {
+    warnings.push(
+      `spec.maxTotal=${maxTotal} 超出常用 2–8 分钟口径(${COMMON_TOTAL_SECONDS.min}–${COMMON_TOTAL_SECONDS.max} 秒),请确认`,
+    );
   }
   const mo = rangeOf('maxOverlapPct');
   if (maxOverlapPct < mo.min || maxOverlapPct > mo.max) {
