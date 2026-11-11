@@ -37,6 +37,7 @@ const createWindow = () => {
     width: Number(defaults.width) || 1440, height: Number(defaults.height) || 900,
     minWidth: 1024, minHeight: 720, center: true, show: false,
     title: APP_NAME, backgroundColor: '#1c1917', autoHideMenuBar: true,
+    icon: path.resolve(__dirname, '../build/icon.ico'),
     webPreferences: { preload: path.resolve(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false },
   });
   Menu.setApplicationMenu(null); // 桌面应用不需要菜单栏

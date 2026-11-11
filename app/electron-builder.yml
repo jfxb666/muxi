@@ -8,6 +8,7 @@
 #   外部 python 或目标机自建 venv,envcheck 会如实报告。这是有意决策,不是遗漏。
 appId: com.muxi.desktop
 productName: 幕析
+icon: build/icon.png # 用户提供的 MUXI logo;显式指向 png,避免回落遗留旧 icon.ico(Windows 自动转 ico)
 directories:
   output: release
 files:

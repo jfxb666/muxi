@@ -337,7 +337,7 @@ git commit -m "fix(契约): validateSpec 从 schema 派生默认值与范围，�
 - **S3 workspace 边界（低风险，用户已决策保留云备选）**：`business/`（空）与 `lib/api-client-react`（Supabase 休眠）**保留作未来云空间备选**，但标记 `dormant-future`（README + 守卫使其不混入活跃构建路径），明确活跃面 = prototype + components。验证：`pnpm install/typecheck/build` 绿；活跃边界文档化。
 - **S4 拆 main.cjs（Electron，中风险）**：847 行/37 IPC → `lib/ipc/*-routes.cjs` 分组（config/media/ai/pipeline/project），main 仅 bootstrap+注册，沿用现有纯 lib 模式。验证：现有单测 + IPC 往返冒烟，行为对齐。
 - **S5 边界隔离 + 架构适应度测试（Python+治理，中风险）**：隔离 jianying-editor MUXI-used 建稿子集 vs vendored-unused；加口径/铁律适应度测试（应用名=Muxi、产物文件名、schema↔契约一致、轨道结构 1/0/0、scale=1.0）；轻量 ADR 记录关键决策；顺带决 D-S1-4 时长铁律。验证：适应度测试绿。
-- **S6 打包发布（electron-builder，低风险；图标已锁定）**：应用图标 = 用户提供的 MUXI logo，已落 `app/build/icon.png`(512×512) 并在 `electron-builder.yml` 显式 `icon: build/icon.png`（Windows 由 builder 自动 png→ico；显式指向 png 是为避免候选顺序回落到遗留旧 `build/icon.ico`）。本切片细化成打包计划时，图标为首要任务：目视校验 win-unpacked exe / Setup 安装包 / 任务栏图标为新 logo；清理遗留旧 icon.ico；刷新 m3m4 T23 过期口径（appId/productName 以现 yml `com.muxi.desktop`/`幕析` 为准）；nsis+dir 构建冒烟。验证：产物图标目视为新 logo + 安装包可起。
+- **S6 打包发布（electron-builder，低风险；图标已锁定）**：应用图标 = 用户提供的 MUXI logo，已落 `app/build/icon.png`(512×512) 并在 `electron-builder.yml` 显式 `icon: build/icon.png`（Windows 由 builder 自动 png→ico；显式指向 png 是为避免候选顺序回落到遗留旧 `build/icon.ico`）。本切片细化成打包计划时，图标为首要任务：目视校验 win-unpacked exe / Setup 安装包 / 任务栏图标为新 logo；遗留旧 icon.ico 由新 png 再生成多尺寸 ico 原地替换（窗口图标行指向它，不删除文件）；刷新 m3m4 T23 过期口径（appId/productName 以现 yml `com.muxi.desktop`/`幕析` 为准）；nsis+dir 构建冒烟。验证：产物图标目视为新 logo + 安装包可起。
 
 ## Self-Review（作者自查）
 
