@@ -581,6 +581,9 @@ _RE_SPEAK_CUT = re.compile(r"第(\d+)条\s+止点\s+[\d.]+\s+切在人声内（�
 _RE_OVERLAP_FIX = re.compile(
     r"第(\d+)条\s+与上条重叠\s+[\d.]+%.*?起点需后移\s*≥\s*[\d.]+s?\s*至\s*([\d.]+)")
 _RE_TOTAL_DELTA = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<.*?止点需后移\s+([\d.]+)")
+# 未检出人声(止点落在分片边界伪静音/深静音):04 附带下一句建议落点
+_RE_NOVOICE = re.compile(
+    r"第(\d+)条\s+止点\s+[\d.]+\s+前\s+[\d.]+s\s+内未检出人声.*?止点建议\s+≥\s+([\d.]+)")
 MIN_TOTAL_MARGIN_S = 0.12   # 下限内缩余量:防 2 位小数舍入吃掉边界(见 search_end)
 
 
@@ -589,9 +592,12 @@ def adjust_after_report(report_text, round_no):
 
     吃句首(「应取 X」)→ {'start_fix': {N: X}};静音不足(「止点应 ≥ X」)→ end_fix[N]=X;
     切在人声内(「讲到 X」)→ end_fix[N]=X+0.37(一次给足 0.35s 静音带);
-    成片不足(「止点需后移 X」)→ end_delta[N]=X+0.1;无精确量 → end_fix[N]=None 占位;
-    重叠超限(「起点需后移 ≥Xs 至 Y」)→ start_fix[N]=max(已有, Y),无落点才退
-    {'shift_start_after': N, 'min_gap_s': 1.1}。解析不出 / 轮次超限 → {}。round_no 从 1 计。
+    未检出人声(「止点建议 ≥ W」)→ end_fix[N]=W+0.01;
+    成片不足(「止点需后移 X」)→ end_delta[N]=X+0.1(与 end_fix 同行共存,不互斥);
+    无精确量 → end_fix[N]=None 占位;
+    重叠超限(「起点需后移 ≥Xs 至 Y」)→ start_fix[N]=Y,但吃句首「应取 X」优先
+    (字幕对齐落点通常同时满足重叠),无落点才退 {'shift_start_after': N, 'min_gap_s': 1.1}。
+    解析不出 / 轮次超限 → {}。round_no 从 1 计。
     """
     if round_no is None or int(round_no) > _ADJUST_MAX_ROUND:
         return {}
@@ -606,18 +612,32 @@ def adjust_after_report(report_text, round_no):
         # 讲到的语音结束点 +0.37:一次性给足 0.35s 静音带,否则 +0.01 下一轮
         # 会以「静音仅 0.01s < 0.35s」复发,每条多耗一轮
         end_fix[str(int(m2.group(1)))] = round(float(m2.group(2)) + 0.37, 4)
+    for m5 in _RE_NOVOICE.finditer(text):
+        no5 = str(int(m5.group(1)))
+        cur = end_fix.get(no5)
+        v5 = round(float(m5.group(2)) + 0.01, 4)
+        if not isinstance(cur, float) or v5 > cur:
+            end_fix[no5] = v5
     for m3 in _RE_TOTAL_DELTA.finditer(text):
+        # 先于 end_fix 解析且不互斥:同一行可同时有「成片不足」与「静音不足」,
+        # 两者是同一终点的独立约束(end = max(old+delta, fix+0.01)),
+        # 跳过会让该行当轮什么都修不到
         no = str(int(m3.group(1)))
-        if no not in end_fix:
-            end_delta[no] = round(float(m3.group(2)) + 0.1, 4)  # 需后移量 + 贴边余量
+        end_delta[no] = round(float(m3.group(2)) + 0.1, 4)  # 需后移量 + 贴边余量
     for m4 in _RE_OVERLAP_FIX.finditer(text):
-        # 重叠要起点后移(晚);与吃句首的「应取 X」(早)冲突时取更晚值,
-        # 否则两项修正互相抵消,永远收敛不了
+        # 吃句首的「应取 X」优先:字幕对齐落点通常同时把重叠拉回限内
+        # (实测 start=开口−lead 时 overlap 62.1% ≤ 65);若取 max,两种落点
+        # 每轮互相覆盖,永不收敛。该行无吃句首修正时才用重叠「至 Y」
         no4 = str(int(m4.group(1)))
-        start_fix[no4] = max(start_fix.get(no4, 0.0), float(m4.group(2)))
+        if no4 not in start_fix:
+            start_fix[no4] = float(m4.group(2))
     m = _RE_TOTAL_LO.search(text) or _RE_TOTAL_HI.search(text)
-    if m and str(int(m.group(1))) not in end_delta:
-        end_fix[str(int(m.group(1)))] = None  # 占位:rescan 语义(报文无精确量)
+    if m:
+        no_l = str(int(m.group(1)))
+        # 占位:rescan 语义(报文无精确量)。该行已有精确修正(delta/fix)时不覆盖,
+        # 否则 null 会把 116.48 这类精确值冲掉,该行五轮空转
+        if no_l not in end_delta and no_l not in end_fix:
+            end_fix[no_l] = None
     if start_fix or end_fix or end_delta:
         inst: dict = {}
         if start_fix:
@@ -753,6 +773,9 @@ def patch_plan(work_dir, corrections):
     with open(offsets_path, encoding="utf-8") as fp:
         offsets = json.load(fp)
     files = offsets.get("files") if isinstance(offsets, dict) else offsets
+    # 分片边界(下一片起点):终点落进边界后 ~2.5s 会触发 04 前向窗口伪违规
+    boundaries = sorted(float(f["start"]) for f in (files or [])
+                        if isinstance(f, dict) and f.get("start"))
 
     with open(plan_path, encoding="utf-8", newline="") as fp:
         lines = [ln for ln in fp.read().split("\n") if ln.strip()]
@@ -781,6 +804,16 @@ def patch_plan(work_dir, corrections):
             end_s += end_delta[no]
         if no in end_fix:
             end_s = max(end_s, end_fix[no] + 0.01)
+        # 终点从片内跨过分片边界、且落点仍在边界后 2.5s 窗口区:04 的复核窗口
+        # 只见下一片头音频,必出「未检出人声/切在人声内」。压回边界前 0.05s,
+        # 不足量折算起点提前(跨度不变,成片时长不损失);起点到 0 以下则放弃。
+        if old_end < end_s:
+            b = next((x for x in boundaries if old_end < x <= end_s < x + 2.6), None)
+            if b is not None:
+                shortfall = end_s - (b - 0.05)
+                if start_s - shortfall >= 0.0:
+                    end_s = round(b - 0.05, 4)
+                    start_s = round(start_s - shortfall, 4)
         if start_s >= end_s or (start_s, end_s) == (old_start, old_end):
             continue
         s_map = abs_to_file_at(start_s, files)

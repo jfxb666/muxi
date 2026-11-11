@@ -631,6 +631,39 @@ class TestAdjustAfterReport(unittest.TestCase):
         self.assertEqual(inst["end_fix"], {"3": 213.9})
         self.assertEqual(inst["start_fix"], {"5": 191.16})
 
+    def test_delta_and_silence_coexist(self):
+        # 真素材实况:同一行既有「成片不足」又有「静音不足」。两约束是同一终点的
+        # 独立条件(end = max(old+delta, fix+0.01)),互斥会让该行当轮修不到,
+        # 且 None 兜底会把精确值覆盖成占位,行五轮空转
+        report = (
+            "❌ 违规 2 项:\n"
+            "  - 第1条 成片 119.34s < 120s（下限 2 分钟），止点需后移 0.7s\n"
+            "  - 第1条 止点 116.46 静音仅 0.33s < 0.35s（该句语音结束 116.13，止点应 ≥ 116.48）「经管系大一新生」"
+        )
+        inst = auto_planner.adjust_after_report(report, 1)
+        self.assertEqual(inst["end_delta"], {"1": 0.8})
+        self.assertEqual(inst["end_fix"], {"1": 116.48})
+
+    def test_eat_onset_wins_over_overlap(self):
+        # 同一行既有重叠「至 Y」又有吃句首「应取 X」:字幕对齐落点同时满足两约束
+        # (实测 start=开口−lead 时 overlap 62.1% ≤ 65),取 max 会让两种落点互相覆盖
+        report = (
+            "❌ 违规 2 项:\n"
+            "  - 第6条 与上条重叠 65.0% > 65%（起点需后移 ≥0.0s 至 232.33）\n"
+            "  - 第6条 起点 232.33 吃句首 1.83s（该句开口 230.54，应取 230.50）「好呦16块」"
+        )
+        self.assertEqual(auto_planner.adjust_after_report(report, 1),
+                         {"start_fix": {"6": 230.5}})
+
+    def test_novoice_suggestion(self):
+        # 分片边界伪静音(04 前向窗口只见下一片头):04 附带「止点建议 ≥ W」落点
+        report = (
+            "❌ 违规 1 项:\n"
+            "  - 第3条 止点 214.20 前 2.5s 内未检出人声，无法确认整句（下一句语音结束 219.01，止点建议 ≥ 219.36）"
+        )
+        self.assertEqual(auto_planner.adjust_after_report(report, 1),
+                         {"end_fix": {"3": 219.37}})
+
     def test_empty_and_unparsable(self):
         self.assertEqual(auto_planner.adjust_after_report("", 1), {})
         self.assertEqual(auto_planner.adjust_after_report("一切正常 ✅", 1), {})

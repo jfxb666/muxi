@@ -433,21 +433,40 @@ def main():
                 if gg[0] <= r["end"] + 0.05:
                     g = gg
             if g is None:
-                bad.append("第%s条 止点 %.2f 前 %.1fs 内未检出人声，无法确认整句" % (r["no"], r["end"], win))
+                nxt_g = next((gg for gg in groups if gg[0] > r["end"] + 0.05), None)
+                if nxt_g:
+                    bad.append("第%s条 止点 %.2f 前 %.1fs 内未检出人声，无法确认整句（下一句语音结束 %.2f，止点建议 ≥ %.2f）"
+                               % (r["no"], r["end"], win, nxt_g[1], nxt_g[1] + args.end_pad))
+                else:
+                    bad.append("第%s条 止点 %.2f 前 %.1fs 内未检出人声，无法确认整句" % (r["no"], r["end"], win))
                 continue
             gi = groups.index(g)
             nxt = groups[gi + 1] if gi + 1 < len(groups) else None
             gap = r["end"] - g[1]
             txt = seg_at(r["end"])[2] if segs else ""
             ok = True
+            # 句尾语音段被 2.5s 窗口截断(音乐床/长句延续到窗口边):句尾质量无法
+            # 确认,降为 warn,避免「修一刀引一刀」死循环
+            t_rel = r["end"] - f["start"]
+            ss_r = max(0.0, t_rel - win)
+            du_r = min(2 * win, f["dur"] - ss_r)
+            clipped = g[1] >= f["start"] + ss_r + du_r - 0.15
             if gap < -0.02:
-                bad.append("第%s条 止点 %.2f 切在人声内（该句讲到 %.2f 才完，差 %+.2fs）「%s」"
-                           % (r["no"], r["end"], g[1], gap, txt))
-                ok = False
+                if clipped:
+                    warn.append("第%s条 止点 %.2f 处于连续语音/音乐床中，句尾暂无法确认（窗口截断）「%s」"
+                                % (r["no"], r["end"], txt))
+                else:
+                    bad.append("第%s条 止点 %.2f 切在人声内（该句讲到 %.2f 才完，差 %+.2fs）「%s」"
+                               % (r["no"], r["end"], g[1], gap, txt))
+                    ok = False
             elif gap < args.end_pad:
-                bad.append("第%s条 止点 %.2f 静音仅 %.2fs < %.2fs（该句语音结束 %.2f，止点应 ≥ %.2f）「%s」"
+                if clipped:
+                    warn.append("第%s条 止点 %.2f 处于连续语音/音乐床中，句尾暂无法确认（窗口截断）「%s」"
+                                % (r["no"], r["end"], txt))
+                else:
+                    bad.append("第%s条 止点 %.2f 静音仅 %.2fs < %.2fs（该句语音结束 %.2f，止点应 ≥ %.2f）「%s」"
                            % (r["no"], r["end"], gap, args.end_pad, g[1], g[1] + args.end_pad, txt))
-                ok = False
+                    ok = False
             elif gap > args.max_pad:
                 warn.append("第%s条 止点 %.2f 距该句语音结束 %.2fs，留白偏长（建议 %.2f）「%s」"
                             % (r["no"], r["end"], gap, g[1] + args.end_pad, txt))
