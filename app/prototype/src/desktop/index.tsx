@@ -1,6 +1,6 @@
 /**
  * Electron 渲染层入口（desktop.html）。
- * 单窗口内承载六个页面：所有页面组件挂在同一棵 React 树里，
+ * 单窗口内承载工作台与旧版六个页面：所有页面组件挂在同一棵 React 树里，
  * 页间跳转由 slicebench:navigate 事件驱动，不再加载新 HTML、不再靠 localStorage 传数据。
  */
 import '../core/app';
@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
 
+import OneclickPage from '../pages/oneclick.page';
 import StartPage from '../pages/start.page';
 import ImportPage from '../pages/import.page';
 import UnderstandPage from '../pages/understand.page';
@@ -20,10 +21,11 @@ import { DesktopTopbar } from '../components/desktop-topbar';
 import { OnboardingPanel } from '../components/onboarding/onboarding-panel';
 import { desktop } from './bridge';
 
-const PAGE_IDS = ['start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
+const PAGE_IDS = ['oneclick', 'start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
 
 const PAGE_COMPONENT: Record<DesktopPageId, React.ComponentType> = {
+  oneclick: OneclickPage,
   start: StartPage,
   import: ImportPage,
   understand: UnderstandPage,
@@ -33,6 +35,7 @@ const PAGE_COMPONENT: Record<DesktopPageId, React.ComponentType> = {
 };
 
 const PAGE_LABEL: Record<DesktopPageId, string> = {
+  oneclick: '工作台',
   start: '开始',
   import: '导入',
   understand: '理解',
@@ -55,7 +58,8 @@ interface NavigateDetail {
 }
 
 function DesktopShell() {
-  const [page, setPage] = useState<DesktopPageId>('start');
+    // 默认落在工作台；旧版六页退为 legacy，仍可从工作台品牌条折叠入口进入
+  const [page, setPage] = useState<DesktopPageId>('oneclick');
   // 页面切换动效预设：prefers-reduced-motion 时自动降级为 opacity-only
   const motionPresets = useUiMotionPresets();
 
