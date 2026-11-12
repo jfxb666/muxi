@@ -18,6 +18,10 @@ import { useOneclickStore } from '../../stores/oneclick.store';
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|avi|flv|webm)$/i;
 
+/** v5 双编码:分集封面 8 色相轮(45° 步进,同集固定一色) */
+const EPISODE_HUE_COUNT = 8;
+const episodeHue = (episode: number): number => (((episode - 1) % EPISODE_HUE_COUNT) * 360) / EPISODE_HUE_COUNT;
+
 /** 拖入路径 → 素材目录:优先取拖入的文件夹;否则取第一个视频文件所在目录(同 import 页约定) */
 const resolveDroppedDirectory = async (
   paths: string[],
@@ -281,31 +285,63 @@ export function MaterialGrid() {
             已分析 {analyzedCount}/{rows.length} 集 · 剩余 {rows.length - analyzedCount} 集待分析(F2 增量)
           </p>
           <div className="grid grid-cols-2 gap-snug sm:grid-cols-3 lg:grid-cols-4">
-            {rows.map((row) => (
-              <div
-                key={row.episode}
-                className="flex flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug"
-              >
-                <div className="flex items-baseline justify-between gap-micro">
-                  <span className="text-body-sm font-semibold text-text-primary">第 {row.episode} 集</span>
-                  <span className="text-micro text-text-muted">{row.durationText}</span>
-                </div>
-                {row.pointCount > 0 ? (
-                  <div className="flex flex-wrap gap-micro">
-                    <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
-                      高光 {row.highlightCount}
-                    </span>
-                    <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
-                      钩子 {row.hookCount}
-                    </span>
+            {rows.map((row) => {
+              // v5:封面色相条(8 色轮)+ 徽章双编码(实心=高光 / 斜纹=钩子)+ 直书文字兜底
+              const hue = episodeHue(row.episode);
+              return (
+                <div
+                  key={row.episode}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`进入第 ${row.episode} 集打点`}
+                  onClick={() => {
+                    const s = useOneclickStore.getState();
+                    s.setActiveEpisode(row.episode);
+                    s.setStage(2);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      const s = useOneclickStore.getState();
+                      s.setActiveEpisode(row.episode);
+                      s.setStage(2);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug transition-colors hover:border-brand-primary"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-full rounded-full"
+                    style={{ backgroundColor: `hsl(${hue} 70% 55% / 0.45)` }}
+                  />
+                  <div className="flex items-baseline justify-between gap-micro">
+                    <span className="text-body-sm font-semibold text-text-primary">第 {row.episode} 集</span>
+                    <span className="text-micro text-text-muted">{row.durationText}</span>
                   </div>
-                ) : (
-                  <span className="text-micro text-text-muted">待分析</span>
-                )}
-              </div>
-            ))}
+                  {row.pointCount > 0 ? (
+                    <div className="flex flex-wrap gap-micro">
+                      <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
+                        高光 {row.highlightCount}
+                      </span>
+                      <span
+                        className="rounded-sm px-micro text-micro text-violet-600"
+                        style={{
+                          backgroundImage:
+                            'repeating-linear-gradient(45deg, rgba(139,92,246,0.30) 0 4px, transparent 4px 8px)',
+                        }}
+                      >
+                        钩子 {row.hookCount}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-micro text-text-muted">待分析</span>
+                  )}
+                </div>
+              );
+            })}
           </div>
-          <p className="text-micro text-text-muted">高光开头 · 结尾钩子 · 点卡片进入该集打点</p>
+          <p className="text-micro text-text-muted">
+            高光开头 · 结尾钩子 · 实心徽章=高光 / 斜纹徽章=钩子 · 点卡片进入该集打点
+          </p>
         </>
       )}
       {isDemo ? (

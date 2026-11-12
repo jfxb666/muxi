@@ -5,8 +5,9 @@
  * (内含实时预估条与 AI 识别配置模态,Task 5)、阶段 3 勾选网格 compose-grid 与
  * 常驻导出区 export-panel(内含草稿结构预览)+ 生成条 generate-bar(Task 6)。
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SettingsDrawer } from '@components/settings-drawer';
+import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
 import { MaterialGrid } from '../components/oneclick/material-grid';
 import { MarkerTimeline } from '../components/oneclick/marker-timeline';
@@ -16,9 +17,93 @@ import { ExportPanel } from '../components/oneclick/export-panel';
 import { GenerateBar } from '../components/oneclick/generate-bar';
 import { useOneclickStore } from '../stores/oneclick.store';
 
+/** 快捷键帮助清单(? 键开关) */
+const HELP_ROWS: [string, string][] = [
+  ['1 / 2 / 3', '切换阶段(需已导入素材)'],
+  ['Space', '阶段 2 播放/暂停 · 阶段 3 模拟播放'],
+  ['H', '在播放头添加高光点'],
+  ['K', '在播放头添加钩子点'],
+  ['Delete / Backspace', '删除选中的点'],
+  ['Ctrl+Z', '撤销上一次排序或移除'],
+  ['?', '打开/关闭本帮助'],
+  ['Esc', '关闭最上层的弹层'],
+];
+
 export default function OneclickPage() {
   const stage = useOneclickStore((s) => s.stage);
+  const helpOpen = useOneclickStore((s) => s.helpOpen);
+  const setHelpOpen = useOneclickStore((s) => s.setHelpOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // v5 全局快捷键:捕获层先于视频播放器等子组件处理;输入框聚焦时让位,弹层打开时只认 Esc
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const s = useOneclickStore.getState();
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      const inputFocused =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable);
+      const action = resolveShortcut(
+        {
+          key: event.key,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+        },
+        {
+          inputFocused,
+          modalOpen: s.helpOpen || s.aiModalOpen || settingsOpen,
+          stage: s.stage,
+          stageUnlocked: s.materialDir !== '',
+          generating: s.analyzing || s.runPhase === 'running',
+        },
+      );
+      if (!action) return;
+      if (action === 'close-overlay') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (s.helpOpen) useOneclickStore.getState().setHelpOpen(false);
+        else if (s.aiModalOpen) useOneclickStore.getState().setAiModalOpen(false);
+        else setSettingsOpen(false);
+        return;
+      }
+      if (action === 'help') {
+        event.preventDefault();
+        event.stopPropagation();
+        useOneclickStore.getState().setHelpOpen(!s.helpOpen);
+        return;
+      }
+      if (action === 'stage-1' || action === 'stage-2' || action === 'stage-3') {
+        event.preventDefault();
+        event.stopPropagation();
+        useOneclickStore.getState().setStage(action === 'stage-1' ? 1 : action === 'stage-2' ? 2 : 3);
+        return;
+      }
+      if (action === 'undo') {
+        event.preventDefault();
+        event.stopPropagation();
+        useOneclickStore.getState().undoCompose();
+        return;
+      }
+      if (action === 'add-highlight' || action === 'add-hook' || action === 'delete-point') {
+        event.preventDefault();
+        event.stopPropagation();
+        useOneclickStore.getState().emitShortcutCmd(action);
+        return;
+      }
+      if (action === 'toggle-play') {
+        if (s.stage === 3) {
+          event.preventDefault();
+          event.stopPropagation();
+          useOneclickStore.getState().setComposePlaying(!s.composePlaying);
+        }
+        // 阶段 2 不拦截:放行给视频播放器的空格播放/暂停
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [settingsOpen]);
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
@@ -30,6 +115,36 @@ export default function OneclickPage() {
       </main>
       {/* 设置抽屉(工作台模式):Key/素材目录/模板管理/片尾库,内容自包含直连桌面桥 */}
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {helpOpen ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-base"
+          data-testid="shortcut-help"
+          onClick={() => setHelpOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="快捷键帮助"
+            className="w-full max-w-md rounded-lg border border-border-subtle bg-surface-raised p-base shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-title-sm font-semibold text-text-primary">快捷键</h3>
+            <ul className="mt-snug flex flex-col gap-tight text-body-sm text-text-secondary">
+              {HELP_ROWS.map(([keys, desc]) => (
+                <li key={keys} className="flex items-center justify-between gap-base">
+                  <kbd className="rounded-sm border border-border-subtle bg-surface-base px-micro py-micro font-mono text-micro text-text-primary">
+                    {keys}
+                  </kbd>
+                  <span>{desc}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-snug text-micro text-text-muted">
+              输入框聚焦时快捷键不生效;Esc 依次关闭:帮助 → 识别弹窗 → 设置。
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

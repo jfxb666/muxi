@@ -64,10 +64,43 @@ interface OneclickProjectState {
   runTotal: number;
   /** 最近一次产线结果(草稿路径/警告/失败阶段);取消后保留供提示 */
   runResult: DesktopPipelineResult | null;
+  /** v5:组合网格搜索词(匹配序号/分集区间/旁白) */
+  composeSearch: string;
+  /** v5:结尾类型筛选(全部 / 钩子结尾 / 原片结尾) */
+  composeFilter: ComposeFilter;
+  /** v5:四种排序 */
+  composeSort: ComposeSort;
+  /** v5:拖拽排序后的组合序号顺序(仅记录移动过的,其余按默认) */
+  composeOrder: number[];
+  /** v5:组合网格撤销栈(上限 20) */
+  composeUndo: ComposeUndoEntry[];
+  /** v5:模拟播放进行中(×20 帧走完自动清) */
+  composePlaying: boolean;
+  composePlayIndex: number;
+  /** v5:? 快捷键帮助模态 */
+  helpOpen: boolean;
+  /** v5:预览色相偏移,收敛 ±25 度 */
+  previewHue: number;
+  /** v5:快捷键命令通道(seq 自增驱动组件 effect 重放) */
+  shortcutCmd: { kind: ShortcutCmdKind; seq: number };
 }
 
 /** 生成运行态 */
 export type OneclickRunPhase = 'idle' | 'running' | 'done' | 'error';
+
+/** v5:成片网格结尾类型筛选 */
+export type ComposeFilter = 'all' | 'hook' | 'original';
+/** v5:成片网格四种排序 */
+export type ComposeSort = 'default' | 'duration-desc' | 'episode-asc' | 'episode-desc';
+/** v5:快捷键命令(页面捕获层 emit → 时间轴组件消费) */
+export type ShortcutCmdKind = 'none' | 'add-highlight' | 'add-hook' | 'delete-point';
+/** v5:成片网格撤销条目(移除所选 / 拖拽排序的前一状态) */
+export type ComposeUndoEntry =
+  | { kind: 'order'; prev: number[] }
+  | { kind: 'selection'; prev: number[] };
+
+/** 撤销栈上限(移除所选与拖拽排序共用,溢出丢最旧) */
+const COMPOSE_UNDO_LIMIT = 20;
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
   stage: 1,
@@ -93,6 +126,16 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   runCurrent: 0,
   runTotal: 0,
   runResult: null,
+  composeSearch: '',
+  composeFilter: 'all',
+  composeSort: 'default',
+  composeOrder: [],
+  composeUndo: [],
+  composePlaying: false,
+  composePlayIndex: 0,
+  helpOpen: false,
+  previewHue: 0,
+  shortcutCmd: { kind: 'none', seq: 0 },
 };
 
 /** 工程标识:选中素材目录时由 loadProject 一次写入 */
@@ -143,6 +186,23 @@ export interface OneclickStoreState extends OneclickProjectState {
   ) => void;
   /** 产线结果写入(成功/失败/取消同一入口) */
   setRunResult: (runResult: DesktopPipelineResult | null) => void;
+  /** v5:组合网格搜索/筛选/排序视图态 */
+  setComposeSearch: (composeSearch: string) => void;
+  setComposeFilter: (composeFilter: ComposeFilter) => void;
+  setComposeSort: (composeSort: ComposeSort) => void;
+  /** v5:拖拽排序结果写入;undo 非空时入撤销栈 */
+  setComposeOrder: (composeOrder: number[], undo?: ComposeUndoEntry) => void;
+  /** v5:撤销栈入栈(上限 20,溢出丢最旧) */
+  pushComposeUndo: (entry: ComposeUndoEntry) => void;
+  /** v5:弹出栈顶恢复(移除所选 → 恢复勾选;拖拽排序 → 恢复顺序) */
+  undoCompose: () => void;
+  setComposePlaying: (composePlaying: boolean) => void;
+  setComposePlayIndex: (composePlayIndex: number) => void;
+  setHelpOpen: (helpOpen: boolean) => void;
+  /** v5:预览色相偏移,收敛 ±25 度 */
+  setPreviewHue: (previewHue: number) => void;
+  /** v5:发出快捷键命令(seq 自增驱动时间轴 effect) */
+  emitShortcutCmd: (kind: ShortcutCmdKind) => void;
 }
 
 export const useOneclickStore = create<OneclickStoreState>((set) => ({
@@ -179,4 +239,37 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
   setRunProgress: (runStage, runPercent, runCurrent = 0, runTotal = 0) =>
     set({ runStage, runPercent, runCurrent, runTotal }),
   setRunResult: (runResult) => set({ runResult }),
+  setComposeSearch: (composeSearch) => set({ composeSearch }),
+  setComposeFilter: (composeFilter) => set({ composeFilter }),
+  setComposeSort: (composeSort) => set({ composeSort }),
+  setComposeOrder: (composeOrder, undo) =>
+    set((state) => ({
+      composeOrder,
+      composeUndo:
+        undo && state.composeUndo.length < COMPOSE_UNDO_LIMIT
+          ? [...state.composeUndo, undo]
+          : state.composeUndo,
+    })),
+  pushComposeUndo: (entry) =>
+    set((state) => ({
+      composeUndo:
+        state.composeUndo.length < COMPOSE_UNDO_LIMIT
+          ? [...state.composeUndo, entry]
+          : [...state.composeUndo.slice(1), entry],
+    })),
+  undoCompose: () =>
+    set((state) => {
+      const top = state.composeUndo[state.composeUndo.length - 1];
+      if (!top) return state;
+      const composeUndo = state.composeUndo.slice(0, -1);
+      return top.kind === 'order'
+        ? { composeOrder: top.prev, composeUndo }
+        : { selection: top.prev, composeUndo };
+    }),
+  setComposePlaying: (composePlaying) => set({ composePlaying }),
+  setComposePlayIndex: (composePlayIndex) => set({ composePlayIndex }),
+  setHelpOpen: (helpOpen) => set({ helpOpen }),
+  setPreviewHue: (previewHue) => set({ previewHue: Math.max(-25, Math.min(25, previewHue)) }),
+  emitShortcutCmd: (kind) =>
+    set((state) => ({ shortcutCmd: { kind, seq: state.shortcutCmd.seq + 1 } })),
 }));

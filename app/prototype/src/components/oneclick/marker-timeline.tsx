@@ -56,6 +56,9 @@ export function MarkerTimeline() {
   const activeEpisode = useOneclickStore((s) => s.activeEpisode);
   const markType = useOneclickStore((s) => s.markType);
   const selectedPointId = useOneclickStore((s) => s.selectedPointId);
+  const previewHue = useOneclickStore((s) => s.previewHue);
+  const setPreviewHue = useOneclickStore((s) => s.setPreviewHue);
+  const shortcutCmd = useOneclickStore((s) => s.shortcutCmd);
 
   const [episodes, setEpisodes] = React.useState<TrackEpisode[]>([]);
   const [srcUrl, setSrcUrl] = React.useState<string | null>(null);
@@ -67,6 +70,7 @@ export function MarkerTimeline() {
   const dragRef = React.useRef<DragState | null>(null);
   const movedRef = React.useRef(false);
   const durationRef = React.useRef(0);
+  const currentTimeRef = React.useRef(0);
   const seekRef = React.useRef<((sec: number) => void) | null>(null);
   const urlCacheRef = React.useRef(new Map<string, string>());
 
@@ -180,8 +184,9 @@ export function MarkerTimeline() {
   }, [currentEpisode]);
 
   // 播放状态只写 ref(onTimeChange 必须稳定,否则 VideoPreview 的上报 effect 每帧重跑)
-  const onMediaTime = React.useCallback((_current: number, duration: number) => {
+  const onMediaTime = React.useCallback((current: number, duration: number) => {
     durationRef.current = duration;
+    currentTimeRef.current = current;
   }, []);
 
   const ratioFromClientX = (clientX: number): number | null => {
@@ -195,6 +200,12 @@ export function MarkerTimeline() {
       setToast('演示数据,不参与打点');
       return null;
     }
+    // P1-1 生成锁:识别或合成进行中冻结打点面
+    const s = useOneclickStore.getState();
+    if (s.analyzing || s.runPhase === 'running') {
+      setToast('生成中,暂不能打点');
+      return null;
+    }
     if (!sync) {
       setToast('桌面端不可用,打点需在应用内操作');
       return null;
@@ -202,9 +213,8 @@ export function MarkerTimeline() {
     return sync;
   };
 
-  // 空白点击:点击位置加默认类型点(高光 4s / 钩子 3s),加成后选中新点
-  const onTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+  // 加默认类型点(高光 4s / 钩子 3s),加成后选中新点;轨道点击与快捷键(H/K 播放头)共用
+  const addManualPoint = (startMs: number, type: AiPoint['type'] = markType) => {
     const syncNow = guardPointEdit();
     if (!syncNow) return;
     const durationMs = Math.round(durationRef.current * 1000);
@@ -212,24 +222,29 @@ export function MarkerTimeline() {
       setToast('片源时长未知,等视频就绪后再打点');
       return;
     }
-    const ratio = ratioFromClientX(event.clientX);
-    if (ratio === null) return;
-    const startMs = msFromRatio(ratio, durationMs);
-    const endMs = Math.min(startMs + DEFAULT_MANUAL_SPAN_MS[markType], durationMs);
+    const clamped = Math.max(0, Math.min(startMs, durationMs));
+    const endMs = Math.min(clamped + DEFAULT_MANUAL_SPAN_MS[type], durationMs);
     void (async () => {
       const id = await syncNow.add({
         episode: activeEpisode,
         sub_index: 0,
-        start_ms: startMs,
+        start_ms: clamped,
         end_ms: endMs,
-        type: markType,
+        type,
         score: 0,
         description: '',
-        tag: markType === 'highlight' ? '手动高光' : '手动钩子',
+        tag: type === 'highlight' ? '手动高光' : '手动钩子',
         source: 'manual',
       });
       if (id) useOneclickStore.getState().setSelectedPoint(id);
     })();
+  };
+
+  const onTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const ratio = ratioFromClientX(event.clientX);
+    if (ratio === null) return;
+    addManualPoint(msFromRatio(ratio, Math.round(durationRef.current * 1000)));
   };
 
   const removePoint = (pointId: string) => {
@@ -242,6 +257,20 @@ export function MarkerTimeline() {
       }
     })();
   };
+
+  // v5 快捷键命令消费:页面捕获层 emit → 这里执行(H/K 在播放头加点,Del 删选中点)
+  React.useEffect(() => {
+    if (shortcutCmd.kind === 'none') return;
+    if (shortcutCmd.kind === 'delete-point') {
+      const target = useOneclickStore.getState().selectedPointId;
+      if (target) removePoint(target);
+      return;
+    }
+    const headMs = Math.round((currentTimeRef.current || 0) * 1000);
+    if (shortcutCmd.kind === 'add-highlight') addManualPoint(headMs, 'highlight');
+    else if (shortcutCmd.kind === 'add-hook') addManualPoint(headMs, 'hook');
+    // eslint 未启用;effect 只随 shortcutCmd 变化重放,闭包内函数取当帧状态
+  }, [shortcutCmd]);
 
   // 拖拽:主体移动保 span,左右边缘调端;松手才提交一次 IPC,原地点击 = 选中并跳播
   const beginDrag = (point: AiPoint, mode: DragMode, event: React.PointerEvent) => {
@@ -467,6 +496,29 @@ export function MarkerTimeline() {
               添加钩子
             </button>
           </div>
+          <div className="flex items-center gap-micro" role="group" aria-label="预览色相偏移">
+            <button
+              type="button"
+              aria-label="色相减 25 度"
+              disabled={previewHue <= -25}
+              onClick={() => setPreviewHue(previewHue - 25)}
+              className={NAV_BTN}
+            >
+              -
+            </button>
+            <span className="min-w-[52px] text-center text-micro text-text-muted u-num">
+              色相 {previewHue > 0 ? `+${previewHue}` : previewHue}°
+            </span>
+            <button
+              type="button"
+              aria-label="色相加 25 度"
+              disabled={previewHue >= 25}
+              onClick={() => setPreviewHue(previewHue + 25)}
+              className={NAV_BTN}
+            >
+              +
+            </button>
+          </div>
           {demoId ? (
             <span className="rounded-sm bg-surface-base px-micro py-micro text-micro text-text-muted">
               演示模式 · 打点不落盘
@@ -474,16 +526,18 @@ export function MarkerTimeline() {
           ) : null}
         </div>
       </div>
-      <VideoPreview
-        orientation="landscape"
-        template={null}
-        title={projectName || 'oneclick'}
-        src={srcUrl}
-        sourceName={currentEpisode?.name}
-        emptyHint={episodes.length === 0 ? '素材目录未找到可播放分集' : '选择分集后在此预览'}
-        onTimeChange={onMediaTime}
-        renderProgress={renderTrack}
-      />
+      <div style={previewHue !== 0 ? { filter: `hue-rotate(${previewHue}deg)` } : undefined}>
+        <VideoPreview
+          orientation="landscape"
+          template={null}
+          title={projectName || 'oneclick'}
+          src={srcUrl}
+          sourceName={currentEpisode?.name}
+          emptyHint={episodes.length === 0 ? '素材目录未找到可播放分集' : '选择分集后在此预览'}
+          onTimeChange={onMediaTime}
+          renderProgress={renderTrack}
+        />
+      </div>
       <PointDetail />
       {toastNode}
     </div>

@@ -126,7 +126,7 @@ export function AiConfigModal({ api }: { api: ProjectConfigApi }) {
           <section className="flex flex-col gap-tight">
             <span className="text-caption font-semibold text-text-primary">识别范围</span>
             {episodeCount > 0 ? (
-              <HintLine>将识别全部 {episodeCount} 集;已分析的批次自动复用缓存,只有新批次消耗模型调用。</HintLine>
+              <HintLine>将识别全部 {episodeCount} 集;本次将新识别未分析的分集;已分析的批次自动复用缓存,只有新批次消耗模型调用。</HintLine>
             ) : (
               <HintLine>导入素材后按分集识别;已分析的批次自动复用缓存。</HintLine>
             )}

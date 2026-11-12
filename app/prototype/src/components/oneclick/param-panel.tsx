@@ -25,7 +25,7 @@ const GROUPS: { title: string; desc?: string; keys: string[]; hint?: string }[] 
   {
     title: '片尾设置',
     keys: ['endMatch'],
-    hint: '没有可用钩子止点时,出点自动用高光段兜底(原片结尾口径),不硬凑。',
+    hint: '钩子止点得分 ≥ 0.7 优先作结尾;无可用钩子止点时,出点自动用高光段兜底(原片结尾口径),不硬凑。',
   },
   { title: '数量与偏好', keys: ['quantityMode', 'customQuantity', 'preferMode', 'avoidSimilar'] },
   {
