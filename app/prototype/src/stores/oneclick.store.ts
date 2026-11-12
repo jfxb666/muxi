@@ -7,6 +7,8 @@
  * 保证选新剧 / 换演示集后旧工程的点、预览、导出态全部清空。
  */
 import { create } from 'zustand';
+import type { MaterialTagsResult } from '../desktop/bridge';
+import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
 export type OneclickStage = 1 | 2 | 3;
@@ -14,10 +16,22 @@ export type OneclickStage = 1 | 2 | 3;
 /** 工程作用域局部态:字段加进 INITIAL_PROJECT_STATE 即被 reset/load 整体覆盖 */
 interface OneclickProjectState {
   stage: OneclickStage;
+  /** 分集网格数据源:真实 material-tags 聚合,或演示集渲染态;null = 未导入 / 加载中 */
+  tags: MaterialTagsResult | null;
+  /** 非空 = 网格为演示数据(Task 3 渲染态演示,不参与预估与真实分析) */
+  demoId: string;
+  /** AI 语义分析进行中(按钮转圈,防重复触发) */
+  analyzing: boolean;
+  /** 最近一次 ai-analyze 结果:增量三态提示与「分析剩余 M 批」的数据来源 */
+  analyzeResult: AiAnalyzeBatches | null;
 }
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
   stage: 1,
+  tags: null,
+  demoId: '',
+  analyzing: false,
+  analyzeResult: null,
 };
 
 /** 工程标识:选中素材目录时由 loadProject 一次写入 */
@@ -34,6 +48,12 @@ export interface OneclickStoreState extends OneclickProjectState {
   loadProject: (materialDir: string, projectName: string) => void;
   /** 清空工程作用域全部局部态(点/预估/勾选/导出):切工程或换演示集前调用 */
   resetProjectState: () => void;
+  /** 分集网格数据到达(materialTags 返回或演示集渲染态) */
+  setTags: (tags: MaterialTagsResult | null) => void;
+  /** 切入演示集:剧名 / 真实示例路径 / 渲染态网格一次写入,旧工程态整体回填 */
+  applyDemo: (demo: DemoDataset, materialDir: string) => void;
+  setAnalyzing: (analyzing: boolean) => void;
+  setAnalyzeResult: (analyzeResult: AiAnalyzeBatches | null) => void;
 }
 
 export const useOneclickStore = create<OneclickStoreState>((set) => ({
@@ -43,4 +63,15 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
   loadProject: (materialDir, projectName) =>
     set({ ...INITIAL_PROJECT_STATE, projectName, materialDir }),
   resetProjectState: () => set({ ...INITIAL_PROJECT_STATE, ...INITIAL_IDENTITY }),
+  setTags: (tags) => set({ tags }),
+  applyDemo: (demo, materialDir) =>
+    set({
+      ...INITIAL_PROJECT_STATE,
+      projectName: demo.name,
+      materialDir,
+      demoId: demo.id,
+      tags: demoTagsFor(demo),
+    }),
+  setAnalyzing: (analyzing) => set({ analyzing }),
+  setAnalyzeResult: (analyzeResult) => set({ analyzeResult }),
 }));
