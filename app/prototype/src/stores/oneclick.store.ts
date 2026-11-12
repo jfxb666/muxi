@@ -7,7 +7,13 @@
  * 保证选新剧 / 换演示集后旧工程的点、预览、导出态全部清空。
  */
 import { create } from 'zustand';
-import type { AiPoint, ComboEstimateResult, MaterialTagsResult } from '../desktop/bridge';
+import type {
+  AiPoint,
+  ComboEstimateResult,
+  DesktopPipelineResult,
+  MaterialTagsResult,
+} from '../desktop/bridge';
+import type { OneclickRunStage } from '../utils/oneclick-compose';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
@@ -40,7 +46,28 @@ interface OneclickProjectState {
   paramOverrides: Record<string, unknown>;
   /** AI 识别配置模态开关(阶段 2 右栏入口) */
   aiModalOpen: boolean;
+  /** 阶段 3 勾选的预估组合序号(combo.no) */
+  selection: number[];
+  /** 作品名称模板(可含命名 token;空白时组件回落工程名) */
+  exportName: string;
+  /** 「自动解决命名重复」开关 */
+  nameDedupe: boolean;
+  /** 草稿库已占用作品名(命名去重避让来源) */
+  usedDraftNames: string[];
+  /** 生成运行态:idle → running → done/error;取消回到 idle */
+  runPhase: OneclickRunPhase;
+  /** 运行中五阶段(探测/OCR/AI 标记/组合/建稿);null = 尚未进入 */
+  runStage: OneclickRunStage | null;
+  /** 生成进度(0-100)与 current/total */
+  runPercent: number;
+  runCurrent: number;
+  runTotal: number;
+  /** 最近一次产线结果(草稿路径/警告/失败阶段);取消后保留供提示 */
+  runResult: DesktopPipelineResult | null;
 }
+
+/** 生成运行态 */
+export type OneclickRunPhase = 'idle' | 'running' | 'done' | 'error';
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
   stage: 1,
@@ -56,6 +83,16 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   estimateBusy: false,
   paramOverrides: {},
   aiModalOpen: false,
+  selection: [],
+  exportName: '',
+  nameDedupe: true,
+  usedDraftNames: [],
+  runPhase: 'idle',
+  runStage: null,
+  runPercent: 0,
+  runCurrent: 0,
+  runTotal: 0,
+  runResult: null,
 };
 
 /** 工程标识:选中素材目录时由 loadProject 一次写入 */
@@ -90,6 +127,22 @@ export interface OneclickStoreState extends OneclickProjectState {
   /** 右栏参数改动缓存整体替换(未落盘,仅喂实时预估) */
   setParamOverrides: (paramOverrides: Record<string, unknown>) => void;
   setAiModalOpen: (aiModalOpen: boolean) => void;
+  /** 阶段 3 勾选集整体写入(combo.no) */
+  setSelection: (selection: number[]) => void;
+  setExportName: (exportName: string) => void;
+  setNameDedupe: (nameDedupe: boolean) => void;
+  /** 草稿库已占用名写入(draftInspect 回传;用于命名去重) */
+  setUsedDraftNames: (usedDraftNames: string[]) => void;
+  setRunPhase: (runPhase: OneclickRunPhase) => void;
+  /** 生成进度写入(五阶段 + 百分比 + current/total) */
+  setRunProgress: (
+    runStage: OneclickRunStage | null,
+    runPercent: number,
+    runCurrent?: number,
+    runTotal?: number,
+  ) => void;
+  /** 产线结果写入(成功/失败/取消同一入口) */
+  setRunResult: (runResult: DesktopPipelineResult | null) => void;
 }
 
 export const useOneclickStore = create<OneclickStoreState>((set) => ({
@@ -118,4 +171,12 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
   setEstimateBusy: (estimateBusy) => set({ estimateBusy }),
   setParamOverrides: (paramOverrides) => set({ paramOverrides }),
   setAiModalOpen: (aiModalOpen) => set({ aiModalOpen }),
+  setSelection: (selection) => set({ selection }),
+  setExportName: (exportName) => set({ exportName }),
+  setNameDedupe: (nameDedupe) => set({ nameDedupe }),
+  setUsedDraftNames: (usedDraftNames) => set({ usedDraftNames }),
+  setRunPhase: (runPhase) => set({ runPhase }),
+  setRunProgress: (runStage, runPercent, runCurrent = 0, runTotal = 0) =>
+    set({ runStage, runPercent, runCurrent, runTotal }),
+  setRunResult: (runResult) => set({ runResult }),
 }));
