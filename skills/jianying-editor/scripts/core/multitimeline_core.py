@@ -127,6 +127,9 @@ def load_spec(path):
     # T4 片头/片尾模板(整段视频,可选):空串=不使用;与 PNG 模板(templateVideo)互不影响
     spec["head_template"] = str(spec.get("head_template") or "")
     spec["tail_template"] = str(spec.get("tail_template") or "")
+    # U5d 多模板池(可选):按出片序轮换;空池=未启用,回退上面的单值字段
+    spec["head_templates"] = [str(p) for p in (spec.get("head_templates") or []) if str(p)]
+    spec["tail_templates"] = [str(p) for p in (spec.get("tail_templates") or []) if str(p)]
     spec["video_speed"] = str(spec.get("video_speed") or "none")
     spec["timeline_name_pattern"] = spec.get("timeline_name_pattern") or "时间线{n:02d}"
     spec["texts"] = spec.get("texts") or []
@@ -161,6 +164,20 @@ def material_duration_s(path):
 
 
 # ---------------------------------------------------------------- 切点 -> 片段
+
+
+def apply_template_rotation(spec, row):
+    """U5d 多模板轮换:按 plan 行号 no %% len 取池内模板,回写单值字段。
+
+    池为空(未启用多模板或全缺回退)时不动单值字段,保持 T4 单模板行为;
+    build_clips 只读单值字段,对此无感知。
+    """
+    no = int(row.get("idx") or 0)
+    for key, pool_key in (("head_template", "head_templates"),
+                          ("tail_template", "tail_templates")):
+        pool = spec.get(pool_key) or []
+        if pool:
+            spec[key] = pool[no % len(pool)]
 
 
 def build_clips(spec, row):
@@ -357,6 +374,8 @@ def build_timeline(spec, row, out_root, timeline_id=None):
     project = JyProject(name, width=w, height=h, drafts_root=out_root, overwrite=True)
     project.script.fps = spec["fps"]
 
+    # U5d 多模板:本条按行号从池里取模板,回写单值字段后交给 build_clips
+    apply_template_rotation(spec, row)
     clips = build_clips(spec, row)
     # T6 轻随机变速:每条时间线抽一个速度,只作用于正文切段;
     # whole(片尾/模板/整段贴)不动,保证片尾与模板时长稳定

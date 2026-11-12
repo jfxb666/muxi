@@ -29,6 +29,9 @@ export interface DesktopConfig {
   };
   /** 模板视频(导入弹层选择,video 为空串 = 未设置);产线侧读同一字段做抠图与 Overlay 注入 */
   template?: { video?: string };
+  /** 多模板池(U5d):head/tail 模板路径数组,顺序即配比,产线按出片序轮换;单值字段读 pool[0] */
+  headTemplates?: string[];
+  tailTemplates?: string[];
   settings: Record<string, unknown>;
   state: Record<string, unknown>;
 }
@@ -113,6 +116,9 @@ export interface DesktopPipelineSpec {
   endingSegmentCount?: number;
   ffmpegPath?: string;
   pythonPath?: string;
+  /** 多模板池(U5d):顺序即配比,产线按 plan.tsv 行号轮换回写单值字段 */
+  head_templates?: string[];
+  tail_templates?: string[];
   [key: string]: unknown;
 }
 
@@ -423,7 +429,7 @@ export interface ProjectParamSchemaItem {
 }
 
 export interface ProjectConfigResponse {
-  config: Record<string, number | string | boolean>;
+  config: Record<string, number | string | boolean | string[]>;
   schema: ProjectParamSchemaItem[];
   groups: string[];
   presets: Record<string, Record<string, number | string | boolean>>;

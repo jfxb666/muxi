@@ -38,6 +38,10 @@ const PARAM_SCHEMA = [
     target: 'head_template', hint: '每条成片开头整段加入；留空不使用。从模板库选择或导入自己的视频' },
   { key: 'tailTemplate', group: '素材', label: '片尾模板', type: 'string', default: '',
     target: 'tail_template', hint: '加在每条成片最末尾（分段片尾之后）；留空不使用' },
+  { key: 'headTemplates', group: '素材', label: '片头模板配比', type: 'string[]', default: [],
+    target: 'head_templates', hint: '多选模板按出片顺序轮换；重复同一模板即调配比；留空则只用上方单选模板' },
+  { key: 'tailTemplates', group: '素材', label: '片尾模板配比', type: 'string[]', default: [],
+    target: 'tail_templates', hint: '多选模板按出片顺序轮换；重复同一模板即调配比；留空则只用上方单选模板' },
 
   // ---- AI 分析 ----
   { key: 'llmEnabled', group: 'AI 分析', label: '启用 AI 语义分析', type: 'boolean', default: true,
@@ -161,6 +165,11 @@ function normalizeValue(key, value) {
       return allowed.includes(value) ? value : item.default;
     }
     case 'string': return String(value).slice(0, 500);
+    case 'string[]': {
+      const arr = Array.isArray(value) ? value : Array.isArray(item.default) ? item.default : [];
+      // 复制出新数组，避免共享 DEFAULTS 里的同一实例
+      return arr.filter((v) => typeof v === 'string' && v !== '').map((v) => v.slice(0, 500)).slice(0, 64);
+    }
     default: return item.default;
   }
 }

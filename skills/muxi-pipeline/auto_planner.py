@@ -726,9 +726,31 @@ def resolve_canvas(files, orientation="follow"):
 
 
 def resolve_templates(spec, warnings):
-    """T4 片头/片尾模板校验:给了但文件缺失 → 降级为不使用并记 warning(不中止整单)。"""
+    """T4 片头/片尾模板校验:给了但文件缺失 → 降级为不使用并记 warning(不中止整单)。
+
+    U5d 多模板:优先读 head_templates/tail_templates 池(按出片序轮换),逐文件
+    剔除缺失项并记 warning;池里有文件时单值字段回写池首,池全缺则回退单值
+    字段原逻辑;spec 未给数组时不产出池键,T4 单模板行为不变。
+    """
     out = {}
     for key, label in (("head_template", "片头模板"), ("tail_template", "片尾模板")):
+        pool_key = key + "s"
+        raw_pool = spec.get(pool_key)
+        has_pool = isinstance(raw_pool, list)
+        kept = []
+        if has_pool:
+            for item in raw_pool:
+                val = str(item or "")
+                if val and os.path.isfile(val):
+                    kept.append(val)
+                elif val:
+                    warnings.append(f"{label}文件不存在,已忽略: {val}")
+        if kept:
+            out[pool_key] = kept
+            out[key] = kept[0]
+            continue
+        if has_pool:
+            out[pool_key] = []
         val = str(spec.get(key) or "")
         if val and os.path.isfile(val):
             out[key] = val
@@ -925,6 +947,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     orientation = str(spec.get("orientation") or "follow")
     templates = resolve_templates(spec, warnings)
     head_template, tail_template = templates["head_template"], templates["tail_template"]
+    head_templates = templates.get("head_templates") or []
+    tail_templates = templates.get("tail_templates") or []
     if not files:
         warnings.append("offsets 无文件,无法排条")
         rows = []
@@ -960,6 +984,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "orientation": orientation,
         "head_template": head_template,
         "tail_template": tail_template,
+        "head_templates": head_templates,
+        "tail_templates": tail_templates,
         "video_speed": str(spec.get("video_speed") or "none"),
         "source_pattern": "{n}.mp4",
         "ending_pattern": "{n}.mp4",

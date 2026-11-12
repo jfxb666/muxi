@@ -103,6 +103,15 @@ const validateSpec = (spec) => {
     }
   }
 
+  // 多模板池(U5d):可选字符串数组,顺序即配比;空数组 = 未启用,
+  // 给了非数组或混入非字符串都算错,坏值会一路传进产线子进程 spec.json
+  for (const field of ['head_templates', 'tail_templates']) {
+    if (isMissing(spec[field])) continue;
+    if (!Array.isArray(spec[field]) || !spec[field].every((item) => typeof item === 'string')) {
+      errors.push(`spec.${field} 必须是字符串数组(多模板池,顺序即配比)`);
+    }
+  }
+
   // 轻随机变速(T6):可选枚举,缺省 = none
   const VIDEO_SPEEDS = ['none', 'random'];
   if (!isMissing(spec.video_speed) && !VIDEO_SPEEDS.includes(spec.video_speed)) {

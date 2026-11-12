@@ -53,6 +53,28 @@ class ResolveTemplatesTest(unittest.TestCase):
         out = auto_planner.resolve_templates({"head_template": "", "tail_template": None}, [])
         self.assertEqual(out, {"head_template": "", "tail_template": ""})
 
+    def test_array_rotation_filters_missing_with_warning(self):
+        gone = os.path.join(self.tmp, "gone_head.mp4")
+        warnings = []
+        out = auto_planner.resolve_templates(
+            {"head_templates": [self.head, gone], "tail_template": self.tail}, warnings)
+        self.assertEqual(out["head_templates"], [self.head])
+        self.assertEqual(out["head_template"], self.head)
+        self.assertEqual(out["tail_template"], self.tail)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("片头模板", warnings[0])
+        self.assertIn(gone, warnings[0])
+
+    def test_array_all_missing_falls_back_to_single(self):
+        gone = os.path.join(self.tmp, "gone_head.mp4")
+        warnings = []
+        out = auto_planner.resolve_templates(
+            {"head_templates": [gone], "tail_template": ""}, warnings)
+        self.assertEqual(out["head_templates"], [])
+        self.assertEqual(out["head_template"], "")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("片头模板", warnings[0])
+
 
 def _touch(path):
     with open(path, "wb"):
@@ -124,6 +146,32 @@ class BuildClipsTemplatesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.build_clips(self._spec(tail_template=os.path.join(self.tmp, "gone.mp4")),
                              self._row())
+
+
+class TemplateRotationTest(unittest.TestCase):
+    """U5d 多模板轮换:按 plan 行号 no %% len 从池里取当前条模板,回写单值字段。"""
+
+    def test_rotation_picks_by_no_mod_len(self):
+        spec = {
+            "head_template": "h0", "tail_template": "t0",
+            "head_templates": ["h0", "h1"], "tail_templates": ["t0", "t1", "t2"],
+        }
+        core.apply_template_rotation(spec, {"idx": 1})
+        self.assertEqual(spec["head_template"], "h1")
+        self.assertEqual(spec["tail_template"], "t1")
+        core.apply_template_rotation(spec, {"idx": 2})
+        self.assertEqual(spec["head_template"], "h0")
+        self.assertEqual(spec["tail_template"], "t2")
+        core.apply_template_rotation(spec, {"idx": 3})
+        self.assertEqual(spec["head_template"], "h1")
+        self.assertEqual(spec["tail_template"], "t0")
+
+    def test_rotation_empty_pool_keeps_single(self):
+        spec = {"head_template": "h0", "tail_template": "t0",
+                "head_templates": [], "tail_templates": []}
+        core.apply_template_rotation(spec, {"idx": 5})
+        self.assertEqual(spec["head_template"], "h0")
+        self.assertEqual(spec["tail_template"], "t0")
 
 
 if __name__ == "__main__":

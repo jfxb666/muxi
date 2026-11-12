@@ -678,6 +678,9 @@ function WorkbenchTemplatePanel() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState<'' | 'head' | 'tail'>('');
+  // 多模板池(U5d)：顺序即配比，同一模板可重复出现表达占比
+  const [headPicks, setHeadPicks] = useState<string[]>([]);
+  const [tailPicks, setTailPicks] = useState<string[]>([]);
 
   const refresh = React.useCallback(async () => {
     if (!desktop) return;
@@ -690,6 +693,18 @@ function WorkbenchTemplatePanel() {
       return;
     }
     setTemplates([...list.head, ...list.tail]);
+    const headPaths = new Set(list.head.map((item) => item.path));
+    const tailPaths = new Set(list.tail.map((item) => item.path));
+    const cfg = await desktop.getProjectConfig();
+    // 数组键读不到(主进程 schema 未放行)时回退单值字段，与既有单模板行为一致
+    const poolOf = (key: string, single: unknown, alive: Set<string>) => {
+      const raw = Array.isArray(cfg.config[key]) ? (cfg.config[key] as unknown[]) : [];
+      const pool = raw.filter((item): item is string => typeof item === 'string' && alive.has(item));
+      if (pool.length > 0) return pool;
+      return typeof single === 'string' && alive.has(single) ? [single] : [];
+    };
+    setHeadPicks(poolOf('headTemplates', cfg.config.headTemplate, headPaths));
+    setTailPicks(poolOf('tailTemplates', cfg.config.tailTemplate, tailPaths));
   }, []);
 
   React.useEffect(() => {
@@ -733,6 +748,31 @@ function WorkbenchTemplatePanel() {
     }
   };
 
+  const persistPools = async (head: string[], tail: string[]) => {
+    setHeadPicks(head);
+    setTailPicks(tail);
+    if (!desktop) return;
+    // 数组键与单值键同时写：数组走配比轮换，单值取 pool[0] 保持草稿预览 chip 一致
+    await desktop.setProjectConfig({
+      headTemplates: head,
+      tailTemplates: tail,
+      headTemplate: head[0] ?? '',
+      tailTemplate: tail[0] ?? '',
+    });
+  };
+  const appendPick = (kind: 'head' | 'tail', templatePath: string) => {
+    if (kind === 'head') void persistPools([...headPicks, templatePath], tailPicks);
+    else void persistPools(headPicks, [...tailPicks, templatePath]);
+  };
+  const removePickAt = (kind: 'head' | 'tail', index: number) => {
+    if (kind === 'head') void persistPools(headPicks.filter((_, i) => i !== index), tailPicks);
+    else void persistPools(headPicks, tailPicks.filter((_, i) => i !== index));
+  };
+  const pickName = (templatePath: string) =>
+    templates.find((item) => item.path === templatePath)?.name
+    ?? templatePath.split(/[\\/]/).pop()
+    ?? templatePath;
+
   return (
     <div className="space-y-base">
       <div className="flex gap-tight">
@@ -754,6 +794,32 @@ function WorkbenchTemplatePanel() {
         </button>
       </div>
       {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+      {(['head', 'tail'] as const).map((kind) => {
+        const picks = kind === 'head' ? headPicks : tailPicks;
+        const label = kind === 'head' ? '片头' : '片尾';
+        return (
+          <div key={kind}>
+            <label className="block text-caption text-text-secondary mb-micro">{label}模板配比（顺序即出片轮换）</label>
+            {picks.length === 0 ? (
+              <p className="text-micro text-text-muted">未配置，在下方清单点「+ {label}」追加。</p>
+            ) : (
+              <div className="flex flex-wrap gap-tight">
+                {picks.map((templatePath, index) => (
+                  <button
+                    key={`${templatePath}#${index}`}
+                    type="button"
+                    title="点击移除该次出现"
+                    onClick={() => removePickAt(kind, index)}
+                    className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-micro text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors"
+                  >
+                    {index + 1}. {pickName(templatePath)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
       <div>
         <label className="block text-caption text-text-secondary mb-micro">模板清单</label>
         {templates.length === 0 ? (
@@ -766,13 +832,29 @@ function WorkbenchTemplatePanel() {
                   <TemplateThumb thumbPath={file.thumbPath} name={file.name} />
                   <span className="text-caption text-text-primary truncate">{file.name}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void deleteTemplate(file)}
-                  className="shrink-0 text-caption text-text-muted hover:text-text-primary"
-                >
-                  删除
-                </button>
+                <div className="flex shrink-0 items-center gap-tight">
+                  <button
+                    type="button"
+                    onClick={() => appendPick('head', file.path)}
+                    className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-micro text-text-secondary hover:border-brand-primary hover:text-brand-primary transition-colors"
+                  >
+                    + 片头
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => appendPick('tail', file.path)}
+                    className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-micro text-text-secondary hover:border-brand-primary hover:text-brand-primary transition-colors"
+                  >
+                    + 片尾
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteTemplate(file)}
+                    className="text-caption text-text-muted hover:text-text-primary"
+                  >
+                    删除
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

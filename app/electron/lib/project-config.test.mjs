@@ -17,7 +17,7 @@ test('schema 每项字段完整且 key 唯一', () => {
   for (const p of PARAM_SCHEMA) {
     assert.ok(p.label, `${p.key} 缺 label`);
     assert.ok(GROUPS.includes(p.group), `${p.key} 分组不在 GROUPS 内`);
-    assert.ok(['number', 'boolean', 'string', 'enum'].includes(p.type), `${p.key} type 非法`);
+    assert.ok(['number', 'boolean', 'string', 'enum', 'string[]'].includes(p.type), `${p.key} type 非法`);
     assert.notEqual(p.default, undefined, `${p.key} 缺 default`);
     if (p.type === 'enum') assert.ok(p.options && p.options.length, `${p.key} enum 缺 options`);
   }
@@ -47,6 +47,14 @@ test('布尔与字符串归一化', () => {
   assert.equal(normalizeValue('llmEnabled', 'false'), false);
   assert.equal(normalizeValue('llmEnabled', 1), true);
   assert.equal(normalizeValue('llmBaseUrl', 123), '123');
+});
+
+test('string[] 只保留非空字符串，非数组回落默认，且不共享默认实例', () => {
+  assert.deepEqual(normalizeValue('headTemplates', ['a.mp4', 123, '', null]), ['a.mp4']);
+  assert.deepEqual(normalizeValue('headTemplates', 'oops'), []);
+  const cfg = normalizeProjectConfig({});
+  cfg.headTemplates.push('x.mp4');
+  assert.deepEqual(DEFAULTS.headTemplates, []);
 });
 
 test('时长双端颠倒时自动交换，保证 min <= max', () => {

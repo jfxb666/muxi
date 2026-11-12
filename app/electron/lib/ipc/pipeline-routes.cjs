@@ -21,6 +21,7 @@ const IPC_SPEC_FIELDS = [
   'jobId', 'draftName', 'materialDir', 'endingDir', 'draftOutputDir',
   'timelineCount', 'minTotal', 'maxTotal', 'orientation',
   'templateVideo', 'head_template', 'tail_template', 'video_speed', 'legacySplit',
+  'head_templates', 'tail_templates',
 ];
 
 const pickSpecFields = (payload) => {
