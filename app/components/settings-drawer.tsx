@@ -1,6 +1,22 @@
 import React, { useState } from 'react';
 import { Dialog } from 'radix-ui';
-import { X, CheckCircle2, AlertCircle, RefreshCw, Plus, Trash2, Cpu, Wrench, Sliders } from 'lucide-react';
+import {
+  X,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  Plus,
+  Trash2,
+  Cpu,
+  Wrench,
+  Sliders,
+  KeyRound,
+  FolderOpen,
+  Film,
+  Library,
+} from 'lucide-react';
+import { desktop, type DesktopTemplateFile } from '../prototype/src/desktop/bridge';
+import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -18,6 +34,8 @@ interface SettingsDrawerProps {
   onTestConnection: (fail?: boolean) => void;
   onFetchModels: () => void;
   onSetRoleModel: (role: 'pick' | 'copy' | 'sub', model: string) => void;
+  /** 工作台模式:标签页换成 Key/素材目录/模板管理/片尾库,内容自包含直连桌面桥;默认 false 保持原行为 */
+  workbench?: boolean;
 }
 
 export function SettingsDrawer({
@@ -36,8 +54,9 @@ export function SettingsDrawer({
   onTestConnection,
   onFetchModels,
   onSetRoleModel,
+  workbench = false,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<'base' | 'models' | 'roles'>('base');
+  const [activeTab, setActiveTab] = useState<'key' | 'dir' | 'template' | 'ending' | 'base' | 'models' | 'roles'>(workbench ? 'key' : 'base');
   const [localNotice, setLocalNotice] = useState('');
   const [modelConfigs, setModelConfigs] = useState<
     { id: string; name: string; tag: string; state: 'ok' | 'idle'; statusText: string }[]
@@ -82,7 +101,59 @@ export function SettingsDrawer({
           </div>
 
           {/* Sub-navigation tabs */}
-          <div className="flex border-b border-border-subtle bg-surface-base/50 px-base pt-micro gap-base">
+          {workbench ? (
+            <div className="flex border-b border-border-subtle bg-surface-base/50 px-base pt-micro gap-base">
+              <button
+                type="button"
+                onClick={() => setActiveTab('key')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'key'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                1. Key
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('dir')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'dir'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                2. 素材目录
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('template')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'template'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5" />
+                3. 模板管理
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('ending')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'ending'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <Library className="w-3.5 h-3.5" />
+                4. 片尾库
+              </button>
+            </div>
+          ) : (
+            <div className="flex border-b border-border-subtle bg-surface-base/50 px-base pt-micro gap-base">
             <button
               type="button"
               onClick={() => setActiveTab('base')}
@@ -119,10 +190,17 @@ export function SettingsDrawer({
               <Sliders className="w-3.5 h-3.5" />
               3. 角色绑定
             </button>
-          </div>
+            </div>
+          )}
 
           {/* Content body */}
           <div className="flex-1 overflow-y-auto p-base space-y-comfortable text-body">
+            {workbench && activeTab === 'key' && <WorkbenchKeyPanel />}
+            {workbench && activeTab === 'dir' && <WorkbenchDirPanel />}
+            {workbench && activeTab === 'template' && <WorkbenchTemplatePanel />}
+            {workbench && activeTab === 'ending' && <EndingLibraryPanel />}
+            {!workbench && (
+            <>
             {/* Partition 1: Base */}
             {activeTab === 'base' && (
               <div className="space-y-base">
@@ -383,6 +461,8 @@ export function SettingsDrawer({
                 </div>
               </div>
             )}
+            </>
+            )}
           </div>
 
           {/* Footer */}
@@ -399,5 +479,277 @@ export function SettingsDrawer({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function WorkbenchKeyPanel() {
+  const [masked, setMasked] = useState('');
+  const [draftKey, setDraftKey] = useState('');
+  const [notice, setNotice] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testMsg, setTestMsg] = useState('');
+
+  React.useEffect(() => {
+    if (!desktop) return;
+    void desktop.getLlmKeyMasked().then((value) => setMasked(value));
+  }, []);
+
+  const saveKey = async () => {
+    const trimmed = draftKey.trim();
+    if (!trimmed) {
+      setNotice('Key 是空的，没法保存。');
+      return;
+    }
+    if (!desktop) {
+      setNotice('未接桌面壳：Key 保存需在桌面端（Electron）里使用');
+      return;
+    }
+    const saved = await desktop.setLlmKey(trimmed);
+    if (saved.ok) {
+      setMasked(saved.masked);
+      setDraftKey('');
+      setNotice('Key 已保存，只留在这台电脑上。');
+    } else {
+      setNotice(saved.error || 'Key 没保存上，请重试。');
+    }
+  };
+
+  const runTest = async () => {
+    if (!desktop) {
+      setTestMsg('未接桌面壳：连接测试需在桌面端（Electron）里使用');
+      return;
+    }
+    setTesting(true);
+    setTestMsg('');
+    const result = await desktop.llmTest({});
+    setTesting(false);
+    setTestMsg(
+      result.ok
+        ? `连上了，这个模型可以用。共 ${result.models.length} 个模型可用。`
+        : `没连上：${result.message}`
+    );
+  };
+
+  return (
+    <div className="space-y-base">
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">已保存的 Key</label>
+        <input
+          type="text"
+          readOnly
+          value={masked || '（未设置）'}
+          className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
+        />
+        <p className="text-micro text-text-muted mt-micro">Key 只存主进程独立文件，不进 config/spec/日志/快照。</p>
+      </div>
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">设置新 Key</label>
+        <div className="flex gap-tight">
+          <input
+            type="password"
+            value={draftKey}
+            onChange={(e) => setDraftKey(e.target.value)}
+            placeholder="粘贴新的 API Key"
+            className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void saveKey()}
+            className="shrink-0 rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors"
+          >
+            保存
+          </button>
+        </div>
+        {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+      </div>
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">连接测试</label>
+        <button
+          type="button"
+          disabled={testing}
+          onClick={() => void runTest()}
+          className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50"
+        >
+          {testing ? '测试中…' : '测试连接'}
+        </button>
+        {testMsg && <p className="text-micro text-text-secondary mt-micro">{testMsg}</p>}
+      </div>
+    </div>
+  );
+}
+
+function WorkbenchDirPanel() {
+  const [dir, setDir] = useState('');
+  const [notice, setNotice] = useState('');
+  const [checking, setChecking] = useState(false);
+
+  const browse = async () => {
+    if (!desktop) {
+      setNotice('未接桌面壳：目录选择需在桌面端（Electron）里使用');
+      return;
+    }
+    const picked = await desktop.pickDirectory({ title: '选择素材目录' });
+    if (!picked.canceled && picked.path) setDir(picked.path);
+  };
+
+  const verify = async () => {
+    const target = dir.trim();
+    if (!target) {
+      setNotice('请先填写或选择素材目录。');
+      return;
+    }
+    if (!desktop) {
+      setNotice('未接桌面壳：目录校验需在桌面端（Electron）里使用');
+      return;
+    }
+    setChecking(true);
+    setNotice('');
+    const result = await desktop.checkDirectory(target, { writable: true });
+    setChecking(false);
+    setNotice(
+      result.ok
+        ? '这个文件夹可以写入，素材会放在这里。'
+        : '目录不可访问，请确认路径' + (result.error ? `：${result.error}` : '。' )
+    );
+  };
+
+  return (
+    <div className="space-y-base">
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">素材目录</label>
+        <div className="flex gap-tight">
+          <input
+            type="text"
+            value={dir}
+            onChange={(e) => setDir(e.target.value)}
+            placeholder="选择或粘贴素材目录路径"
+            className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void browse()}
+            className="shrink-0 rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors"
+          >
+            浏览
+          </button>
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void verify()}
+            className="shrink-0 rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50"
+          >
+            校验
+          </button>
+        </div>
+        {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+      </div>
+    </div>
+  );
+}
+
+function WorkbenchTemplatePanel() {
+  const [templates, setTemplates] = useState<DesktopTemplateFile[]>([]);
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState<'' | 'head' | 'tail'>('');
+
+  const refresh = React.useCallback(async () => {
+    if (!desktop) return;
+    setLoading(true);
+    const list = await desktop.templateList();
+    setLoading(false);
+    if (!list.ok) {
+      setNotice('模板清单读取失败：' + (list.error || '未知错误'));
+      setTemplates([]);
+      return;
+    }
+    setTemplates([...list.head, ...list.tail]);
+  }, []);
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const importTemplate = async (kind: 'head' | 'tail') => {
+    if (!desktop) {
+      setNotice('未接桌面壳：模板导入需在桌面端（Electron）里使用');
+      return;
+    }
+    setImporting(kind);
+    setNotice('');
+    const result = await desktop.templateImport(kind);
+    setImporting('');
+    if (result.canceled) return;
+    if (result.ok) {
+      setNotice(result.converted ? `已导入并转换「${result.name}」。` : `已导入「${result.name}」。`);
+    } else {
+      setNotice('模板导入失败：' + (result.error || '未知错误'));
+    }
+  };
+
+  const deleteTemplate = async (file: DesktopTemplateFile) => {
+    const listed = templates.some((item) => item.path === file.path);
+    if (!listed) {
+      setNotice('只能删除模板清单里的文件。');
+      return;
+    }
+    if (!window.confirm(`确定删除模板「${file.name}」吗？删除后不可恢复。`)) return;
+    if (!desktop) {
+      setNotice('未接桌面壳：模板删除需在桌面端（Electron）里使用');
+      return;
+    }
+    const result = await desktop.templateDelete(file.path);
+    if (result.ok) {
+      setNotice(`已删除「${file.name}」，后续项目将不再引用。`);
+      await refresh();
+    } else {
+      setNotice('模板删除失败：' + (result.error || '未知错误'));
+    }
+  };
+
+  return (
+    <div className="space-y-base">
+      <div className="flex gap-tight">
+        <button
+          type="button"
+          disabled={importing !== ''}
+          onClick={() => void importTemplate('head')}
+          className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50"
+        >
+          导入片头模板
+        </button>
+        <button
+          type="button"
+          disabled={importing !== ''}
+          onClick={() => void importTemplate('tail')}
+          className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50"
+        >
+          导入片尾模板
+        </button>
+      </div>
+      {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">模板清单</label>
+        {templates.length === 0 ? (
+          <p className="text-micro text-text-muted">还没有模板，先导入一个。</p>
+        ) : (
+          <ul className="space-y-micro">
+            {templates.map((file) => (
+              <li key={file.path} className="flex items-center justify-between gap-tight rounded-sm border border-border-subtle bg-surface-base px-snug py-micro">
+                <span className="text-caption text-text-primary truncate">{file.name}</span>
+                <button
+                  type="button"
+                  onClick={() => void deleteTemplate(file)}
+                  className="shrink-0 text-caption text-text-muted hover:text-text-primary"
+                >
+                  删除
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {loading && <p className="text-micro text-text-muted mt-micro">正在读取模板清单…</p>}
+      </div>
+    </div>
   );
 }
