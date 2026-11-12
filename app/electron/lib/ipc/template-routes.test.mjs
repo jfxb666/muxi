@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -64,6 +64,59 @@ test('template-import:类型不对拒绝;重名自动加序号', async () => {
     const list = await s.call('desktop:template-list');
     assert.deepEqual(list.tail.map((f) => f.name).sort(), ['a-2.mp4', 'a.mp4']);
   } finally { s.cleanup(); }
+});
+
+test('template-import:图片自动转 5s 模板视频入库', async () => {
+  const repoRoot = mkdtempSync(path.join(tmpdir(), 'muxi-tpl-'));
+  try {
+    const calls = [];
+    let dialogOpts = null;
+    const { api, call } = fakeIpcMain();
+    registerTemplateRoutes({
+      ipcMain: api,
+      dialog: {
+        showOpenDialog: async (opts) => {
+          dialogOpts = opts;
+          return { canceled: false, filePaths: [path.join(repoRoot, '卡.png')] };
+        },
+      },
+      repoRoot,
+      runFfmpeg: async (job) => {
+        calls.push(job);
+        writeFileSync(job.dest, 'x');
+        return { ok: true };
+      },
+    });
+    const result = await call('desktop:template-import', 'tail');
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.name, '卡.mp4');
+    assert.equal(result.converted, true);
+    assert.ok(existsSync(path.join(repoRoot, 'tools', 'template-library', 'tail', '卡.mp4')));
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].src.endsWith('卡.png'));
+    assert.ok(calls[0].args.includes('-loop') && calls[0].args.includes('-t'));
+    assert.ok(calls[0].args.includes(calls[0].dest));
+    assert.ok(dialogOpts.filters[0].extensions.includes('png'), '选文件框应放行图片');
+  } finally { rmSync(repoRoot, { recursive: true, force: true }); }
+});
+
+test('template-import:图片转换失败不残留半成品', async () => {
+  const repoRoot = mkdtempSync(path.join(tmpdir(), 'muxi-tpl-'));
+  try {
+    const { api, call } = fakeIpcMain();
+    registerTemplateRoutes({
+      ipcMain: api,
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [path.join(repoRoot, '坏.png')] }) },
+      repoRoot,
+      runFfmpeg: async () => ({ ok: false, error: 'boom' }),
+    });
+    const result = await call('desktop:template-import', 'head');
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('转模板视频失败'));
+    assert.ok(result.error.includes('boom'));
+    const dir = path.join(repoRoot, 'tools', 'template-library', 'head');
+    assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], []);
+  } finally { rmSync(repoRoot, { recursive: true, force: true }); }
 });
 
 test('template-delete:库内视频删除,库外/库内非视频拒绝', async () => {

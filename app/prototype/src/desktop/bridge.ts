@@ -370,7 +370,7 @@ export interface DesktopTemplateFile { name: string; path: string }
 /** 模板库清单:head/tail 两桶 */
 export interface DesktopTemplateList { ok: boolean; head: DesktopTemplateFile[]; tail: DesktopTemplateFile[]; error?: string }
 /** 模板导入结果 */
-export interface DesktopTemplateImport { ok: boolean; canceled?: boolean; name?: string; path?: string; error?: string }
+export interface DesktopTemplateImport { ok: boolean; canceled?: boolean; name?: string; path?: string; converted?: boolean; error?: string }
 
 export interface DesktopAppInfo {
   name: string;
@@ -536,9 +536,9 @@ export interface DesktopBridge {
   openUrl(url: string): Promise<{ ok: boolean; error?: string }>;
   /** 模板库:片头/片尾模板清单 */
   templateList(): Promise<DesktopTemplateList>;
-  /** 导入模板视频(kind=head|tail),弹系统选文件框 */
+  /** 导入模板视频/图片(kind=head|tail),图片自动转 5s 模板视频 */
   templateImport(kind: 'head' | 'tail'): Promise<DesktopTemplateImport>;
-  /** 删除模板库内视频 */
+  /** 删除模板库内文件 */
   templateDelete(target: string): Promise<{ ok: boolean; error?: string }>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;

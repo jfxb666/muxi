@@ -60,7 +60,7 @@ function TemplateCard({ kind }: { kind: TemplateKind }) {
           onClick={() => void importTemplate(kind)}
         >
           {importing && <Loader2 size={14} className="animate-spin" />}
-          导入我的视频
+          导入视频/图片
         </button>
         {selectedInLibrary && (
           <button
@@ -75,7 +75,7 @@ function TemplateCard({ kind }: { kind: TemplateKind }) {
         )}
       </div>
       {!desktopReady && <HintLine>浏览器预览里读不到模板库，请在桌面应用内选择。</HintLine>}
-      {desktopReady && loaded && items.length === 0 && <HintLine>模板库还是空的，导入一个视频就能在这里选。</HintLine>}
+      {desktopReady && loaded && items.length === 0 && <HintLine>模板库还是空的，导入一个视频或图片就能在这里选。</HintLine>}
       <HintLine>{HINTS[kind]}</HintLine>
     </div>
   );
@@ -93,14 +93,14 @@ export function TemplateSection() {
   return (
     <SectionCard
       title="片头片尾模板"
-      desc="想给每条成片加固定的开头或结尾，就从模板库挑一个，也可以导入自己的视频。"
+      desc="想给每条成片加固定的开头或结尾，就从模板库挑一个，也可以导入自己的视频或图片（图片会自动转成 5 秒模板视频）。"
     >
       {listError !== '' && <HintLine tone="error">{listError}</HintLine>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-tight">
         <TemplateCard kind="head" />
         <TemplateCard kind="tail" />
       </div>
-      <HintLine>导入的视频会复制进模板库；删除只删库里的副本，不会动你原来的视频。</HintLine>
+      <HintLine>导入的文件会复制进模板库（图片自动转成 5 秒模板视频）；删除只删库里的副本，不会动你原来的文件。</HintLine>
     </SectionCard>
   );
 }
