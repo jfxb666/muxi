@@ -1,12 +1,17 @@
 /**
  * 工作台:单页三段阶段(1 导入与规则 → 2 识别与打点 → 3 成片预览与导出),0 跨页跳转。
- * 品牌条(含 legacy 折叠入口)由本页自带;左栏素材区由 material-grid 接入(Task 3),
- * 分集列表 / 播放器时间轴 / 参数面板等实体组件由后续任务接入
- * (marker-timeline / param-panel / compose-grid)。
+ * 品牌条(含 legacy 折叠入口)由本页自带;左栏素材区 material-grid(Task 3)、
+ * 中栏播放器时间轴 marker-timeline(内含点详情,Task 4)、右栏参数面板 param-panel
+ * (内含实时预估条与 AI 识别配置模态,Task 5)、阶段 3 勾选网格 compose-grid 与
+ * 常驻导出区 export-panel(内含草稿结构预览)+ 生成条 generate-bar(Task 6)。
  */
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
 import { MaterialGrid } from '../components/oneclick/material-grid';
-import { EmptyState } from '../components/ui/empty-state';
+import { MarkerTimeline } from '../components/oneclick/marker-timeline';
+import { ParamPanel } from '../components/oneclick/param-panel';
+import { ComposeGrid } from '../components/oneclick/compose-grid';
+import { ExportPanel } from '../components/oneclick/export-panel';
+import { GenerateBar } from '../components/oneclick/generate-bar';
 import { useOneclickStore } from '../stores/oneclick.store';
 
 export default function OneclickPage() {
@@ -24,58 +29,37 @@ export default function OneclickPage() {
   );
 }
 
-/** 阶段 1 · 导入与规则:左栏素材区(material-grid,Task 3)+ 右栏规则面板(Task 5 接入) */
+/** 阶段 1 · 导入与规则:左栏素材区 + 右栏工程规则参数面板(含实时预估) */
 function StageImport() {
   return (
     <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
       {/* 左栏 · 素材区:三通道导入 + 演示选剧 + 分集网格 + 增量分析 */}
       <MaterialGrid />
       {/* 右栏 · 工程规则 */}
-      <aside className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
-        <h2 className="text-h3 font-semibold text-text-primary">设置顺剪工程规则</h2>
-        <EmptyState
-          title="规则面板即将就位"
-          description="片头 / 片尾 / 输出比例 / 每条时长 / 成片数量 / 偏好,以及实时预估条都在这里配置。"
-        />
-      </aside>
+      <ParamPanel />
     </div>
   );
 }
 
-/** 阶段 2 · 识别与打点:播放器+时间轴(Task 4)+ 分集列表(Task 3 数据) */
+/** 阶段 2 · 识别与打点:中栏播放器+时间轴+点详情(Task 4)+ 右栏参数与预估(Task 5) */
 function StageMark() {
   return (
     <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      <section className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base">
-        <h2 className="text-h3 font-semibold text-text-primary">第二步 · 识别与打点</h2>
-        <EmptyState
-          title="播放器与时间轴在此精编"
-          description="整季概览、单集时间轴加 / 拖 / 删点、点详情与旁白改写都在这里完成。"
-        />
-      </section>
-      <aside className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
-        <h2 className="text-h3 font-semibold text-text-primary">分集列表</h2>
-        <EmptyState title="导入素材后按集列出" description="逐集查看识别进度与切点数量。" />
-      </aside>
+      <MarkerTimeline />
+      <ParamPanel />
     </div>
   );
 }
 
-/** 阶段 3 · 成片预览与导出:勾选网格+预览导出(Task 6) */
+/** 阶段 3 · 成片预览与导出:勾选网格(Task 6)+ 常驻导出区与生成条 */
 function StageCompose() {
   return (
     <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      <section className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base">
-        <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
-        <EmptyState
-          title="成片网格在此勾选导出"
-          description="逐条预览、勾选要保留的成片,确认后导出到本地。"
-        />
-      </section>
-      <aside className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
-        <h2 className="text-h3 font-semibold text-text-primary">预览与导出</h2>
-        <EmptyState title="选中成片后可预览" description="导出格式与输出目录在这里确认。" />
-      </aside>
+      <ComposeGrid />
+      <div className="flex flex-col gap-base">
+        <ExportPanel />
+        <GenerateBar />
+      </div>
     </div>
   );
 }
