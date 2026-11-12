@@ -92,10 +92,12 @@ test('template-import:图片自动转 5s 模板视频入库', async () => {
     assert.equal(result.name, '卡.mp4');
     assert.equal(result.converted, true);
     assert.ok(existsSync(path.join(repoRoot, 'tools', 'template-library', 'tail', '卡.mp4')));
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.ok(calls[0].src.endsWith('卡.png'));
     assert.ok(calls[0].args.includes('-loop') && calls[0].args.includes('-t'));
     assert.ok(calls[0].args.includes(calls[0].dest));
+    // 第 2 次调用是缩略图命令:参数含 scale=160:-2,落点在同目录 thumb/ 下
+    assert.ok(calls[1].args.includes('scale=160:-2') && calls[1].dest.includes('thumb'), '第 2 次调用应为缩略图命令');
     assert.ok(dialogOpts.filters[0].extensions.includes('png'), '选文件框应放行图片');
   } finally { rmSync(repoRoot, { recursive: true, force: true }); }
 });

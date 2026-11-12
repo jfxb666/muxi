@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Film, Loader2 } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useSettingsStore, type TemplateKind } from '../../stores/settings.store';
 import { HintLine, SectionCard } from './help';
@@ -32,6 +32,20 @@ function TemplateCard({ kind }: { kind: TemplateKind }) {
   const selectedInLibrary = value !== '' && items.some((item) => item.path === value);
   const setValue = kind === 'head' ? setHeadTemplate : setTailTemplate;
 
+  // 选中模板的缩略图:走 media:// 白名单(mediaUrl),没图/加载失败回退文件名图标
+  const selected = items.find((item) => item.path === value) || null;
+  const [thumbUrl, setThumbUrl] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setThumbUrl('');
+    const thumbPath = selected?.thumbPath;
+    if (!thumbPath || !desktop?.mediaUrl) return;
+    desktop.mediaUrl(thumbPath)
+      .then((res) => { if (alive && res.ok && res.url) setThumbUrl(res.url); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [selected?.thumbPath]);
+
   return (
     <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-tight">
       <span className="text-caption text-text-secondary">{KIND_TITLE[kind]}</span>
@@ -52,6 +66,23 @@ function TemplateCard({ kind }: { kind: TemplateKind }) {
           <option value={value}>{fileNameOf(value)}（不在模板库里）</option>
         )}
       </select>
+      {value !== '' && (
+        <div className="flex items-center gap-tight">
+          {thumbUrl ? (
+            <img
+              src={thumbUrl}
+              alt={KIND_TITLE[kind] + '缩略图'}
+              onError={() => setThumbUrl('')}
+              className="h-16 w-28 rounded-sm border border-border-subtle object-cover"
+            />
+          ) : (
+            <span className="flex min-w-0 items-center gap-tight text-caption text-text-secondary">
+              <Film size={14} aria-hidden="true" />
+              <span className="truncate">{fileNameOf(selected?.path || value)}</span>
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-center gap-tight">
         <button
           type="button"

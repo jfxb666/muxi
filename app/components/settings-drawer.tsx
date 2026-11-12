@@ -648,6 +648,31 @@ function WorkbenchDirPanel() {
   );
 }
 
+/** 模板缩略图:media:// 白名单直连;没图或加载失败回退文件名图标,不占位不报错 */
+function TemplateThumb({ thumbPath, name }: { thumbPath?: string; name: string }) {
+  const [url, setUrl] = useState('');
+  React.useEffect(() => {
+    let alive = true;
+    setUrl('');
+    if (!thumbPath || !desktop?.mediaUrl) return;
+    desktop.mediaUrl(thumbPath)
+      .then((res) => { if (alive && res.ok && res.url) setUrl(res.url); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [thumbPath]);
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt={name}
+        onError={() => setUrl('')}
+        className="h-9 w-16 shrink-0 rounded-sm border border-border-subtle object-cover"
+      />
+    );
+  }
+  return <Film size={14} aria-hidden="true" className="shrink-0 text-text-muted" />;
+}
+
 function WorkbenchTemplatePanel() {
   const [templates, setTemplates] = useState<DesktopTemplateFile[]>([]);
   const [notice, setNotice] = useState('');
@@ -737,7 +762,10 @@ function WorkbenchTemplatePanel() {
           <ul className="space-y-micro">
             {templates.map((file) => (
               <li key={file.path} className="flex items-center justify-between gap-tight rounded-sm border border-border-subtle bg-surface-base px-snug py-micro">
-                <span className="text-caption text-text-primary truncate">{file.name}</span>
+                <div className="flex min-w-0 items-center gap-tight">
+                  <TemplateThumb thumbPath={file.thumbPath} name={file.name} />
+                  <span className="text-caption text-text-primary truncate">{file.name}</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => void deleteTemplate(file)}

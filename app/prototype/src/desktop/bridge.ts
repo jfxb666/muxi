@@ -369,8 +369,8 @@ export interface DesktopDraftInspectReport {
   error?: string;
 }
 
-/** 模板库文件项(文件名即展示名) */
-export interface DesktopTemplateFile { name: string; path: string }
+/** 模板库文件项(文件名即展示名;thumbPath=导入时抽帧的缩略图,可能没有) */
+export interface DesktopTemplateFile { name: string; path: string; thumbPath?: string }
 /** 模板库清单:head/tail 两桶 */
 export interface DesktopTemplateList { ok: boolean; head: DesktopTemplateFile[]; tail: DesktopTemplateFile[]; error?: string }
 /** 模板导入结果 */

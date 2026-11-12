@@ -4,9 +4,15 @@
 // 库目录 <repoRoot>/tools/template-library/{head,tail}/,文件名即展示名;
 // import 用 dialog 选视频/图片:视频复制入库,图片用自带 ffmpeg 转成 5s 1080p 模板视频入库,
 // delete 直接删文件。
+// 缩略图:导入成功后顺带抽一帧 160px 宽 PNG 到同目录 thumb/,失败不阻断导入(E-1304 口径);
+// list 只在 thumb 文件真实存在时带 thumbPath,渲染层没图回退文件名图标。
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { generateThumb, thumbPathFor } = require('../template-thumb.cjs');
+
+// 模板库根:路由落盘与 main.cjs collectMediaRoots 的 media:// 白名单共用同一来源,禁止另写一份
+const templateLibraryRoot = (repoRoot) => path.join(repoRoot, 'tools', 'template-library');
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.avi', '.webm']);
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp']);
@@ -44,13 +50,22 @@ const listDir = (dir) => {
  * }} deps
  */
 const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = defaultRunFfmpeg }) => {
-  const libraryRoot = () => path.join(repoRoot, 'tools', 'template-library');
+  const libraryRoot = () => templateLibraryRoot(repoRoot);
+  // 与图片转换同一套 ffmpeg 解析:自带 tools/ffmpeg 优先,退 PATH
+  const resolveFfmpeg = () => {
+    const bundled = path.join(repoRoot, 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
+    return fs.existsSync(bundled) ? bundled : 'ffmpeg';
+  };
 
-  // 模板清单:head/tail 两个桶,文件缺失视为空库
+  // 模板清单:head/tail 两个桶,文件缺失视为空库;thumb 文件真实存在才带 thumbPath
   ipcMain.handle('desktop:template-list', () => {
     const root = libraryRoot();
-    const head = listDir(path.join(root, 'head'));
-    const tail = listDir(path.join(root, 'tail'));
+    const withThumb = (item) => {
+      const thumbPath = thumbPathFor(item.path);
+      return fs.existsSync(thumbPath) ? { ...item, thumbPath } : item;
+    };
+    const head = listDir(path.join(root, 'head')).map(withThumb);
+    const tail = listDir(path.join(root, 'tail')).map(withThumb);
     return { ok: true, head, tail };
   });
 
@@ -79,8 +94,7 @@ const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = default
     for (let n = 2; fs.existsSync(path.join(dir, name)); n += 1) name = stem + '-' + n + targetExt;
     const dest = path.join(dir, name);
     if (IMAGE_EXT.has(srcExt)) {
-      const bundled = path.join(repoRoot, 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
-      const ffmpeg = fs.existsSync(bundled) ? bundled : 'ffmpeg';
+      const ffmpeg = resolveFfmpeg();
       const result = await runFfmpeg({
         ffmpeg,
         src,
@@ -90,6 +104,8 @@ const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = default
       if (!result || result.ok !== true) {
         return { ok: false, error: '图片转模板视频失败:' + ((result && result.error) || '未知原因') };
       }
+      // 顺带出缩略图;失败不阻断导入(E-1304 口径),generateThumb 内部吞掉一切错误
+      await generateThumb({ ffmpeg: resolveFfmpeg(), templatePath: dest, runFfmpeg });
       return { ok: true, name, path: dest, converted: true };
     }
     try {
@@ -97,6 +113,8 @@ const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = default
     } catch (error) {
       return { ok: false, error: String((error && error.message) || error) };
     }
+    // 顺带出缩略图;失败不阻断导入(E-1304 口径),generateThumb 内部吞掉一切错误
+    await generateThumb({ ffmpeg: resolveFfmpeg(), templatePath: dest, runFfmpeg });
     return { ok: true, name, path: dest };
   });
 
@@ -119,4 +137,4 @@ const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = default
   });
 };
 
-module.exports = { registerTemplateRoutes };
+module.exports = { registerTemplateRoutes, templateLibraryRoot };

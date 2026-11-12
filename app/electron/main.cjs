@@ -13,7 +13,7 @@ const { registerSystemRoutes } = require('./lib/ipc/system-routes.cjs');
 const { registerProjectRoutes } = require('./lib/ipc/project-routes.cjs');
 const { registerPipelineRoutes } = require('./lib/ipc/pipeline-routes.cjs');
 const { registerMediaProtocol } = require('./lib/ipc/media-protocol-handler.cjs');
-const { registerTemplateRoutes } = require('./lib/ipc/template-routes.cjs');
+const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/template-routes.cjs');
 
 const APP_NAME = '幕析';
 // userData 按 Muxi 落盘:%APPDATA%/Muxi(2026-11-08 更名幕析,配置目录全新,不迁移旧数据)
@@ -22,9 +22,9 @@ app.setName('Muxi');
 const REPO_ROOT = app.isPackaged ? path.join(process.resourcesPath, 'app-root') : path.resolve(__dirname, '../..');
 // media:// 自定义协议(T10):必须在 app.ready 前注册 privileges
 protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { stream: true, supportFetchAPI: true } }]);
-// media:// 白名单四个根(materialRoot/endingRoot/lastWorkDir/draftOutput),协议与 media-url 共用
+// media:// 白名单根(materialRoot/endingRoot/lastWorkDir/draftOutput + 模板库根),协议与 media-url 共用
 const collectMediaRoots = (config) => { const p = (config && config.paths) || {}; const pl = (config && config.pipeline) || {};
-  return [p.materialRoot, p.endingRoot, pl.lastWorkDir, pl.draftOutput].map((r) => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
+  return [p.materialRoot, p.endingRoot, pl.lastWorkDir, pl.draftOutput, templateLibraryRoot(REPO_ROOT)].map((r) => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
 };
 let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
