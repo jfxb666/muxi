@@ -1,10 +1,11 @@
 /**
- * 工作台品牌条:幕析品牌 + 剧名 + 预估摘要占位 + 三段阶段轨 + legacy 折叠入口。
+ * 工作台品牌条:幕析品牌 + 剧名 + 预估摘要占位 + 三段阶段轨 + 设置入口 + legacy 折叠入口。
  * 只由工作台页自带(desktop 壳的 DesktopTopbar 仍只挂开始页);预估摘要的真实
  * 数值由预估条接入(Task 5),未分析前显示「—」不造值;legacy 折叠默认收起,
  * 展开后可进入旧版六页供回滚排查。
  */
 import { useEffect, useState } from 'react';
+import { Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
 
@@ -24,7 +25,7 @@ const STAGE_STEPS: { stage: OneclickStage; label: string }[] = [
   { stage: 3, label: '成片预览与导出' },
 ];
 
-export function OneclickTopbar() {
+export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const stage = useOneclickStore((s) => s.stage);
   const setStage = useOneclickStore((s) => s.setStage);
   const projectName = useOneclickStore((s) => s.projectName);
@@ -106,13 +107,22 @@ export function OneclickTopbar() {
           })}
         </nav>
 
-        {/* 预估摘要占位 + legacy 折叠入口 */}
+        {/* 预估摘要占位 + 设置入口 + legacy 折叠入口 */}
         <div className="relative flex shrink-0 items-center gap-snug">
           {projectName ? (
             <span className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption text-text-secondary">
               可生成 <b className="text-text-primary">—</b> 条
             </span>
           ) : null}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="设置"
+            title="设置"
+            className="flex items-center rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary"
+          >
+            <Settings aria-hidden="true" className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={() => setLegacyOpen((v) => !v)}

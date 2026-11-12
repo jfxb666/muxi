@@ -21,19 +21,20 @@ import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-
 interface SettingsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  materialPath: string;
-  draftPath: string;
-  jianyingVersion: string;
-  logRetentionDays: number;
-  aiTestStatus: 'idle' | 'testing' | 'success' | 'fail';
-  aiTestMessage: string;
-  aiModelListOpen: boolean;
-  rolePickModel: string;
-  roleCopyModel: string;
-  roleSubtitleModel: string;
-  onTestConnection: (fail?: boolean) => void;
-  onFetchModels: () => void;
-  onSetRoleModel: (role: 'pick' | 'copy' | 'sub', model: string) => void;
+  /** 以下 props 仅 legacy 三 tab 使用;工作台模式可不传,解构默认值保持 legacy 渲染不变 */
+  materialPath?: string;
+  draftPath?: string;
+  jianyingVersion?: string;
+  logRetentionDays?: number;
+  aiTestStatus?: 'idle' | 'testing' | 'success' | 'fail';
+  aiTestMessage?: string;
+  aiModelListOpen?: boolean;
+  rolePickModel?: string;
+  roleCopyModel?: string;
+  roleSubtitleModel?: string;
+  onTestConnection?: (fail?: boolean) => void;
+  onFetchModels?: () => void;
+  onSetRoleModel?: (role: 'pick' | 'copy' | 'sub', model: string) => void;
   /** 工作台模式:标签页换成 Key/素材目录/模板管理/片尾库,内容自包含直连桌面桥;默认 false 保持原行为 */
   workbench?: boolean;
 }
@@ -41,19 +42,19 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({
   isOpen,
   onClose,
-  materialPath,
-  draftPath,
-  jianyingVersion,
-  logRetentionDays,
-  aiTestStatus,
-  aiTestMessage,
-  aiModelListOpen,
-  rolePickModel,
-  roleCopyModel,
-  roleSubtitleModel,
-  onTestConnection,
-  onFetchModels,
-  onSetRoleModel,
+  materialPath = '',
+  draftPath = '',
+  jianyingVersion = '',
+  logRetentionDays = 0,
+  aiTestStatus = 'idle',
+  aiTestMessage = '',
+  aiModelListOpen = false,
+  rolePickModel = '',
+  roleCopyModel = '',
+  roleSubtitleModel = '',
+  onTestConnection = () => {},
+  onFetchModels = () => {},
+  onSetRoleModel = () => {},
   workbench = false,
 }: SettingsDrawerProps) {
   const [activeTab, setActiveTab] = useState<'key' | 'dir' | 'template' | 'ending' | 'base' | 'models' | 'roles'>(workbench ? 'key' : 'base');
