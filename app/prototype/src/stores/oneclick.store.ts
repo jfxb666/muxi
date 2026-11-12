@@ -7,7 +7,7 @@
  * 保证选新剧 / 换演示集后旧工程的点、预览、导出态全部清空。
  */
 import { create } from 'zustand';
-import type { AiPoint, MaterialTagsResult } from '../desktop/bridge';
+import type { AiPoint, ComboEstimateResult, MaterialTagsResult } from '../desktop/bridge';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
@@ -32,6 +32,14 @@ interface OneclickProjectState {
   markType: AiPoint['type'];
   /** 点详情当前选中 point_id('' = 未选) */
   selectedPointId: string;
+  /** F4 实时预估结果(comboEstimate + paramOverrides 防抖回传);null = 尚未预估 */
+  estimate: ComboEstimateResult | null;
+  /** 预估请求进行中(防抖触发后置位,回包清零) */
+  estimateBusy: boolean;
+  /** 右栏参数改动缓存:未落盘,仅喂给 comboEstimate({overrides});显式保存后清空 */
+  paramOverrides: Record<string, unknown>;
+  /** AI 识别配置模态开关(阶段 2 右栏入口) */
+  aiModalOpen: boolean;
 }
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
@@ -44,6 +52,10 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   activeEpisode: 0,
   markType: 'highlight',
   selectedPointId: '',
+  estimate: null,
+  estimateBusy: false,
+  paramOverrides: {},
+  aiModalOpen: false,
 };
 
 /** 工程标识:选中素材目录时由 loadProject 一次写入 */
@@ -72,6 +84,12 @@ export interface OneclickStoreState extends OneclickProjectState {
   setActiveEpisode: (activeEpisode: number) => void;
   setMarkType: (markType: AiPoint['type']) => void;
   setSelectedPoint: (selectedPointId: string) => void;
+  /** F4 预估结果写入(ParamPanel 防抖回传) */
+  setEstimate: (estimate: ComboEstimateResult | null) => void;
+  setEstimateBusy: (estimateBusy: boolean) => void;
+  /** 右栏参数改动缓存整体替换(未落盘,仅喂实时预估) */
+  setParamOverrides: (paramOverrides: Record<string, unknown>) => void;
+  setAiModalOpen: (aiModalOpen: boolean) => void;
 }
 
 export const useOneclickStore = create<OneclickStoreState>((set) => ({
@@ -96,4 +114,8 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
   setActiveEpisode: (activeEpisode) => set({ activeEpisode, selectedPointId: '' }),
   setMarkType: (markType) => set({ markType }),
   setSelectedPoint: (selectedPointId) => set({ selectedPointId }),
+  setEstimate: (estimate) => set({ estimate }),
+  setEstimateBusy: (estimateBusy) => set({ estimateBusy }),
+  setParamOverrides: (paramOverrides) => set({ paramOverrides }),
+  setAiModalOpen: (aiModalOpen) => set({ aiModalOpen }),
 }));
