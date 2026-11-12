@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  runEstimate,
   debouncedEstimate,
   filterOverrides,
   maxModeDisablesCount,
@@ -132,4 +133,26 @@ test('estimateSummary: 无预估结果时输出空行,由调用方展示空态',
   const s = estimateSummary(null);
   assert.equal(s.total, 0);
   assert.deepEqual(s.lines, []);
+});
+
+test('runEstimate: overrides 扁平直传桥接参数,不二次包裹(C1 形状钉子)', async () => {
+  const seen: unknown[] = [];
+  const overrides = { minTotal: 120, maxTotal: 300 };
+  const port = {
+    comboEstimate: async (arg: Record<string, unknown>) => {
+      seen.push(arg);
+      return { total: 7 } as ComboEstimateResult;
+    },
+  };
+  const result = await runEstimate(port, overrides);
+  assert.deepEqual(result, { total: 7 });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0], overrides); // 引用相等:传进去的就是扁平对象本身
+});
+
+test('runEstimate: 无桥接或调用失败返回 null,不抛出', async () => {
+  assert.equal(await runEstimate(null, {}), null);
+  assert.equal(await runEstimate(undefined, {}), null);
+  const boom = { comboEstimate: async () => { throw new Error('x'); } };
+  assert.equal(await runEstimate(boom, {}), null);
 });

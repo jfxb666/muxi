@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { desktop, type ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
-import { debouncedEstimate, filterOverrides, maxModeDisablesCount } from '../../utils/oneclick-estimate';
+import { debouncedEstimate, filterOverrides, maxModeDisablesCount, runEstimate } from '../../utils/oneclick-estimate';
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings/project-config';
 import { AiConfigModal } from './ai-config-modal';
@@ -114,7 +114,7 @@ export function ParamPanel() {
         }
         setEstimateBusy(true);
         try {
-          setEstimate(await desktop.comboEstimate({ overrides: nextOverrides }));
+          setEstimate(await runEstimate(desktop, nextOverrides));
         } catch {
           setEstimate(null);
         } finally {
