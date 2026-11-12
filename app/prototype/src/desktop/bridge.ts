@@ -477,6 +477,53 @@ export interface ComboEstimate {
   combos: ComboItem[];
 }
 
+/** comboEstimate 返回类型的规格同名别名(§4 F4);形状与 ComboEstimate 一致,旧类型不动 */
+export type ComboEstimateResult = ComboEstimate;
+
+/** 聚合卡里的精简点:只带网格展示要用的字段(spec §4 F3) */
+export interface MaterialTagPoint {
+  point_id: string;
+  type: 'highlight' | 'hook';
+  start_ms: number;
+  end_ms: number;
+  score: number;
+}
+
+/** 一集一张打标卡;durationSec 只取 probe 实测,无数据给 null 不估算 */
+export interface MaterialTagEpisode {
+  episode: number;
+  durationSec: number | null;
+  highlightCount: number;
+  hookCount: number;
+  pointCount: number;
+  points: MaterialTagPoint[];
+}
+
+export interface MaterialTagsResult {
+  ok: boolean;
+  /** ok=false 时的如实原因(缺 subs_abs.tsv 台词表等) */
+  reason?: string;
+  episodes: MaterialTagEpisode[];
+  totalPoints: number;
+  generatedAt?: string;
+}
+
+/** 点级 upsert 结果:成功带新 point_id 与最新点列表,失败 error 如实 */
+export interface AiPointsUpsertResult {
+  ok: boolean;
+  pointId?: string;
+  points: AiPoint[];
+  error?: string;
+}
+
+/** 点级删除结果:removed=false 表示编号不存在 */
+export interface AiPointsDeleteResult {
+  ok: boolean;
+  removed: boolean;
+  points: AiPoint[];
+  error?: string;
+}
+
 export interface LlmTestResult {
   ok: boolean;
   message: string;
@@ -556,8 +603,14 @@ export interface DesktopBridge {
   /** 工作台读写标记点（人工增删改、换一句旁白） */
   getAiPoints(): Promise<AiPoint[]>;
   setAiPoints(points: AiPoint[]): Promise<boolean>;
-  /** 组合器实时预估：数量/时长/前 N 集权重联动 */
-  comboEstimate(): Promise<ComboEstimate>;
+  /** 点级标记:单点增改,point_id 缺省时主进程自动分配;返回最新点列表 */
+  aiPointsUpsert(point: Partial<AiPoint>): Promise<AiPointsUpsertResult>;
+  /** 点级删除:按 point_id 删一个点,编号不存在时 removed=false */
+  aiPointsDelete(pointId: string): Promise<AiPointsDeleteResult>;
+  /** 素材打标聚合:分集网格的集号/时长/高光数/钩子数;缺台词表 {ok:false, reason} */
+  materialTags(): Promise<MaterialTagsResult>;
+  /** 组合器实时预估：数量/时长/前 N 集权重联动;overrides 临时覆盖白名单参数不落盘 */
+  comboEstimate(overrides?: Record<string, unknown>): Promise<ComboEstimateResult>;
   /** API Key 只存主进程独立文件，不进 config/spec/日志/快照；读回只有掩码 */
   getLlmKeyMasked(): Promise<string>;
   setLlmKey(key: string): Promise<{ ok: boolean; masked: string; error?: string }>;

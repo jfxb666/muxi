@@ -71,7 +71,17 @@ contextBridge.exposeInMainWorld('desktop', {
   aiAnalyze: () => ipcRenderer.invoke('desktop:ai-analyze'),
   getAiPoints: () => ipcRenderer.invoke('desktop:ai-points-get'),
   setAiPoints: (points) => ipcRenderer.invoke('desktop:ai-points-set', points),
-  comboEstimate: () => ipcRenderer.invoke('desktop:combo-estimate'),
+  /** 点级标记:单点增改,不整份覆盖;point_id 缺省时主进程自动分配 */
+  aiPointsUpsert: (point) => ipcRenderer.invoke('desktop:ai-points-upsert', point),
+  /** 点级删除:按 point_id 删一个点;返回最新点列表供直接回填 */
+  aiPointsDelete: (pointId) => ipcRenderer.invoke('desktop:ai-points-delete', pointId),
+  /** 素材打标聚合:分集网格一次拿全(集号/时长/高光N/钩子M);缺台词表 → {ok:false, reason} */
+  materialTags: () => ipcRenderer.invoke('desktop:material-tags'),
+  /** 组合器实时预估:overrides 临时覆盖白名单参数,不落盘;无参调用保持原样 */
+  comboEstimate: (overrides) => ipcRenderer.invoke(
+    'desktop:combo-estimate',
+    overrides === undefined ? undefined : { overrides },
+  ),
   llmTest: (payload) => ipcRenderer.invoke('desktop:llm-test', payload),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
   getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
