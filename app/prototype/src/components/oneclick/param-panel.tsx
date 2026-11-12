@@ -3,8 +3,9 @@
  * 白名单键改动只进 paramOverrides → comboEstimate({overrides}) 150ms 防抖实时预估,不落盘;
  * preferMode 不参与 build_combos,变更须先 setProjectConfig 落盘再重算(控件旁标「保存后生效」);
  * 「保存全部修改」是白名单键唯一的显式落盘路径。
+ * 视觉增强卡(videoSpeed/endFreeze/frontSticker,均既有键)同 preferMode 口径:不进预估白名单,改动直接 api.commit 落盘。
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { desktop, type ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { debouncedEstimate, filterOverrides, maxModeDisablesCount } from '../../utils/oneclick-estimate';
@@ -38,6 +39,62 @@ const GROUPS: { title: string; desc?: string; keys: string[]; hint?: string }[] 
 
 /** 高级收敛 3 项:回显当前值,完整编辑在设置抽屉 */
 const ECHO_KEYS = ['headTemplate', 'tailTemplate', 'quantityMode'] as const;
+
+/** 视觉增强卡(U5c):暴露既有键,不新增 schema;risk 文案取 schema 原文逐字展示 */
+const VISUAL_KEYS = ['videoSpeed', 'endFreeze', 'frontSticker'] as const;
+
+function VisualEnhancementCard({ api }: { api: ProjectConfigApi }) {
+  const demoId = useOneclickStore((s) => s.demoId);
+  const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(''), 2400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const schema = api.data?.schema ?? [];
+  const config = api.data?.config ?? {};
+  const items = VISUAL_KEYS.map((key) => schema.find((item) => item.key === key)).filter(
+    (item): item is ProjectParamSchemaItem => Boolean(item),
+  );
+
+  const onCommit = async (item: ProjectParamSchemaItem, next: unknown) => {
+    // 演示集不落盘,与风格预设卡同一口径
+    if (demoId) {
+      setToast('演示数据不参与参数保存');
+      return;
+    }
+    const ok = await api.commit({ [item.key]: next }, item.label);
+    if (!ok) setToast('没保存成功,请重试');
+  };
+
+  const toastNode = toast ? (
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+      {toast}
+    </div>
+  ) : null;
+
+  if (items.length === 0) return null;
+
+  return (
+    <SectionCard title="视觉增强" desc="默认全关;每项对草稿结构的影响见各行标注。">
+      <div className="flex flex-col gap-tight" data-testid="visual-enhancement-card">
+        {items.map((item) => (
+          <div key={item.key} className="flex flex-col gap-micro">
+            <ParamField
+              item={item}
+              value={config[item.key]}
+              onCommit={(next) => void onCommit(item, next)}
+            />
+            {item.risk ? <HintLine>{item.risk}</HintLine> : null}
+          </div>
+        ))}
+      </div>
+      {toastNode}
+    </SectionCard>
+  );
+}
 
 export function ParamPanel() {
   const api = useProjectConfig();
@@ -166,6 +223,8 @@ export function ParamPanel() {
           ) : null}
         </div>
       </SectionCard>
+
+      <VisualEnhancementCard api={api} />
 
       <SectionCard title="高级(当前值)" desc="模板与数量回显;完整编辑在设置抽屉。">
         <ul className="flex flex-col gap-micro">
