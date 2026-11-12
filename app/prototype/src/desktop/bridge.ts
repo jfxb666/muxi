@@ -302,11 +302,15 @@ export interface DesktopEnvCheckOptions {
   draftDir?: string;
   materialDir?: string;
   endingDir?: string;
+  /** 仅用户主动点「重新检测」时传 true；默认读主进程共享缓存，不重复跑体检 */
+  force?: boolean;
 }
 
 export interface DesktopEnvCheckReport {
   checks: DesktopEnvCheckItem[];
   summary: { pass: number; warn: number; fail: number; worst: 'pass' | 'warn' | 'fail' };
+  /** 真正会拦住生成的检查项 id；其余 fail 只是提醒 */
+  blocking?: string[];
   generatedAt: string;
 }
 

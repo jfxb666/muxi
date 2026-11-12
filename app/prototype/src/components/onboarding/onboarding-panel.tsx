@@ -16,7 +16,7 @@ const ONBOARDING_KEY = 'onboarding';
 /** 浏览器预览没有桌面壳，用 localStorage 记住「看过」，避免每次刷新都弹 */
 const BROWSER_KEY = 'muxi.onboarding.done';
 
-const STEP_LABEL = ['环境体检', '素材目录', 'AI 选配', '开始出片'];
+const STEP_LABEL = ['环境（已自动看）', '素材目录', 'AI 选配', '开始出片'];
 
 type EnvStatus = 'idle' | 'loading' | 'ready' | 'error' | 'preview';
 
@@ -102,14 +102,15 @@ export function OnboardingPanel() {
     [close]
   );
 
-  const loadEnv = useCallback(async () => {
+  const loadEnv = useCallback(async (force = false) => {
     if (!desktop?.envCheck) {
       setEnv({ status: 'preview' });
       return;
     }
     setEnv({ status: 'loading' });
     try {
-      const report = await desktop.envCheck();
+      // 默认读启动后台那份缓存；只有主动点「重新体检」才真跑一遍
+      const report = await desktop.envCheck(force ? { force: true } : {});
       setEnv({ status: 'ready', report });
     } catch {
       setEnv({ status: 'error' });
@@ -161,7 +162,7 @@ export function OnboardingPanel() {
       const result = await desktop.envFix({ checkId: item.id });
       setFixNote(result.message || (result.ok ? '已处理' : '没修好，按下面的说明手动处理'));
       if (result.envReport) setEnv({ status: 'ready', report: result.envReport });
-      else await loadEnv();
+      else await loadEnv(false);
     } catch {
       setFixNote('修复没跑起来，按下面的说明手动处理');
     } finally {
@@ -191,7 +192,10 @@ export function OnboardingPanel() {
 
   const report = env.report;
   const checks = report ? [...report.checks].sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]) : [];
-  const failCount = report?.summary.fail ?? 0;
+  // 最后一步只看真正会拦住生成的项；剪映版本、磁盘余量这类提醒不该吓人
+  const blockingCount = report?.blocking
+    ? report.blocking.length
+    : (report?.checks ?? []).filter((item) => item.status === 'fail').length;
 
   return (
     <div
@@ -269,8 +273,8 @@ export function OnboardingPanel() {
           {step === 0 && (
             <section className="flex flex-col gap-snug">
               <div className="flex flex-col gap-micro">
-                <h3 className="font-semibold text-body-lg text-text-primary">先看看这台电脑够不够用</h3>
-                <Note>检查剪映、视频工具和目录权限。有问题的项可以直接一键处理，处理不了的会写清楚怎么做。</Note>
+                <h3 className="font-semibold text-body-lg text-text-primary">环境已经后台看过了</h3>
+                <Note>开机时自动看一次，下面只是结果，不耽误出片。真正跑不了的项应用会自己先修；修不了的才需要你动手。</Note>
               </div>
 
               {env.status === 'preview' && (
@@ -285,7 +289,7 @@ export function OnboardingPanel() {
               {env.status === 'error' && (
                 <div className="rounded-md border border-status-warning/40 bg-status-warning/10 p-base flex items-center justify-between gap-base">
                   <span className="text-caption text-status-warning">体检没跑起来，可以重试一次</span>
-                  <SmallButton onClick={() => void loadEnv()}>
+                  <SmallButton onClick={() => void loadEnv(true)}>
                     <RefreshCw className="w-3 h-3" />
                     重试
                   </SmallButton>
@@ -298,10 +302,10 @@ export function OnboardingPanel() {
                     <span className="flex items-center gap-tight min-w-0">
                       <StatusDot status={report.summary.worst} />
                       <span className="text-caption text-text-secondary u-num">
-                        {report.summary.pass} 项正常 · {report.summary.warn} 项待确认 · {report.summary.fail} 项要修
+                        {report.summary.pass} 项正常 · {report.summary.warn} 项提醒 · {blockingCount} 项要修
                       </span>
                     </span>
-                    <SmallButton onClick={() => void loadEnv()}>
+                    <SmallButton onClick={() => void loadEnv(true)}>
                       <RefreshCw className="w-3 h-3" />
                       重新体检
                     </SmallButton>
@@ -435,10 +439,10 @@ export function OnboardingPanel() {
                 <h3 className="font-semibold text-body-lg text-text-primary">可以开始了</h3>
                 <Note>下一步是导入素材：选文件夹、确认集数、点开始。挑好数量后剩下的交给它。</Note>
               </div>
-              {failCount > 0 ? (
+              {blockingCount > 0 ? (
                 <div className="rounded-md border border-status-error/40 bg-status-error/10 px-base py-snug flex flex-col gap-micro">
-                  <span className="text-caption text-status-error">还有 {failCount} 项环境问题没处理</span>
-                  <Note>现在也能往下走，但点「一键出片」会被拦下来。可以先回第一步修，或者到设置页慢慢看。</Note>
+                  <span className="text-caption text-status-error">还有 {blockingCount} 项会拦住出片</span>
+                  <Note>可以先回第一步修，或者到设置页慢慢看；其余提醒不影响生成。</Note>
                 </div>
               ) : report ? (
                 <div className="rounded-md border border-status-success/30 bg-status-success/10 px-base py-snug flex items-center gap-tight">

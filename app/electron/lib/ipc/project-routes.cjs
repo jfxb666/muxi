@@ -7,6 +7,8 @@ const {
   normalizeProjectConfig, applyPresetConfig, buildSpecOverrides, unknownKeys,
   PARAM_SCHEMA, GROUPS, PRESETS,
 } = require('../project-config.cjs');
+const pointStore = require('../point-store.cjs');
+const { buildMaterialTags, parseSubsTsv } = require('../material-tags.cjs');
 
 // ---------------------------------------------------------------- 域内小工具(自 registerIpc 平移)
 
@@ -53,17 +55,29 @@ const registerProjectRoutes = ({
     presets: PRESETS,
   });
 
-  /** 把参数中心配置落成 workDir/project.json，供 Python 侧读取（Key 不写入） */
-  const ensureProjectJson = (workDir) => {
+  /** 把参数中心配置落成 workDir/project.json（Key 不写入）。
+   *  force=false 时已有文件不重写：combo-estimate / ai-analyze 只读，临时 override 绝不落盘；
+   *  只有设置页保存配置（project-config-set / project-preset）才 force=true 刷新。 */
+  const ensureProjectJson = (workDir, force = false) => {
     const cfg = normalizeProjectConfig(getStore().get().project || {});
+    const target = path.join(workDir, 'project.json');
+    if (!force && fs.existsSync(target)) {
+      // 内容一致就不碰盘（临时 override 绝不落盘）；配置变了才同步一次，
+      // 避免 store 已更新而 work/project.json 仍是旧的、Python 读到过期配置。
+      const existing = readJsonSafe(target, null);
+      if (existing && JSON.stringify(normalizeProjectConfig(existing)) === JSON.stringify(cfg)) return cfg;
+    }
     try {
       fs.mkdirSync(workDir, { recursive: true });
-      fs.writeFileSync(path.join(workDir, 'project.json'), JSON.stringify(cfg, null, 2), 'utf-8');
+      fs.writeFileSync(target, JSON.stringify(cfg, null, 2), 'utf-8');
     } catch (error) {
       console.warn('[project] 写 project.json 失败:', error && error.message);
     }
     return cfg;
   };
+
+  /** ai-analyze 早退分支也保持返回体形状一致（评审 Major 1） */
+  const EMPTY_BATCH_STATS = { batchesTotal: 0, batchesCached: 0, batchesCalled: 0, episodes: [] };
 
   const runPy = (scriptName, args) => new Promise((resolve) => {
     const cfg = getStore().get();
@@ -106,20 +120,49 @@ const registerProjectRoutes = ({
     });
   };
 
+  /** 点级写入：保留 ai_highlight.json 的其它顶层字段，并同步刷新旁白产物 */
+  const writePointDoc = (work, doc, cfg) => {
+    fs.mkdirSync(work, { recursive: true });
+    fs.writeFileSync(path.join(work, 'ai_highlight.json'), JSON.stringify(doc, null, 2), 'utf-8');
+    const items = (Array.isArray(doc.points) ? doc.points : [])
+      .filter((p) => p && p.assigned_narration)
+      .map((p) => ({ point_id: p.point_id, text: p.assigned_narration }));
+    fs.writeFileSync(path.join(work, 'ai_narration.json'), JSON.stringify({
+      style_id: (cfg && cfg.narrationStyle) || '', items,
+    }, null, 2), 'utf-8');
+  };
+
+  /** probe 产物形状不固定：只认能明确给出时长的数据，取不到就交给纯函数返回 null */
+  const readProbeMap = (work) => {
+    const raw = readJsonSafe(path.join(work, 'probe.json'), {});
+    const list = Array.isArray(raw) ? raw : (Array.isArray(raw.episodes) ? raw.episodes : []);
+    const out = {};
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const ep = Number(item.episode ?? item.n);
+      // 只认明确的 durationSec：猜别的字段可能落错误时长，宁可返回 null
+      const sec = Number(item.durationSec);
+      if (Number.isFinite(ep) && Number.isFinite(sec) && sec > 0) {
+        out[Math.trunc(ep)] = { durationSec: sec };
+      }
+    }
+    return out;
+  };
+
   ipcMain.handle('desktop:project-config-get', () => projectResponse());
 
   ipcMain.handle('desktop:project-config-set', (_event, patch) => {
     const ignored = unknownKeys(patch || {});
     const clean = normalizeProjectConfig(patch, getStore().get().project || {});
     getStore().patch({ project: clean });
-    ensureProjectJson(workDirOf());
+    ensureProjectJson(workDirOf(), true);
     return { ...projectResponse(), ignored };
   });
 
   ipcMain.handle('desktop:project-preset', (_event, name) => {
     const clean = applyPresetConfig(name);
     getStore().patch({ project: clean });
-    ensureProjectJson(workDirOf());
+    ensureProjectJson(workDirOf(), true);
     return projectResponse();
   });
 
@@ -188,9 +231,25 @@ const registerProjectRoutes = ({
 
   ipcMain.handle('desktop:llm-test', async (_event, payload = {}) => {
     const cfg = normalizeProjectConfig(getStore().get().project || {});
-    const base = String(payload?.baseUrl || cfg.llmBaseUrl || '').trim().replace(/\/+$/, '');
-    const model = String(payload?.modelId || cfg.llmModel || '').trim();
-    if (!base) return { ok: false, message: '请先填写接口地址（Base URL）。', models: [] };
+    // 接口地址只认参数中心的值：渲染层不得指定任意主机，否则会带着真实 Key 发往外部地址
+    const base = String(cfg.llmBaseUrl || '').trim().replace(/\/+$/, '');
+    const model = String(cfg.llmModel || payload?.modelId || '').trim();
+    if (!base) return { ok: false, message: '请先在设置里填写接口地址（Base URL）。', models: [] };
+    let target;
+    try { target = new URL(base); } catch {
+      return { ok: false, message: '接口地址格式不对，请填完整的 http(s) 地址。', models: [] };
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      return { ok: false, message: '接口地址只能用 http 或 https。', models: [] };
+    }
+    if (target.username || target.password) {
+      return { ok: false, message: '接口地址里不能带账号密码。', models: [] };
+    }
+    const host = target.hostname.toLowerCase();
+    if (host === '169.254.169.254' || host === 'metadata.google.internal'
+        || host.endsWith('.metadata.google.internal')) {
+      return { ok: false, message: '这个接口地址不允许使用。', models: [] };
+    }
     const key = readLlmKey();
     const headers = key ? { Authorization: 'Bearer ' + key } : {};
     const controller = new AbortController();
@@ -231,14 +290,14 @@ const registerProjectRoutes = ({
       return {
         ok: false, used: false, cacheHit: false, points: [],
         reason: '尚未运行产线，缺少 subs_abs.tsv 台词表。请先完成「理解」步骤再分析。',
-        warnings: [],
+        warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
     const cfg = normalizeProjectConfig(getStore().get().project || {});
     if (!cfg.llmEnabled) {
       return {
         ok: true, used: false, cacheHit: false, points: readPoints(work),
-        reason: '已在设置中关闭 AI 语义分析，使用现有标记点。', warnings: [],
+        reason: '已在设置中关闭 AI 语义分析，使用现有标记点。', warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
     const result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath]);
@@ -246,7 +305,7 @@ const registerProjectRoutes = ({
       return {
         ok: false, used: false, cacheHit: false, points: readPoints(work),
         reason: `AI 分析未执行（exit ${result.code}）：${String(result.err || '').slice(0, 300)}`,
-        warnings: [],
+        warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
     const status = readJsonSafe(path.join(work, 'ai_status.json'), { used: false, reason: '未写出状态' });
@@ -257,6 +316,10 @@ const registerProjectRoutes = ({
       reason: String(status.reason || (status.used ? '分析完成' : '未使用 LLM，已回退规则候选')),
       points: readPoints(work),
       warnings: Array.isArray(status.warnings) ? status.warnings : [],
+      batchesTotal: Number(status.batches_total) || 0,
+      batchesCached: Number(status.batches_cached) || 0,
+      batchesCalled: Number(status.batches_called) || 0,
+      episodes: Array.isArray(status.episodes) ? status.episodes : [],
     };
   });
 
@@ -266,21 +329,14 @@ const registerProjectRoutes = ({
     const work = workDirOf();
     if (!Array.isArray(points)) return false;
     try {
-      fs.mkdirSync(work, { recursive: true });
       const cfg = normalizeProjectConfig(getStore().get().project || {});
       const existing = readJsonSafe(path.join(work, 'ai_highlight.json'), {});
-      fs.writeFileSync(path.join(work, 'ai_highlight.json'), JSON.stringify({
+      writePointDoc(work, {
         ...existing,
         provider_id: existing.provider_id || 'manual',
         prompt_hash: existing.prompt_hash || '',
         points,
-      }, null, 2), 'utf-8');
-      const narrations = points
-        .filter((p) => p.assigned_narration)
-        .map((p) => ({ point_id: p.point_id, text: p.assigned_narration }));
-      fs.writeFileSync(path.join(work, 'ai_narration.json'), JSON.stringify({
-        style_id: cfg.narrationStyle, items: narrations,
-      }, null, 2), 'utf-8');
+      }, cfg);
       return true;
     } catch (error) {
       console.warn('[ai-points] 保存失败:', error && error.message);
@@ -288,13 +344,70 @@ const registerProjectRoutes = ({
     }
   });
 
-  ipcMain.handle('desktop:combo-estimate', async () => {
+  // 点级标记：未来时间轴打点只改一个点，不整份覆盖（整份会冲掉手动点与 provider 元数据）
+  ipcMain.handle('desktop:ai-points-upsert', (_event, rawPoint) => {
+    if (!rawPoint || typeof rawPoint !== 'object' || Array.isArray(rawPoint)) {
+      return { ok: false, error: '标记点格式不对', points: [] };
+    }
+    const work = workDirOf();
+    try {
+      const existing = readJsonSafe(path.join(work, 'ai_highlight.json'), {});
+      const doc = { ...existing, points: Array.isArray(existing.points) ? existing.points : [] };
+      const point = pointStore.normalizePoint(rawPoint, doc);
+      const cfg = normalizeProjectConfig(getStore().get().project || {});
+      writePointDoc(work, pointStore.upsertPoint(doc, point), cfg);
+      return { ok: true, pointId: point.point_id, points: readPoints(work) };
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error), points: [] };
+    }
+  });
+
+  ipcMain.handle('desktop:ai-points-delete', (_event, rawId) => {
+    const pointId = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!pointId) return { ok: false, removed: false, error: '缺少标记点编号', points: [] };
+    const work = workDirOf();
+    try {
+      const existing = readJsonSafe(path.join(work, 'ai_highlight.json'), {});
+      const doc = { ...existing, points: Array.isArray(existing.points) ? existing.points : [] };
+      const before = doc.points.length;
+      const cfg = normalizeProjectConfig(getStore().get().project || {});
+      const next = pointStore.removePoint(doc, pointId);
+      writePointDoc(work, next, cfg);
+      return { ok: true, removed: next.points.length < before, points: readPoints(work) };
+    } catch (error) {
+      return { ok: false, removed: false, error: String((error && error.message) || error), points: [] };
+    }
+  });
+
+  // 素材打标聚合：单页工作台的分集网格直接消费这份数据，缺台词表如实报错
+  ipcMain.handle('desktop:material-tags', () => {
+    const work = workDirOf();
+    const subsPath = path.join(work, 'subs_abs.tsv');
+    if (!fs.existsSync(subsPath)) {
+      return { ok: false, reason: '尚未运行产线，缺少 subs_abs.tsv 台词表。', episodes: [], totalPoints: 0 };
+    }
+    try {
+      const rows = parseSubsTsv(fs.readFileSync(subsPath, 'utf-8'));
+      const doc = readJsonSafe(path.join(work, 'ai_highlight.json'), {});
+      const points = Array.isArray(doc.points) ? doc.points : [];
+      const tags = buildMaterialTags(rows, points, readProbeMap(work));
+      return { ok: true, ...tags, generatedAt: new Date().toISOString() };
+    } catch (error) {
+      return { ok: false, reason: String((error && error.message) || error), episodes: [], totalPoints: 0 };
+    }
+  });
+
+  ipcMain.handle('desktop:combo-estimate', async (_event, payload) => {
     const work = workDirOf();
     ensureProjectJson(work);
     const configPath = path.join(work, 'project.json');
-    const result = await runPy('combo_planner.py', [
-      '--estimate', '--work', work, '--config', configPath,
-    ]);
+    // 临时覆盖只进内存，不写 project.json；供 UI 滑块随调随变
+    const overrides = payload && typeof payload === 'object'
+      && payload.overrides && typeof payload.overrides === 'object'
+      && !Array.isArray(payload.overrides) ? payload.overrides : null;
+    const args = ['--estimate', '--work', work, '--config', configPath];
+    if (overrides && Object.keys(overrides).length) args.push('--override', JSON.stringify(overrides));
+    const result = await runPy('combo_planner.py', args);
     const fallback = {
       total: 0, available: 0, headQuota: 0, tailQuota: 0,
       warnings: ['尚未生成可用组合：请先跑产线并完成 AI 高光识别。'], combos: [],

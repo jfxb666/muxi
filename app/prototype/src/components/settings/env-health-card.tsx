@@ -27,13 +27,14 @@ export function EnvHealthCard() {
   const [openHelp, setOpenHelp] = useState<string[]>([]);
   const [openSteps, setOpenSteps] = useState<string[]>([]);
 
-  const runCheck = useCallback(async () => {
+  const runCheck = useCallback(async (force = false) => {
     if (!desktop?.envCheck) return;
     setBusy(true);
     setError('');
     setFixMessage('');
     try {
-      setReport(await desktop.envCheck({}));
+      // 挂载时读启动后台那份缓存；只有点「重新检测」才真跑一遍
+      setReport(await desktop.envCheck(force ? { force: true } : {}));
     } catch (cause) {
       setError('这次没检查成功：' + plainJargon(String((cause as Error)?.message ?? cause)) + '。可以点「重新检测」再试一次。');
     } finally {
@@ -73,16 +74,21 @@ export function EnvHealthCard() {
   const summary = report?.summary;
   const problems = (report?.checks ?? []).filter((item) => item.status !== 'pass');
   const passing = (report?.checks ?? []).filter((item) => item.status === 'pass');
+  // 旧版主进程没带 blocking 时退回「所有 fail 都算要修」，不误报「可以出片」
+  const blockingIds = report?.blocking ? new Set(report.blocking) : null;
+  const blocked = blockingIds
+    ? (report?.checks ?? []).filter((item) => blockingIds.has(item.id))
+    : (report?.checks ?? []).filter((item) => item.status === 'fail');
   const checkedAt = report?.generatedAt ? new Date(report.generatedAt) : null;
 
   return (
     <SectionCard
       title="运行环境"
-      desc="出片前先确认这台电脑准备好了：剪映、视频组件、运行环境、目录和磁盘。有一项没过也能看明白问题在哪、点一下就能修。"
+      desc="开机后台看一次就行，结果全应用共用。只有真正跑不了的项会拦住出片，其余只是提醒；想重新看一遍才点「重新检测」。"
       actions={
         <button
           type="button"
-          onClick={() => void runCheck()}
+          onClick={() => void runCheck(true)}
           disabled={!supported || busy}
           className="ui-btn ui-btn--secondary"
           aria-busy={busy}
@@ -106,6 +112,20 @@ export function EnvHealthCard() {
       )}
 
       {error && <p className="text-caption text-status-error">{error}</p>}
+
+      {report && (
+        <div
+          className={`rounded-md border px-snug py-tight text-caption ${
+            blocked.length
+              ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
+              : 'border-status-success/30 bg-status-success/10 text-status-success'
+          }`}
+        >
+          {blocked.length
+            ? `有 ${blocked.length} 项会拦住出片，先修这几项；下面的其他提醒不影响生成。`
+            : '可以出片，下面的提醒不影响生成。'}
+        </div>
+      )}
 
       {report && (
         <>

@@ -109,8 +109,14 @@ const createPipelineService = ({
     return true;
   };
 
-  const run = async (rawSpec) => {
+  const run = async (rawSpec, options = {}) => {
     try {
+      // 密钥只在本次子进程的 env 里注入，用完即弃；不写全局 process.env，也不会被其他子进程继承
+      const childEnv = { ...process.env };
+      const llmKey = options && typeof options.llmKey === 'string' ? options.llmKey.trim() : '';
+      if (llmKey) childEnv.MUXI_LLM_API_KEY = llmKey;
+      else delete childEnv.MUXI_LLM_API_KEY;
+
       // ---- 补齐缺省(在 contract 校验前做,让片尾/草稿目录能用配置兜底;此段无 IO 副作用) ----
       let effective;
       const serviceWarnings = [];
@@ -201,7 +207,7 @@ const createPipelineService = ({
           // cwd 不能是 workDir 本身:产线启动时会整目录重建 workDir,
           // Windows 下进程自己的 cwd 会锁住该目录,rmtree 必报 WinError 32
           cwd: path.dirname(spec.workDir),
-          env: { ...process.env },
+          env: childEnv,
           signal: controller.signal,
           onEvent: (payload) => {
             if (typeof onProgress === 'function') {

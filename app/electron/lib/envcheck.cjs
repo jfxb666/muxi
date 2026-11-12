@@ -183,6 +183,22 @@ const pickJianyingAppsRootScan = (dirNames) => {
 
 const CHECK_STATUSES = new Set(['pass', 'warn', 'fail']);
 
+/**
+ * 真正决定「产线能不能跑」的项。
+ * 剪映装没装 / 剪映版本 / 剪映默认草稿根 / 内置运行时 / 磁盘余量都只是提醒：
+ * 草稿是写文件，剪映可以后装；为这些项拦住「一键出片」是误伤。
+ */
+const BLOCKING_CHECK_IDS = new Set([
+  'ffmpeg',
+  'ffprobe',
+  'python',
+  'python-venv-packages',
+  'dir-material',
+  'dir-ending',
+  'dir-draft',
+  'jianying-draft-custom',
+]);
+
 /** 把任意检测产出归一成 {id, label, status, detail};未知状态一律归 fail(不许默默变绿)。 */
 const classifyCheck = (check) => {
   const source = check && typeof check === 'object' ? check : {};
@@ -678,9 +694,88 @@ const checkEnvironment = async (opts = {}) => {
   return {
     checks,
     summary: summarize(checks),
+    // 只有这些项没过才会拦住生成；其余 fail 仅作提醒
+    blocking: checks.filter((c) => c.status === 'fail' && BLOCKING_CHECK_IDS.has(c.id)).map((c) => c.id),
     generatedAt: new Date().toISOString(),
   };
 };
+
+// ---------------------------------------------------------------------------
+// 体检结果缓存：整进程只跑一次（启动后台），之后各页面 / 生成闸门共享同一份报告。
+// 指纹只取会改变检测结论的配置；force 用于用户主动点「重新检测」。
+// ---------------------------------------------------------------------------
+
+const READINESS_CACHE_FIELDS = [
+  'ffmpegPath', 'ffprobePath', 'pythonPath',
+  'materialDir', 'endingDir', 'draftDir', 'repoRoot',
+];
+
+const readinessFingerprint = (opts) =>
+  READINESS_CACHE_FIELDS.map((key) => `${key}=${String((opts && opts[key]) || '').trim().toLowerCase()}`).join('|');
+
+const getBlockingFailures = (report) =>
+  (Array.isArray(report && report.checks) ? report.checks : []).filter(
+    (check) => check && check.status === 'fail' && BLOCKING_CHECK_IDS.has(check.id),
+  );
+
+const getAdvisoryFailures = (report) =>
+  (Array.isArray(report && report.checks) ? report.checks : []).filter(
+    (check) => check && check.status === 'fail' && !BLOCKING_CHECK_IDS.has(check.id),
+  );
+
+/**
+ * @param {{ttlMs?: number, check?: (opts: object) => Promise<object>}} input
+ * 返回 { get(opts, force), invalidate(), peek() }；并发调用共用同一个 in-flight 检测。
+ */
+// 默认 24 小时 ≈ 应用一次运行期间只检测一次；配置指纹变化、用户主动 force、
+// 一键修复后的复检都会另跑，不会用到过期事实。
+const createEnvProvider = ({ ttlMs = 24 * 60 * 60 * 1000, check = checkEnvironment } = {}) => {
+  let cached = null;
+  let inFlight = null;
+  let generation = 0;
+
+  const execute = (opts) => {
+    const key = readinessFingerprint(opts);
+    if (inFlight && inFlight.key === key) return inFlight.promise;
+    const gen = ++generation;
+    const entry = { key, gen, promise: null };
+    entry.promise = Promise.resolve()
+      .then(() => check(opts))
+      .then((report) => {
+        // force 重跑后，旧的 in-flight 结果不得覆盖新报告
+        if (gen === generation) cached = { key, at: Date.now(), report };
+        return report;
+      })
+      .finally(() => {
+        if (inFlight === entry) inFlight = null;
+      });
+    inFlight = entry;
+    return entry.promise;
+  };
+
+  return {
+    get: (opts = {}, force = false) => {
+      const key = readinessFingerprint(opts);
+      if (!force && cached && cached.key === key && Date.now() - cached.at < ttlMs) {
+        return Promise.resolve(cached.report);
+      }
+      if (force) {
+        cached = null;
+        inFlight = null;
+      }
+      return execute(opts);
+    },
+    invalidate: () => {
+      cached = null;
+      inFlight = null;
+      generation += 1;
+    },
+    peek: () => (cached && Date.now() - cached.at < ttlMs ? cached.report : null),
+  };
+};
+
+/** 全进程唯一实例：main.cjs 启动预热与各 IPC 路由共用，避免四处各跑一遍 */
+const envProvider = createEnvProvider({ check: checkEnvironment });
 
 module.exports = {
   parseFfmpegVersionLine,
@@ -689,6 +784,11 @@ module.exports = {
   summarize,
   decorateFixes,
   checkEnvironment,
+  BLOCKING_CHECK_IDS,
+  getBlockingFailures,
+  getAdvisoryFailures,
+  createEnvProvider,
+  envProvider,
   FIX_GUIDES,
   _internals,
 };

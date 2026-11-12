@@ -98,26 +98,36 @@ export function PipelineRun({
   /* openPath 打不开目录时的轻提示(不弹窗,组件内消化) */
   const [openError, setOpenError] = useState('');
   const startedAtRef = useRef(0);
+  const lastProgressRef = useRef<ProgressState | null>(null);
 
   /* 订阅产线进度事件,组件卸载时退订(与导入页探测订阅同一写法) */
   useEffect(() => {
     if (!desktop?.onProgress) return undefined;
     return desktop.onProgress((event) => {
       if (event.task !== 'pipeline') return;
-      setProgress({
+      const next: ProgressState = {
         percent: event.percent,
         label: pipelineStepPlain(event.pipelineTask),
         current: event.current ?? 0,
         total: event.total ?? 0,
-      });
+      };
+      // 产线进度事件很密：值没变就不 setState，避免整页反复重渲染
+      const prev = lastProgressRef.current;
+      if (!prev || prev.percent !== next.percent || prev.label !== next.label
+          || prev.current !== next.current || prev.total !== next.total) {
+        lastProgressRef.current = next;
+        setProgress(next);
+      }
       /* 剩余时间:有过 8% 才估,估出来的量级按 30 秒取整,不给假精度 */
       const elapsed = (Date.now() - startedAtRef.current) / 1000;
+      let nextRemain = '';
       if (event.percent >= 8 && event.percent < 100 && elapsed > 2) {
         const remain = (elapsed / event.percent) * (100 - event.percent);
-        setRemainText(formatRemain(Math.round(remain / 30) * 30 || Math.round(remain)));
-      } else if (event.percent < 8) {
-        setRemainText('');
+        nextRemain = formatRemain(Math.round(remain / 30) * 30 || Math.round(remain));
+      } else if (event.percent >= 8) {
+        return; // 刚起步或已收尾，沿用上次的估算
       }
+      setRemainText((current) => (current === nextRemain ? current : nextRemain));
     });
   }, []);
 
@@ -145,6 +155,7 @@ export function PipelineRun({
     setOpenError('');
     setRemainText('');
     startedAtRef.current = Date.now();
+    lastProgressRef.current = null;
     setProgress({ percent: 0, label: '准备开始', current: 0, total: 0 });
     try {
       const runResult = await desktop.pipelineRun(spec);

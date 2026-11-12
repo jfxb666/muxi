@@ -13,6 +13,25 @@ const envfix = require('../envfix.cjs');
 const { buildSpecOverrides } = require('../project-config.cjs');
 
 /**
+ * 渲染层允许传进产线的字段白名单。
+ * workDir 绝不放行：产线启动时会 shutil.rmtree(work)，任意路径会造成任意目录删除；
+ * 未知字段（含可能的 API Key）也不落 spec.json。参数中心覆盖项由主进程单独注入。
+ */
+const IPC_SPEC_FIELDS = [
+  'jobId', 'draftName', 'materialDir', 'endingDir', 'draftOutputDir',
+  'timelineCount', 'minTotal', 'maxTotal', 'orientation',
+  'templateVideo', 'head_template', 'tail_template', 'video_speed', 'legacySplit',
+];
+
+const pickSpecFields = (payload) => {
+  const out = {};
+  for (const field of IPC_SPEC_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(payload, field)) out[field] = payload[field];
+  }
+  return out;
+};
+
+/**
  * @param {{
  *   ipcMain: Pick<import('electron').IpcMain, 'handle'>,
  *   getStore: () => { get: () => any },
@@ -49,31 +68,56 @@ const registerPipelineRoutes = ({
     };
   };
 
+  /** 能自动修的阻塞项静默修一轮；修完只重检一次，不再反复弹给用户 */
+  const autoHeal = async (initialReport) => {
+    const fixable = envcheck.getBlockingFailures(initialReport)
+      .filter((check) => check.fix && check.fix.kind === 'auto');
+    if (!fixable.length) return initialReport;
+    let changed = false;
+    for (const check of fixable) {
+      // 每项重取配置：前一项的修复可能改了 ffmpeg/python 路径
+      const result = envfix.applyFix({
+        checkId: check.id, check, opts: envOptions(), store: getStore(), repoRoot,
+      });
+      if (result.ok) changed = true;
+    }
+    if (!changed) return initialReport;
+    envcheck.envProvider.invalidate();
+    return envcheck.envProvider.get(envOptions());
+  };
+
   ipcMain.handle('desktop:pipeline-run', async (event, payload) => {
     setCurrentSender(event.sender);
     const spec = payload && typeof payload === 'object' ? payload : {};
-    const { allowUnready, ...cleanSpec } = spec;
-    // 生成闸门:环境没就绪先拦住,并把体检报告一起返回(UI 直接出修复按钮);
-    // 用户看过报告后可以显式 allowUnready 再试一次。
-    if (allowUnready !== true) {
-      const report = await envcheck.checkEnvironment(envOptions());
-      if (report.summary.fail > 0) {
-        const failed = report.checks.filter((check) => check.status === 'fail');
+    const allowUnready = spec.allowUnready === true;
+    let advisoryWarnings = [];
+    // 闸门只读共享缓存且只拦「真跑不了」的项；剪映未装/版本/磁盘等只提醒不拦。
+    if (!allowUnready) {
+      let report = await envcheck.envProvider.get(envOptions());
+      report = await autoHeal(report);
+      const blocking = envcheck.getBlockingFailures(report);
+      if (blocking.length) {
         return {
           ok: false,
           stage: 'env',
           gate: 'env',
-          error: `运行环境还没就绪: ${failed.map((check) => check.label).join('、')}`,
+          error: `运行环境还没就绪: ${blocking.map((check) => check.label).join('、')}`,
           envReport: report,
         };
       }
+      advisoryWarnings = envcheck.getAdvisoryFailures(report)
+        .map((check) => `${check.label}：${check.detail || '不影响生成'}`);
     }
     // 参数中心是唯一来源：同名参数以设置为准，表单只提供路径/剧名等工程字段
     const overrides = buildSpecOverrides(getStore().get().project || {});
-    // Key 只在本进程内存注入 spawn env，不写 spec.json / project.json / 日志 / 快照
-    const key = readLlmKey();
-    if (key) process.env.MUXI_LLM_API_KEY = key;
-    return pipelineService.run({ ...cleanSpec, ...overrides });
+    // Key 只在本次 spawn 的 env 里注入，不写全局 process.env / spec.json / 日志 / 快照
+    const llmKey = readLlmKey();
+    const result = await pipelineService.run({ ...pickSpecFields(spec), ...overrides }, { llmKey });
+    if (!advisoryWarnings.length || !result || typeof result !== 'object') return result;
+    return {
+      ...result,
+      warnings: [...advisoryWarnings, ...(Array.isArray(result.warnings) ? result.warnings : [])],
+    };
   });
 
   ipcMain.handle('desktop:pipeline-cancel', () => pipelineService.cancel());
@@ -160,12 +204,10 @@ const registerPipelineRoutes = ({
     });
   });
 
+  // 检测参数只从配置取（渲染层不许覆盖 ffmpeg/python 路径）；
+  // 默认读共享缓存秒回，只有用户主动点「重新检测」传 force 才真跑一遍。
   ipcMain.handle('desktop:env-check', (_event, opts) =>
-    envcheck.checkEnvironment({
-      ...envOptions(),
-      ...(opts && typeof opts === 'object' ? opts : {}),
-      repoRoot,
-    }),
+    envcheck.envProvider.get(envOptions(), Boolean(opts && opts.force === true)),
   );
 
   // 一键修复(环境自愈):只做安全动作(建目录 / 改回自带路径),其余回指引;
@@ -174,15 +216,12 @@ const registerPipelineRoutes = ({
     const input = payload && typeof payload === 'object' ? payload : {};
     const checkId = typeof input.checkId === 'string' ? input.checkId.trim() : '';
     if (!checkId) return { ok: false, message: '缺少检测项,先重新检测' };
-    const opts = {
-      ...envOptions(),
-      ...(input.opts && typeof input.opts === 'object' ? input.opts : {}),
-      repoRoot,
-    };
-    const before = await envcheck.checkEnvironment(opts);
+    const opts = { ...envOptions(), repoRoot };
+    const before = await envcheck.envProvider.get(opts);
     const check = before.checks.find((item) => item.id === checkId);
     const result = envfix.applyFix({ checkId, check, opts, store: getStore(), repoRoot });
-    const envReport = result.ok ? await envcheck.checkEnvironment(opts) : before;
+    // 修复成功后才复检一次；失败直接回缓存报告，不做无意义的全量重跑
+    const envReport = result.ok ? await envcheck.envProvider.get(envOptions(), true) : before;
     return { ...result, checkId, envReport };
   });
 

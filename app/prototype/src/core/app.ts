@@ -110,14 +110,18 @@ export const App: AppInterface = {
 
   renderError(error: Error) {
     const app = document.getElementById('root');
-    if (app) {
-      app.innerHTML = `
-        <div class="p-8 text-center">
-          <div class="text-red-500 font-bold mb-2">Error</div>
-          <div class="text-gray-600">${error.message}</div>
-        </div>
-      `;
-    }
+    if (!app) return;
+    // 用 textContent 而非 innerHTML：错误消息可能带主进程回显内容，不能当 HTML 解析
+    const box = document.createElement('div');
+    box.className = 'p-8 text-center';
+    const title = document.createElement('div');
+    title.className = 'text-red-500 font-bold mb-2';
+    title.textContent = 'Error';
+    const detail = document.createElement('div');
+    detail.className = 'text-gray-600';
+    detail.textContent = error.message;
+    box.append(title, detail);
+    app.replaceChildren(box);
   },
 };
 

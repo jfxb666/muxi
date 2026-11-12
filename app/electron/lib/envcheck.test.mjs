@@ -15,6 +15,9 @@ const {
   classifyCheck,
   summarize,
   checkEnvironment,
+  createEnvProvider,
+  getBlockingFailures,
+  getAdvisoryFailures,
   _internals,
 } = envcheck;
 
@@ -352,5 +355,71 @@ describe('checkEnvironment(真实环境冒烟,不 mock)', () => {
     );
     assert.ok(['pass', 'warn', 'fail'].includes(report.summary.worst));
     assert.ok(!Number.isNaN(Date.parse(report.generatedAt)));
+    assert.ok(Array.isArray(report.blocking));
+  });
+});
+
+describe('createEnvProvider: 每次运行只体检一次', () => {
+  const fakeCheck = (calls) => async () => {
+    calls.n += 1;
+    return {
+      checks: [],
+      summary: { pass: 0, warn: 0, fail: 0, worst: 'pass' },
+      blocking: [],
+      generatedAt: new Date().toISOString(),
+    };
+  };
+
+  it('同一指纹连续调用只跑一次，返回同一份报告', async () => {
+    const calls = { n: 0 };
+    const provider = createEnvProvider({ check: fakeCheck(calls) });
+    const first = await provider.get({ materialDir: 'D:\\a' });
+    const second = await provider.get({ materialDir: 'D:\\a' });
+    assert.equal(calls.n, 1);
+    assert.equal(first, second);
+  });
+
+  it('并发调用共用一个 in-flight 检测', async () => {
+    const calls = { n: 0 };
+    const provider = createEnvProvider({ check: fakeCheck(calls) });
+    const [a, b] = await Promise.all([
+      provider.get({ materialDir: 'D:\\a' }),
+      provider.get({ materialDir: 'D:\\a' }),
+    ]);
+    assert.equal(calls.n, 1);
+    assert.equal(a, b);
+  });
+
+  it('配置指纹变化 / force / invalidate 都会重新检测', async () => {
+    const calls = { n: 0 };
+    const provider = createEnvProvider({ check: fakeCheck(calls) });
+    await provider.get({ materialDir: 'D:\\a' });
+    await provider.get({ materialDir: 'D:\\b' });
+    assert.equal(calls.n, 2);
+    await provider.get({ materialDir: 'D:\\b' }, true);
+    assert.equal(calls.n, 3);
+    provider.invalidate();
+    await provider.get({ materialDir: 'D:\\b' });
+    assert.equal(calls.n, 4);
+    assert.ok(provider.peek());
+  });
+});
+
+describe('分级: 只有阻塞项会拦住生成', () => {
+  it('剪映未装 / 剪映版本 / 磁盘 都是提醒，不算阻塞', () => {
+    const report = { checks: [
+      { id: 'jianying', status: 'fail' },
+      { id: 'jianying-version', status: 'fail' },
+      { id: 'jianying-draft-root', status: 'fail' },
+      { id: 'disk', status: 'fail' },
+      { id: 'runtime-portable', status: 'warn' },
+      { id: 'ffmpeg', status: 'fail' },
+      { id: 'python', status: 'warn' },
+      { id: 'dir-material', status: 'fail' },
+    ] };
+    assert.deepEqual(getBlockingFailures(report).map((c) => c.id), ['ffmpeg', 'dir-material']);
+    assert.deepEqual(getAdvisoryFailures(report).map((c) => c.id), [
+      'jianying', 'jianying-version', 'jianying-draft-root', 'disk',
+    ]);
   });
 });

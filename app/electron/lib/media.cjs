@@ -63,9 +63,17 @@ const fileExists = (target) => {
  * 1) 配置里手动指定的路径优先；2) 否则走 PATH（where/which）。
  * 不写死任何安装目录。
  */
+// 探测要跑 where/which + 两次 -version（spawnSync 各带 5–8s 超时），
+// 过去在 probe / preflight / 每次生成里反复同步阻塞主进程。按手动路径做指纹缓存，
+// 用户在设置里改了路径指纹自然变化，缓存立即失效。
+let ffmpegCache = { key: '', value: null };
+const clearFfmpegCache = () => { ffmpegCache = { key: '', value: null }; };
+
 const detectFfmpeg = (config) => {
   const manualFfmpeg = (config && config.ffmpeg && config.ffmpeg.ffmpegPath) || '';
   const manualFfprobe = (config && config.ffmpeg && config.ffmpeg.ffprobePath) || '';
+  const key = `${manualFfmpeg}|${manualFfprobe}`;
+  if (ffmpegCache.value && ffmpegCache.key === key) return ffmpegCache.value;
 
   const manualFfmpegOk = fileExists(manualFfmpeg);
   const ffmpegPath = manualFfmpegOk ? manualFfmpeg : findOnPath('ffmpeg');
@@ -83,7 +91,7 @@ const detectFfmpeg = (config) => {
   const ffmpegVersion = ffmpegPath ? readVersion(ffmpegPath) : '';
   const ffprobeVersion = ffprobePath ? readVersion(ffprobePath) : '';
 
-  return {
+  const result = {
     ffmpeg: {
       found: Boolean(ffmpegPath),
       path: ffmpegPath,
@@ -97,6 +105,8 @@ const detectFfmpeg = (config) => {
     ready: Boolean(ffmpegPath && ffprobePath),
     source: manualFfmpegOk ? 'manual' : ffmpegPath ? 'path' : 'missing',
   };
+  ffmpegCache = { key, value: result };
+  return result;
 };
 
 const toNumber = (value) => {
@@ -323,6 +333,7 @@ module.exports = {
   VIDEO_EXTENSIONS,
   isVideoFile,
   detectFfmpeg,
+  clearFfmpegCache,
   probeVideo,
   listEpisodes,
   checkDirectory,

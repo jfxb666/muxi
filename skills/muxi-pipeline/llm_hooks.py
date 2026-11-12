@@ -11,7 +11,8 @@
 产物（workDir 下）：
   ai_highlight.json   {provider_id, prompt_hash, points:[...]}
   ai_narration.json   {style_id, items:[{point_id,text}]}
-  ai_status.json      {used, cache_hit, reason, warnings[]}
+  ai_status.json      {used, cache_hit, reason, warnings[], batches_total,
+                       batches_cached, batches_called, episodes[]}
 
 纯标准库（urllib），不引入第三方依赖；始终 exit 0，产线永不因 AI 失败而中断。
 """
@@ -339,6 +340,7 @@ def main(argv=None) -> int:
             "used": False, "cache_hit": False,
             "reason": "subs_abs.tsv 不存在或无有效台词，请先运行 OCR 与 merge 步骤。",
             "warnings": ["无台词数据"],
+            "batches_total": 0, "batches_cached": 0, "batches_called": 0, "episodes": [],
         }, "")
         return 0
 
@@ -346,41 +348,51 @@ def main(argv=None) -> int:
     episodes_per_batch = max(1, int(float(cfg.get("llmBatchEpisodes") or 8)))
     batches = build_batches(rows, episodes_per_batch)
     system, sample_user = make_prompt(batches[0], cfg)
-    digest_src = (subs_path.read_bytes() if subs_path.exists() else b"") + json.dumps({
+    # 整份策略指纹：台词指纹下沉到每批 batch_md5，改一句台词只失效该批，改策略才全批失效。
+    digest_src = json.dumps({
         k: cfg.get(k) for k in sorted(FALLBACK_CONFIG)
     }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8") + system.encode("utf-8")
     prompt_hash = hashlib.sha256(digest_src).hexdigest()[:16]
     cache_dir = work / "ai_cache"
-    cache_file = cache_dir / ("%s_%s.json" % (hashlib.md5(str(subs_path).encode("utf-8")).hexdigest()[:8], prompt_hash))
 
+    batches_total = len(batches)
+    all_episodes = sorted({r["episode"] for r in rows})
     warnings: list[str] = []
     if not bool(cfg.get("llmEnabled", True)):
         points = rule_candidates(rows, cfg)
         write_outputs(work, points, cfg, {
             "used": False, "cache_hit": False, "warnings": warnings,
             "reason": "设置中已关闭 AI 语义分析，使用本地规则候选（未调用模型）。",
+            "batches_total": batches_total, "batches_cached": 0,
+            "batches_called": 0, "episodes": all_episodes,
         }, prompt_hash)
         return 0
 
-    if cache_file.exists():
-        try:
-            with open(cache_file, encoding="utf-8") as fp:
-                cached = json.load(fp) or {}
-            points = cached.get("points") or []
-            if points:
-                write_outputs(work, points, cfg, {
-                    "used": bool(cached.get("used", True)), "cache_hit": True, "warnings": warnings,
-                    "reason": "命中本地缓存（%s），本次 0 次模型调用。" % prompt_hash,
-                }, prompt_hash)
-                return 0
-        except (OSError, ValueError):
-            pass
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
 
     collected: list[dict] = []
     failures: list[str] = []
     used = False
+    batches_cached = 0
+    batches_called = 0
     for i, batch in enumerate(batches, 1):
         sys_msg, user_msg = make_prompt(batch, cfg)
+        lines = "\n".join("[%d] 第%d集 | %s" % (r["idx"], r["episode"], r["text"][:120]) for r in batch)
+        batch_md5 = hashlib.md5((lines + sys_msg).encode("utf-8")).hexdigest()
+        cache_path = cache_dir / ("batch_%s_%s.json" % (prompt_hash, batch_md5))
+        if cache_path.exists():
+            try:
+                with open(cache_path, encoding="utf-8") as fp:
+                    cached_points = (json.load(fp) or {}).get("points") or []
+                collected.extend(cached_points)
+                used = True
+                batches_cached += 1
+                continue
+            except (OSError, ValueError):
+                pass
         try:
             try:
                 raw = call_api(cfg, sys_msg, user_msg, json_format=True)
@@ -394,9 +406,19 @@ def main(argv=None) -> int:
             pts = points_from_model(raw.get("points") if isinstance(raw, dict) else raw, rows, cfg)
             collected.extend(pts)
             used = True
+            batches_called += 1
+            try:
+                with open(cache_path, "w", encoding="utf-8") as fp:
+                    json.dump({"points": pts}, fp, ensure_ascii=False)
+            except OSError:
+                warnings.append("本地缓存写入失败（不影响本次结果）")
         except Exception as exc:  # 单批失败不影响其它批，最终如实汇总
             failures.append("第 %d/%d 批：%s" % (i, len(batches), str(exc)[:160]))
 
+    stats = {
+        "batches_total": batches_total, "batches_cached": batches_cached,
+        "batches_called": batches_called, "episodes": all_episodes,
+    }
     if failures:
         warnings.extend(failures)
     if not collected and not used:
@@ -405,6 +427,7 @@ def main(argv=None) -> int:
             "used": False, "cache_hit": False, "warnings": warnings,
             "reason": "未使用 LLM（%s），已回退本地规则候选；可在设置中填接口地址、模型名与 API Key 后重试。"
                       % (failures[0] if failures else "模型未返回候选"),
+            **stats,
         }, prompt_hash)
         return 0
 
@@ -416,18 +439,18 @@ def main(argv=None) -> int:
             best[p["point_id"]] = p
     points = sorted(best.values(), key=lambda p: p["start_ms"])
 
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        with open(cache_file, "w", encoding="utf-8") as fp:
-            json.dump({"used": used, "points": points}, fp, ensure_ascii=False)
-    except OSError:
-        warnings.append("本地缓存写入失败（不影响本次结果）")
-
-    reason = "分析完成：%d 个标记点，语言 %s，%d 批。" % (len(points), language, len(batches))
+    cache_hit = batches_cached == batches_total and batches_total > 0
+    if cache_hit:
+        reason = "命中本地缓存，复用 %d 批缓存，本次 0 次模型调用。" % batches_cached
+    elif batches_cached > 0:
+        reason = "复用 %d 批缓存，新分析 %d 批" % (batches_cached, batches_called)
+    else:
+        reason = "分析完成：%d 个标记点，语言 %s，%d 批。" % (len(points), language, len(batches))
     if failures:
         reason += " 其中 %d 批失败，已保留成功批次。" % len(failures)
     write_outputs(work, points, cfg, {
-        "used": used, "cache_hit": False, "reason": reason, "warnings": warnings,
+        "used": used, "cache_hit": cache_hit, "reason": reason, "warnings": warnings,
+        **stats,
     }, prompt_hash)
     return 0
 

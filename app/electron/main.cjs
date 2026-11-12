@@ -84,7 +84,7 @@ const runStartupEnvCheck = () => {
   const config = getStore().get() || {};
   const paths = config.paths || {};
   const ffmpeg = config.ffmpeg || {};
-  return envcheck.checkEnvironment({
+  return envcheck.envProvider.get({
     ffmpegPath: ffmpeg.ffmpegPath || '',
     ffprobePath: ffmpeg.ffprobePath || '',
     pythonPath: (config.pipeline && config.pipeline.pythonPath) || '',

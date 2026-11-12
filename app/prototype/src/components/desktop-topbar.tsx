@@ -26,11 +26,14 @@ type EnvState =
   | { kind: 'error' }
   | { kind: 'report'; report: DesktopEnvCheckReport };
 
+/** 只有真正会拦住生成的项才亮红；剪映版本/磁盘等提醒不改变状态灯 */
+function envBlockingCount(report: DesktopEnvCheckReport) {
+  return report.blocking?.length ?? report.checks.filter((c) => c.status === 'fail').length;
+}
+
 function envSentence(report: DesktopEnvCheckReport) {
-  const { fail, warn, worst } = report.summary;
-  if (worst === 'fail') return `${fail} 项环境要修`;
-  if (worst === 'warn') return `${warn} 项环境待确认`;
-  return '环境正常';
+  const count = envBlockingCount(report);
+  return count > 0 ? `${count} 项要修` : '可以出片';
 }
 
 function NeutralDot() {
@@ -129,13 +132,13 @@ export function DesktopTopbar({ current }: DesktopTopbarProps) {
           >
             {env.kind === 'report' ? (
               <>
-                <StatusDot status={env.report.summary.worst} />
+                <StatusDot status={envBlockingCount(env.report) > 0 ? 'fail' : 'pass'} />
                 <span>{envSentence(env.report)}</span>
               </>
             ) : env.kind === 'error' ? (
               <>
                 <NeutralDot />
-                <span>体检没跑完</span>
+                <span>环境状态没读到</span>
               </>
             ) : env.kind === 'preview' ? (
               <>
@@ -145,7 +148,7 @@ export function DesktopTopbar({ current }: DesktopTopbarProps) {
             ) : (
               <>
                 <NeutralDot />
-                <span>正在体检…</span>
+                <span>正在准备…</span>
               </>
             )}
           </button>

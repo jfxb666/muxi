@@ -32,6 +32,19 @@ FALLBACK_CONFIG = {
     "firstEpisodeExtra": 3, "maxOverlapPct": 65,
 }
 
+# --override 允许临时覆盖的键；其余一律忽略（不落盘）。
+# preferMode 不参与 build_combos，收进白名单会造成「改了没反应」的假生效，故不收。
+# timelineCount 是参数中心的成片数量，映射到 customQuantity 才真的影响预估。
+OVERRIDE_KEYS = frozenset({
+    "timelineCount", "customQuantity", "quantityMode",
+    "minTotal", "maxTotal", "headRangeEpisodes", "headSharePct",
+    "openPerHead", "endMatch", "avoidSimilar", "firstEpisodeExtra",
+})
+ENUM_OVERRIDES = {
+    "quantityMode": ("custom", "max"),
+    "endMatch": ("smart", "nearest"),
+}
+
 
 def load_config(config_path: Path, work: Path) -> dict:
     cfg = dict(FALLBACK_CONFIG)
@@ -286,13 +299,57 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default="", help="参数中心 project.json")
     ap.add_argument("--estimate", action="store_true", help="只写预估结果")
     ap.add_argument("--plan", action="store_true", help="写产线修正指令")
+    ap.add_argument("--override", default="", help="临时参数覆盖（JSON 字符串，不落盘）")
     args = ap.parse_args(argv)
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     cfg = load_config(Path(args.config) if args.config else None, work)
+
+    override_warnings: list[str] = []
+    if args.override:
+        try:
+            overrides = json.loads(args.override)
+        except (ValueError, TypeError):
+            override_warnings.append("覆盖参数解析失败，已忽略：不是合法 JSON")
+        else:
+            if not isinstance(overrides, dict):
+                override_warnings.append("覆盖参数解析失败，已忽略：不是对象")
+            else:
+                alias_quantity = False
+                for key, value in overrides.items():
+                    if key not in OVERRIDE_KEYS:
+                        override_warnings.append("已忽略未知覆盖键: %s" % key)
+                        continue
+                    default = FALLBACK_CONFIG.get(key, 0)  # timelineCount 不在兜底表，按数字处理
+                    if isinstance(default, bool):
+                        ok = isinstance(value, bool)
+                    elif isinstance(default, (int, float)):
+                        ok = False
+                        if isinstance(value, (int, float)) and not isinstance(value, bool):
+                            try:
+                                num = float(value)
+                                ok = (math.isfinite(num) and num >= 0
+                                      and (key != "headSharePct" or num <= 100))
+                            except (OverflowError, ValueError):
+                                pass
+                    else:
+                        allowed = ENUM_OVERRIDES.get(key)
+                        ok = isinstance(value, str) and (allowed is None or value in allowed)
+                    if not ok:
+                        override_warnings.append("已忽略非法覆盖值: %s" % key)
+                        continue
+                    if key == "timelineCount":
+                        cfg["customQuantity"] = value
+                        alias_quantity = True
+                    else:
+                        cfg[key] = value
+                if alias_quantity and "quantityMode" not in overrides:
+                    cfg["quantityMode"] = "custom"
+
     points = load_points(work)
     result = build_combos(cfg, points)
+    result["warnings"].extend(override_warnings)
 
     estimate = {k: result[k] for k in
                 ("total", "available", "head_quota", "tail_quota", "warnings", "combos")}
