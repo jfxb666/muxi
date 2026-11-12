@@ -7,7 +7,7 @@
  * 保证选新剧 / 换演示集后旧工程的点、预览、导出态全部清空。
  */
 import { create } from 'zustand';
-import type { MaterialTagsResult } from '../desktop/bridge';
+import type { AiPoint, MaterialTagsResult } from '../desktop/bridge';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
@@ -24,6 +24,14 @@ interface OneclickProjectState {
   analyzing: boolean;
   /** 最近一次 ai-analyze 结果:增量三态提示与「分析剩余 M 批」的数据来源 */
   analyzeResult: AiAnalyzeBatches | null;
+  /** 阶段 2 点级工作集:真实工程 = getAiPoints / 点级 IPC 回传;演示集恒空(不落盘) */
+  points: AiPoint[];
+  /** 时间轴当前集号(1 起;0 = 未选) */
+  activeEpisode: number;
+  /** 打点工具:时间轴空白点击按该类型加默认 span 点 */
+  markType: AiPoint['type'];
+  /** 点详情当前选中 point_id('' = 未选) */
+  selectedPointId: string;
 }
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
@@ -32,6 +40,10 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   demoId: '',
   analyzing: false,
   analyzeResult: null,
+  points: [],
+  activeEpisode: 0,
+  markType: 'highlight',
+  selectedPointId: '',
 };
 
 /** 工程标识:选中素材目录时由 loadProject 一次写入 */
@@ -54,6 +66,12 @@ export interface OneclickStoreState extends OneclickProjectState {
   applyDemo: (demo: DemoDataset, materialDir: string) => void;
   setAnalyzing: (analyzing: boolean) => void;
   setAnalyzeResult: (analyzeResult: AiAnalyzeBatches | null) => void;
+  /** 点级列表整体写入(getAiPoints / 点级 IPC 回传;演示集不写) */
+  setPoints: (points: AiPoint[]) => void;
+  /** 切集:清空选中,保留打点工具 */
+  setActiveEpisode: (activeEpisode: number) => void;
+  setMarkType: (markType: AiPoint['type']) => void;
+  setSelectedPoint: (selectedPointId: string) => void;
 }
 
 export const useOneclickStore = create<OneclickStoreState>((set) => ({
@@ -74,4 +92,8 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
     }),
   setAnalyzing: (analyzing) => set({ analyzing }),
   setAnalyzeResult: (analyzeResult) => set({ analyzeResult }),
+  setPoints: (points) => set({ points }),
+  setActiveEpisode: (activeEpisode) => set({ activeEpisode, selectedPointId: '' }),
+  setMarkType: (markType) => set({ markType }),
+  setSelectedPoint: (selectedPointId) => set({ selectedPointId }),
 }));
