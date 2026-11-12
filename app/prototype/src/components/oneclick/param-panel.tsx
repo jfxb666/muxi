@@ -11,6 +11,7 @@ import { debouncedEstimate, filterOverrides, maxModeDisablesCount } from '../../
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings/project-config';
 import { AiConfigModal } from './ai-config-modal';
+import { StylePresetCards } from './style-preset-cards';
 import { EstimateBar } from './estimate-bar';
 import { EmptyState } from '../ui/empty-state';
 
@@ -124,6 +125,8 @@ export function ParamPanel() {
       <SectionCard title="组合预估" desc="改动即时预估,保存后写回工程参数。">
         <EstimateBar />
       </SectionCard>
+
+      <StylePresetCards api={api} />
 
       <SectionCard title="顺剪工程规则" actions={actions}>
         <div className="flex flex-col gap-base">
