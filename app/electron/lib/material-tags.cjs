@@ -45,6 +45,14 @@ function buildMaterialTags(subsRows, points, probeMap = {}) {
   for (const row of subs) {
     if (row && Number.isFinite(row.episode)) episodeSet.add(row.episode);
   }
+  // 分集全集 = 台词行 ∪ probe 清单:无台词但有片源的分集(及其打点位)不再静默不可见;
+  // 这类分集 durationSec 取 probeMap、无打点即空数组(键由 readProbeMap 归一为正整数)。
+  if (probeMap && typeof probeMap === 'object' && !Array.isArray(probeMap)) {
+    for (const key of Object.keys(probeMap)) {
+      const ep = Number(key);
+      if (Number.isFinite(ep)) episodeSet.add(Math.trunc(ep));
+    }
+  }
   const episodes = [...episodeSet].sort((a, b) => a - b);
 
   const buckets = new Map();

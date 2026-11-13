@@ -83,6 +83,53 @@ test('拆分后注册的频道集合与基准 43 频道完全一致', () => {
   assert.equal(calls.on.length, 2);
 });
 
+test('media-routes: adopt===false 只探测列举不改写 materialRoot,缺省维持现状', async () => {
+  const os = require('node:os');
+  const fs = require('node:fs');
+  const nodePath = require('node:path');
+  const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'muxi-adopt-'));
+  try {
+    fs.writeFileSync(nodePath.join(tmp, 'EP01.mp4'), 'x');
+    const handlers = new Map();
+    const recordingIpcMain = { handle: (channel, fn) => handlers.set(channel, fn), on: () => {} };
+    let config = { paths: { materialRoot: 'KEEP' } };
+    const getStore = () => ({
+      get: () => config,
+      patch: (p) => {
+        config = { ...config, ...p, paths: { ...config.paths, ...(p.paths || {}) } };
+      },
+    });
+    require('../lib/ipc/media-routes.cjs').registerMediaRoutes({
+      ipcMain: recordingIpcMain, dialog: {}, shell: {}, getMainWindow: () => null,
+      getStore, collectMediaRoots: () => [], sendProgress: () => {},
+    });
+
+    // legacy 字符串入参 = 现状:成功即回写
+    const legacy = await handlers.get('desktop:list-episodes')(null, tmp);
+    assert.equal(legacy.ok, true);
+    assert.equal(config.paths.materialRoot, tmp);
+
+    // 新契约 adopt:false:只列举,materialRoot 不动
+    const skipped = await handlers.get('desktop:list-episodes')(null, { path: tmp, adopt: false });
+    assert.equal(skipped.ok, true);
+    assert.equal(config.paths.materialRoot, tmp);
+
+    // probe-directory adopt:false:跳过 applyProbeRoot(ffprobe 指到 node.exe,探测失败不影响断言)
+    config = { paths: { materialRoot: 'KEEP' }, ffmpeg: { ffmpegPath: process.execPath, ffprobePath: process.execPath } };
+    const probed = await handlers.get('desktop:probe-directory')({ sender: null }, { path: tmp, adopt: false });
+    assert.equal(probed.ok, true);
+    assert.equal(probed.episodes.length, 1);
+    assert.equal(config.paths.materialRoot, 'KEEP');
+
+    // adopt 缺省(对象入参)= 现状:回写真实 dir
+    const defaulted = await handlers.get('desktop:probe-directory')({ sender: null }, { path: tmp });
+    assert.equal(defaulted.ok, true);
+    assert.equal(config.paths.materialRoot, tmp);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('media-protocol-handler 不注册任何 ipcMain 频道(走 protocol.handle)', () => {
   const { api, calls } = fakeIpcMain();
   require('../lib/ipc/media-protocol-handler.cjs').registerMediaProtocol({

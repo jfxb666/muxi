@@ -12,7 +12,7 @@ const {
   buildMediaUrl,
   isAllowedMediaPath,
 } = require('../media-protocol.cjs');
-const { applyProbeRoot } = require('../media-root.cjs');
+const { applyProbeRoot, resolveProbeTarget } = require('../media-root.cjs');
 
 // 媒体域路由:目录/文件选择、剧集列举、ffmpeg 配置、探针、media-url 白名单、打开路径。
 // deps 显式注入,不引 electron 副作用;白名单校验与进度上报原样保留。
@@ -56,9 +56,12 @@ const registerMediaRoutes = ({
     return { canceled: false, path: result.filePaths[0] };
   });
 
-  ipcMain.handle('desktop:list-episodes', (_event, dir) => {
+  ipcMain.handle('desktop:list-episodes', (_event, payload) => {
+    const { dir, adopt } = resolveProbeTarget(payload);
     const result = listEpisodes(dir);
-    if (result.ok) {
+    // adopt === false(设置抽屉重绑探测):只列举,不改写 materialRoot,避免把当前
+    // 工程的片源目录挤出 media:// 白名单;缺省/true 维持现状(legacy 导入页零变化)。
+    if (result.ok && adopt !== false) {
       getStore().patch({ paths: { materialRoot: result.dir } });
     }
     return result;
@@ -105,7 +108,8 @@ const registerMediaRoutes = ({
     return probe;
   });
 
-  ipcMain.handle('desktop:probe-directory', async (event, dir) => {
+  ipcMain.handle('desktop:probe-directory', async (event, payload) => {
+    const { dir, adopt } = resolveProbeTarget(payload);
     const status = detectFfmpeg(getStore().get());
     const listed = listEpisodes(dir);
     if (!listed.ok) return { ...listed, probes: [] };
@@ -116,8 +120,11 @@ const registerMediaRoutes = ({
     // 成功路径才登记素材根:media:// 白名单四个根默认全空,不回写的话
     // desktop:media-url 一律 empty-roots,导入页拿不到可播放的片源。
     // 只认主进程 listEpisodes 返回的真实 dir,绝不从渲染层入参放宽白名单。
-    const rootPatch = applyProbeRoot(getStore().get(), listed);
-    if (rootPatch) getStore().patch(rootPatch);
+    // adopt === false(设置抽屉重绑探测):跳过回写,不动当前工程白名单。
+    if (adopt !== false) {
+      const rootPatch = applyProbeRoot(getStore().get(), listed);
+      if (rootPatch) getStore().patch(rootPatch);
+    }
 
     const total = listed.episodes.length;
     const probes = [];

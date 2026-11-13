@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { applyProbeRoot } = require('./media-root.cjs');
+const { applyProbeRoot, resolveProbeTarget } = require('./media-root.cjs');
 const { isAllowedMediaPath } = require('./media-protocol.cjs');
 
 /** 与当前进程同盘符的绝对路径(白名单 drive-mismatch 校验用) */
@@ -36,6 +36,25 @@ describe('applyProbeRoot:只用主进程列出的真实目录回写,不造根', 
     assert.equal(applyProbeRoot({}, { ok: true, dir: '   ' }), null);
     assert.equal(applyProbeRoot({}, null), null);
     assert.equal(applyProbeRoot(null, { ok: true, dir: root }), null);
+  });
+});
+
+describe('resolveProbeTarget:两代渲染入参规范化(legacy 字符串 / { path, adopt? })', () => {
+  it('legacy 目录字符串 → dir 原样透传、adopt 缺省(现状不变)', () => {
+    assert.deepEqual(resolveProbeTarget('D:\\剧\\EP01'), { dir: 'D:\\剧\\EP01', adopt: undefined });
+    assert.deepEqual(resolveProbeTarget(''), { dir: '', adopt: undefined });
+  });
+
+  it('新契约对象 → 取 path 与 adopt,不掺默认值(缺省/true/false 如实透传)', () => {
+    assert.deepEqual(resolveProbeTarget({ path: 'D:\\a', adopt: false }), { dir: 'D:\\a', adopt: false });
+    assert.deepEqual(resolveProbeTarget({ path: 'D:\\a', adopt: true }), { dir: 'D:\\a', adopt: true });
+    assert.deepEqual(resolveProbeTarget({ path: 'D:\\a' }), { dir: 'D:\\a', adopt: undefined });
+  });
+
+  it('数组 / null / undefined → 原样透传,沿用 listEpisodes 既有口径', () => {
+    assert.deepEqual(resolveProbeTarget(null), { dir: null, adopt: undefined });
+    assert.deepEqual(resolveProbeTarget(undefined), { dir: undefined, adopt: undefined });
+    assert.deepEqual(resolveProbeTarget(['D:\\x']), { dir: ['D:\\x'], adopt: undefined });
   });
 });
 

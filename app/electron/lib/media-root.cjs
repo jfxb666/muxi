@@ -21,4 +21,15 @@ const applyProbeRoot = (config, listed) => {
   return { paths: { materialRoot: dir } };
 };
 
-module.exports = { applyProbeRoot };
+/**
+ * 两代渲染入参规范化:legacy 直接传目录字符串;设置抽屉重绑探测传 { path, adopt? }。
+ * adopt 只控制探测成功后是否回写 materialRoot(见各 handler):缺省/true = 现状,
+ * false = 只探测列举、不动白名单。其余入参原样透传,行为与改造前完全一致。
+ */
+const resolveProbeTarget = (payload) => (
+  payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { dir: payload.path, adopt: payload.adopt }
+    : { dir: payload, adopt: undefined }
+);
+
+module.exports = { applyProbeRoot, resolveProbeTarget };
