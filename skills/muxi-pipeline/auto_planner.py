@@ -300,8 +300,9 @@ def plan_windows(files, subs, params, analyze_window):
     corr_no = int(corr.get("shift_start_after") or 0)
     corr_gap = float(corr.get("min_gap_s") or 0.0)
     if not tails:
-        warnings.append("无片尾时长,按 0s 片尾排条")
-    endings = allocate_endings(tl, len(tails)) if tails else [1] * tl
+        warnings.append("片尾库不可用,本次不附加片尾段")
+    # 片尾段号 0 = 本条不附加片尾(draft 侧 row["ending"] 为 0 时跳过)
+    endings = allocate_endings(tl, len(tails)) if tails else [0] * tl
 
     pos_by_n = {int(f["n"]): k for k, f in enumerate(files_sorted)}
 
@@ -412,7 +413,7 @@ def plan_windows(files, subs, params, analyze_window):
     used_open = set()
     for i in range(tl):
         no = i + 1
-        seg = endings[i] if i < len(endings) else 1
+        seg = endings[i] if i < len(endings) else 0
         tail_key = "t%d" % seg
         tail_s = float(tails.get(tail_key, 0.0))
         # 起点下限:上一条起点 + 上一条主片 ×(1 −(上限−0.5%)/100)→ 保证相邻重叠 ≤ 上限
@@ -944,7 +945,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     ending_dir = spec.get("endingDir") or ""
     draft_name = str(spec.get("draftName") or "muxi")
 
-    # 片尾时长:真探测 {n}.mp4;探测不到 → 回退 04 默认片尾时长(段数用 spec 值)
+    # 片尾时长:真探测 {n}.mp4;文件在而探测失败 → 回退 04 默认片尾时长(段数用 spec 值);
+    # 目录/1.mp4 缺失 → 0 段片尾(不排,避免 draft 引用不存在的片尾文件而崩)
     probe = probe_tail if probe_tail is not None else probe_tail_durations
     tails = probe(ending_dir, ffprobe) or {}
     segments = len(tails)
@@ -952,11 +954,15 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         if segments != seg_count_spec:
             warnings.append("片尾实探 %d 段 ≠ spec endingSegmentCount=%d,按实探段数均分"
                             % (segments, seg_count_spec))
-    else:
+    elif ending_dir and os.path.isdir(ending_dir) and os.path.exists(os.path.join(ending_dir, "1.mp4")):
         segments = seg_count_spec
         tails = {("t%d" % k): float(DEFAULT_TAIL_04.get("t%d" % k, 0.0))
                  for k in range(1, segments + 1)}
         warnings.append("片尾目录探测失败(%s),回退 04 默认片尾时长" % ending_dir)
+    else:
+        segments = 0
+        tails = {}
+        warnings.append("片尾库不可用(%s),本次不附加片尾段" % ending_dir)
 
     coverage_files, all_bgm = [], False
     orientation = str(spec.get("orientation") or "follow")

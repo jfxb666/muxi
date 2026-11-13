@@ -122,6 +122,16 @@ class BuildClipsTemplatesTest(unittest.TestCase):
         self.assertEqual(clips[-1]["path"], os.path.join(self.tmp, "1.mp4"))
         self.assertTrue(all(not c.get("template") for c in clips))
 
+    def test_zero_ending_appends_no_ending_clip(self):
+        # ending=0(片尾库不可用时计划侧产物)→ build_clips 不附加片尾段
+        row = self._row()
+        with_end = core.build_clips(self._spec(), row)
+        row["ending"] = 0
+        without_end = core.build_clips(self._spec(), row)
+        self.assertEqual(len(without_end), len(with_end) - 1)
+        self.assertTrue(with_end[-1].get("whole"))
+        self.assertFalse(without_end[-1].get("whole"))
+
     def test_head_template_prepends(self):
         clips = core.build_clips(self._spec(head_template=self.head), self._row())
         self.assertEqual(clips[0], {"path": self.head, "whole": True, "template": True})

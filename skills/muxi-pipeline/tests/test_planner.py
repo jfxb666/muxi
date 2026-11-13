@@ -411,7 +411,38 @@ class TestBuildPlanEndToEnd(unittest.TestCase):
             self.assertTrue(pr["endq"])
 
     def test_probe_failure_falls_back(self):
-        # 片尾探测不到 → 记 warning,回退 04 默认片尾时长,段数用 spec 值
+        # 片尾文件在而探测失败 → 记 warning,回退 04 默认片尾时长,段数用 spec 值
+        files = build_files()
+        subs = make_subs(files)
+        runs, sents = synth_audio(files, subs)
+        tmp = tempfile.mkdtemp(prefix="muxi_plan_")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        ending_dir = os.path.join(tmp, "endings")
+        os.makedirs(ending_dir)
+        for n in range(1, 7):
+            open(os.path.join(ending_dir, "%d.mp4" % n), "wb").close()
+        with open(os.path.join(tmp, "offsets.json"), "w", encoding="utf-8") as fp:
+            json.dump({"total": 360.0, "files": files}, fp, ensure_ascii=False)
+        with open(os.path.join(tmp, "subs_abs.tsv"), "w", encoding="utf-8") as fp:
+            fp.write("n" + chr(9) + "a" + chr(9) + "b" + chr(9) + "a_abs" + chr(9) + "b_abs" + chr(9) + "text" + chr(10))
+            for (n, a, b, aa, bb, text) in subs:
+                fp.write(("%d" % n) + chr(9) + ("%.3f" % a) + chr(9) + ("%.3f" % b) + chr(9) + ("%.3f" % aa) + chr(9) + ("%.3f" % bb) + chr(9) + text + chr(10))
+        spec = {"draftName": "测试剧", "materialDir": "M:\\mat", "endingDir": ending_dir,
+                "draftOutputDir": "D:\\draft", "timelineCount": 4, "minTotal": 8,
+                "maxTotal": 20, "maxOverlapPct": 65, "endingSegmentCount": 6}
+
+        def fail_probe(ending_dir, ffprobe):
+            return {}
+
+        with mock.patch.object(auto_planner, "probe_tail_durations", fail_probe),              mock.patch.object(auto_planner, "make_analyze_window",
+                               lambda ff, src, fs: fake_analyze(runs, sents)):
+            ret = auto_planner.build_plan(tmp, spec)
+        self.assertEqual(len(ret["rows"]), 4)
+        self.assertTrue(any("回退 04 默认片尾时长" in w for w in ret["warnings"]), ret["warnings"])
+        self.assertTrue(all(r["ending"] in (1, 2, 3, 4, 5, 6) for r in ret["rows"]))
+
+    def test_missing_ending_dir_skips_endings(self):
+        # 片尾目录/文件缺失 → 0 段片尾,不排片尾段(draft 不会引用不存在的文件)
         files = build_files()
         subs = make_subs(files)
         runs, sents = synth_audio(files, subs)
@@ -420,22 +451,19 @@ class TestBuildPlanEndToEnd(unittest.TestCase):
         with open(os.path.join(tmp, "offsets.json"), "w", encoding="utf-8") as fp:
             json.dump({"total": 360.0, "files": files}, fp, ensure_ascii=False)
         with open(os.path.join(tmp, "subs_abs.tsv"), "w", encoding="utf-8") as fp:
-            fp.write("n\ta\tb\ta_abs\tb_abs\ttext\n")
+            fp.write("n" + chr(9) + "a" + chr(9) + "b" + chr(9) + "a_abs" + chr(9) + "b_abs" + chr(9) + "text" + chr(10))
             for (n, a, b, aa, bb, text) in subs:
-                fp.write("%d\t%.3f\t%.3f\t%.3f\t%.3f\t%s\n" % (n, a, b, aa, bb, text))
-        spec = {"draftName": "测试剧", "materialDir": "M:\\mat", "endingDir": "E:\\missing",
+                fp.write(("%d" % n) + chr(9) + ("%.3f" % a) + chr(9) + ("%.3f" % b) + chr(9) + ("%.3f" % aa) + chr(9) + ("%.3f" % bb) + chr(9) + text + chr(10))
+        spec = {"draftName": "测试剧", "materialDir": "M:\\mat",
+                "endingDir": os.path.join(tmp, "no_such_endings"),
                 "draftOutputDir": "D:\\draft", "timelineCount": 4, "minTotal": 8,
                 "maxTotal": 20, "maxOverlapPct": 65, "endingSegmentCount": 6}
-
-        def fail_probe(ending_dir, ffprobe):
-            return {}
-
-        with mock.patch.object(auto_planner, "probe_tail_durations", fail_probe), \
-             mock.patch.object(auto_planner, "make_analyze_window",
+        with mock.patch.object(auto_planner, "make_analyze_window",
                                lambda ff, src, fs: fake_analyze(runs, sents)):
             ret = auto_planner.build_plan(tmp, spec)
         self.assertEqual(len(ret["rows"]), 4)
-        self.assertTrue(any("片尾" in w for w in ret["warnings"]), ret["warnings"])
+        self.assertTrue(any("片尾库不可用" in w for w in ret["warnings"]), ret["warnings"])
+        self.assertTrue(all(r["ending"] == 0 for r in ret["rows"]))
         with open(os.path.join(tmp, "plan.tsv"), encoding="utf-8") as fp:
             lines = fp.read().splitlines()
         self.assertEqual(len(lines), 5)
