@@ -1,6 +1,6 @@
 /**
  * 全局快捷键解析器(Task 8 / v5 创新 1):纯函数,页面层注册,组件层只认动作。
- * 互斥次序固定:输入聚焦最先挡(P2-2,Esc 不吞)→ 模态开启只认 Esc → 阶段/生成锁。
+ * 互斥次序固定:输入聚焦只放行 Esc 关闭(其余吞掉,P2-2)→ 模态开启只认 Esc 与 ? → 阶段/生成锁。
  */
 export type ShortcutAction =
   | 'stage-1'
@@ -34,10 +34,17 @@ export interface ShortcutEnv {
 }
 
 export function resolveShortcut(event: ShortcutKeyEvent, env: ShortcutEnv): ShortcutAction | null {
-  if (env.inputFocused) return null;
+  if (env.inputFocused) {
+    // M3:输入框聚焦只放行 Esc 关闭弹层(与帮助文案一致),其余快捷键仍被输入框吞掉
+    if (event.key === 'Escape' && !event.altKey && env.modalOpen) return 'close-overlay';
+    return null;
+  }
   if (event.altKey) return null;
   if (env.modalOpen) {
-    return event.key === 'Escape' ? 'close-overlay' : null;
+    if (event.key === 'Escape') return 'close-overlay';
+    // M4:? 的语义是打开/关闭本帮助,开→关的 toggle 由页面层完成
+    if (event.key === '?') return 'help';
+    return null;
   }
   if (event.key === '?') return 'help';
   if (event.key === '1' || event.key === '2' || event.key === '3') {

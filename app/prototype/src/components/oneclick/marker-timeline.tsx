@@ -19,6 +19,7 @@ import {
   pointEditGuardMessage,
   type PointSync,
 } from '../../utils/oneclick-points';
+import { clampManualPoint } from '../../utils/oneclick-clamp';
 import { PointDetail } from './point-detail';
 import { fmtTime, VideoPreview, type VideoPreviewState } from '../video-preview';
 
@@ -219,14 +220,18 @@ export function MarkerTimeline() {
       setToast('片源时长未知,等视频就绪后再打点');
       return;
     }
-    const clamped = Math.max(0, Math.min(startMs, durationMs));
-    const endMs = Math.min(clamped + DEFAULT_MANUAL_SPAN_MS[type], durationMs);
+    // M6:右缘/贴边点击用 MIN_SPAN_MS 钳制,跨度不足贴住边界,不产生零长点
+    const span = clampManualPoint(startMs, durationMs, DEFAULT_MANUAL_SPAN_MS[type], MIN_SPAN_MS);
+    if (!span) {
+      setToast('片源时长不足,无法打点');
+      return;
+    }
     void (async () => {
       const id = await syncNow.add({
         episode: activeEpisode,
         sub_index: 0,
-        start_ms: clamped,
-        end_ms: endMs,
+        start_ms: span.startMs,
+        end_ms: span.endMs,
         type,
         score: 0,
         description: '',

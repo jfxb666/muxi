@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { namingPreviews } from '../../utils/oneclick-compose';
+import { clampExportName, EXPORT_NAME_MAX } from '../../utils/oneclick-clamp';
 import { PathText } from '../ui/path-text';
 import { DraftPreview } from './draft-preview';
 
@@ -11,7 +12,6 @@ const MP4_ANSWER =
   'MP4 直出答疑:本地 ffmpeg 渲染即可,不需要云服务器,成本是本地渲染时间;云渲染才需服务器与服务方额度。本轮按铁律不启用。';
 
 const NAMING_TOKENS = ['序号', '日期', '时分秒', '素材名称', '漫剧名'] as const;
-const EXPORT_NAME_MAX = 140;
 
 /** 导出区(§12,常驻右栏):导出方式 / 保存至 / 命名 / 数量 / 结构摘要 / 警告清单 */
 export function ExportPanel(): JSX.Element {
@@ -123,7 +123,7 @@ export function ExportPanel(): JSX.Element {
               key={token}
               type="button"
               data-testid={`naming-token-${token}`}
-              onClick={() => setExportName(`${exportName}{${token}}`)}
+              onClick={() => setExportName(clampExportName(`${exportName}{${token}}`))}
               className="rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary hover:border-brand-primary hover:text-brand-primary"
             >
               {token}

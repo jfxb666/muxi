@@ -1,6 +1,6 @@
 /**
  * 快捷键解析器测试(Task 8 / v5 创新 1):纯函数,不依赖 DOM。
- * 固定三个互斥前提:输入聚焦最先挡(P2-2)、模态开启只认 Esc、生成中锁交互(P1-1)。
+ * 固定互斥前提:输入聚焦只吞普通键(Esc 关闭类放行,P2-2)、模态开启只认 Esc 与 ?、生成中锁交互(P1-1)。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -39,9 +39,16 @@ test('输入聚焦时一律不拦截,含 Esc(P2-2 不吞 Esc)', () => {
   assert.equal(resolveShortcut(ev('h'), env({ inputFocused: true })), null);
 });
 
-test('模态开启时只认 Esc 关闭(模态互斥)', () => {
+test('输入聚焦时 Esc 放行关闭弹层,其余仍被吞(M3)', () => {
+  assert.equal(resolveShortcut(ev('Escape'), env({ inputFocused: true, modalOpen: true })), 'close-overlay');
+  assert.equal(resolveShortcut(ev('Escape'), env({ inputFocused: true })), null);
+  assert.equal(resolveShortcut(ev('?'), env({ inputFocused: true, modalOpen: true })), null);
+  assert.equal(resolveShortcut(ev('2'), env({ inputFocused: true, modalOpen: true })), null);
+});
+
+test('模态开启时 Esc 关闭、? 开关本帮助,其余不拦截(M4)', () => {
   assert.equal(resolveShortcut(ev('Escape'), env({ modalOpen: true })), 'close-overlay');
-  assert.equal(resolveShortcut(ev('?'), env({ modalOpen: true })), null);
+  assert.equal(resolveShortcut(ev('?'), env({ modalOpen: true })), 'help');
   assert.equal(resolveShortcut(ev('2'), env({ modalOpen: true })), null);
   assert.equal(resolveShortcut(ev('h'), env({ modalOpen: true })), null);
   assert.equal(resolveShortcut(ev(' '), env({ modalOpen: true })), null);
