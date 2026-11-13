@@ -1,6 +1,7 @@
 /**
- * 任务中心（PRD F10）：所有长任务在同一份列表里可见、可取消。
- * 数据来自主进程 desktop:progress 事件；不伪造进度，事件没来就显示「排队中」。
+ * 任务中心（PRD F10）：所有长任务在同一份列表里可见、可取消、可重试。
+ * 数据来自主进程 desktop:progress 事件；历史上限 20 条并持久化到 localStorage。
+ * 不伪造进度：事件没来就显示「排队中」。
  */
 import { create } from 'zustand';
 
@@ -26,22 +27,64 @@ interface TaskState {
   applyProgress: (payload: { task?: string; phase?: string; percent?: number; current?: number; total?: number; pipelineTask?: string }) => void;
   finish: (kind: TaskKind, status: TaskStatus, message?: string) => void;
   cancel: (id: string) => void;
+  remove: (id: string) => void;
   clearFinished: () => void;
 }
 
+const STORAGE_KEY = 'muxi.tasks.v1';
+const MAX_TASKS = 20;
 let seq = 0;
 
+const readPersisted = (): TaskItem[] => {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is TaskItem => Boolean(item && typeof item.id === 'string'))
+      .slice(0, MAX_TASKS)
+      .map((item) =>
+        // 上次退出时仍在运行的任务没有真实完成，标记为失败而不是假装完成
+        item.status === 'running'
+          ? { ...item, status: 'failed' as TaskStatus, message: '上次退出时中断', updatedAt: Date.now() }
+          : item,
+      );
+  } catch {
+    return [];
+  }
+};
+
+const persist = (tasks: TaskItem[]) => {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks.slice(0, MAX_TASKS)));
+  } catch {
+    // 本地存储不可用时不阻塞主流程
+  }
+};
+
+const commit = (tasks: TaskItem[]) => {
+  persist(tasks);
+  return { tasks };
+};
+
 export const useTaskStore = create<TaskState>((set) => ({
-  tasks: [],
+  tasks: readPersisted(),
   start: (kind, label) => {
     seq += 1;
     const id = `${kind}-${Date.now()}-${seq}`;
-    set((state) => ({
-      tasks: [
-        { id, kind, label, phase: 'queued', percent: 0, current: 0, total: 0, status: 'running' as TaskStatus, updatedAt: Date.now() },
-        ...state.tasks,
-      ].slice(0, 20),
-    }));
+    const task: TaskItem = {
+      id,
+      kind,
+      label,
+      phase: 'queued',
+      percent: 0,
+      current: 0,
+      total: 0,
+      status: 'running',
+      updatedAt: Date.now(),
+    };
+    set((state) => commit([task, ...state.tasks].slice(0, MAX_TASKS)));
     return id;
   },
   applyProgress: (payload) =>
@@ -50,33 +93,31 @@ export const useTaskStore = create<TaskState>((set) => ({
       const target = state.tasks.find((task) => task.kind === kind && task.status === 'running');
       if (!target) return state;
       const percent = Math.max(0, Math.min(100, Number(payload.percent) || 0));
-      return {
-        tasks: state.tasks.map((task) =>
-          task.id === target.id
-            ? {
-                ...task,
-                phase: payload.pipelineTask || payload.phase || task.phase,
-                percent,
-                current: Number(payload.current) || task.current,
-                total: Number(payload.total) || task.total,
-                updatedAt: Date.now(),
-              }
-            : task,
-        ),
-      };
+      return commit(state.tasks.map((task) =>
+        task.id === target.id
+          ? {
+              ...task,
+              phase: payload.pipelineTask || payload.phase || task.phase,
+              percent,
+              current: Number(payload.current) || task.current,
+              total: Number(payload.total) || task.total,
+              updatedAt: Date.now(),
+            }
+          : task,
+      ));
     }),
   finish: (kind, status, message) =>
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.kind === kind && task.status === 'running'
-          ? { ...task, status, message, percent: status === 'done' ? 100 : task.percent, updatedAt: Date.now() }
-          : task,
-      ),
-    })),
+    set((state) => commit(state.tasks.map((task) =>
+      task.kind === kind && task.status === 'running'
+        ? { ...task, status, message, percent: status === 'done' ? 100 : task.percent, updatedAt: Date.now() }
+        : task,
+    ))),
   cancel: (id) =>
-    set((state) => ({
-      tasks: state.tasks.map((task) => (task.id === id ? { ...task, status: 'cancelled', updatedAt: Date.now() } : task)),
-    })),
+    set((state) => commit(state.tasks.map((task) =>
+      task.id === id ? { ...task, status: 'cancelled', updatedAt: Date.now() } : task,
+    ))),
+  remove: (id) =>
+    set((state) => commit(state.tasks.filter((task) => task.id !== id))),
   clearFinished: () =>
-    set((state) => ({ tasks: state.tasks.filter((task) => task.status === 'running') })),
+    set((state) => commit(state.tasks.filter((task) => task.status === 'running'))),
 }));

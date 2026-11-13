@@ -17,6 +17,7 @@ const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/templ
 const { registerDialogRoutes } = require('./lib/ipc/dialog-routes.cjs');
 const { registerProjectLibraryRoutes } = require('./lib/ipc/project-library-routes.cjs');
 const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs');
+const { createUpdateService } = require('./lib/update-service.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
 const { SecretStore } = require('./lib/secret-store.cjs');
 const { Logger } = require('./lib/logger.cjs');
@@ -168,7 +169,9 @@ if (!gotLock) {
     getLogger().info('app ready', { version: app.getVersion(), packaged: app.isPackaged, encryption: getSecretStore().encryptionAvailable() });
     registerMediaProtocol({ protocol, net, getConfig: () => getStore().get(), collectMediaRoots });
     registerIpc();
+    const updateService = createUpdateService({ app, logger: getLogger(), ipcMain });
     createWindow();
+    void updateService.checkOnStartup();
     runStartupEnvCheck(); // 不 await:首屏先出,体检结果异步推
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

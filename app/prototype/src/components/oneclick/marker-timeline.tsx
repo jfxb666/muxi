@@ -50,7 +50,7 @@ const errorText = (error: unknown): string =>
 const NAV_BTN =
   'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40';
 
-export function MarkerTimeline() {
+export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: boolean } = {}) {
   const materialDir = useOneclickStore((s) => s.materialDir);
   const projectName = useOneclickStore((s) => s.projectName);
   const demoId = useOneclickStore((s) => s.demoId);
@@ -594,7 +594,7 @@ export function MarkerTimeline() {
           renderProgress={renderTrack}
         />
       </div>
-      <PointDetail />
+      {showPointDetail ? <PointDetail /> : null}
       {toastNode}
       </div>
     </section>

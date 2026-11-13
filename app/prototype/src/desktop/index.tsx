@@ -1,7 +1,6 @@
 /**
  * Electron 渲染层入口（desktop.html）。
- * 单窗口内承载工作台与旧版六个页面：所有页面组件挂在同一棵 React 树里，
- * 页间跳转由 slicebench:navigate 事件驱动，不再加载新 HTML、不再靠 localStorage 传数据。
+ * 主路径只有项目库与工作台；旧页路由统一重定向（PRD 4.2），不再加载旧页面代码。
  */
 import '../core/app';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -10,11 +9,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 
 import OneclickPage from '../pages/oneclick.page';
 import StartPage from '../pages/start.page';
-import ImportPage from '../pages/import.page';
-import UnderstandPage from '../pages/understand.page';
-import CutPage from '../pages/cut.page';
-import LibraryPage from '../pages/library.page';
-import SettingsPage from '../pages/settings.page';
+import { SettingsDrawer } from '@components/settings-drawer';
 
 import { useUiMotionPresets } from '../components/ui/motion';
 import { DesktopTopbar } from '../components/desktop-topbar';
@@ -23,27 +18,24 @@ import { SplashScreen } from './splash';
 import { desktop } from './bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 
-const PAGE_IDS = ['oneclick', 'start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
+const PAGE_IDS = ['oneclick', 'start'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
 
 const PAGE_COMPONENT: Record<DesktopPageId, React.ComponentType> = {
   oneclick: OneclickPage,
   start: StartPage,
-  import: ImportPage,
-  understand: UnderstandPage,
-  cut: CutPage,
-  library: LibraryPage,
-  settings: SettingsPage,
 };
 
 const PAGE_LABEL: Record<DesktopPageId, string> = {
   oneclick: '工作台',
-  start: '开始',
-  import: '导入',
-  understand: '理解',
-  cut: '剪辑',
-  library: '片尾库',
-  settings: '设置',
+  start: '项目库',
+};
+
+/** 旧页 → 工作台阶段（PRD 4.2 重定向） */
+const LEGACY_STAGE: Record<string, OneclickStage> = {
+  import: 1,
+  understand: 2,
+  cut: 3,
 };
 
 const isDesktopPageId = (value: unknown): value is DesktopPageId =>
@@ -62,6 +54,7 @@ interface NavigateDetail {
 function DesktopShell() {
   // 默认落在项目库；主进程有「上次打开的工程」时自动恢复进工作台（PRD G5）
   const [page, setPage] = useState<DesktopPageId>('start');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // 启动阶段：先展示 Splash（品牌 + 环境体检预取），结束再进开始页
   const [booted, setBooted] = useState(false);
   // 页面切换动效预设：prefers-reduced-motion 时自动降级为 opacity-only
@@ -86,7 +79,21 @@ function DesktopShell() {
 
     const handleNavigate = (event: Event) => {
       const detail = (event as CustomEvent<NavigateDetail>).detail;
-      const target = resolveTargetPage(detail?.page);
+      const raw = String(detail?.page || '').replace(/\.html$/, '').trim().toLowerCase();
+      if (LEGACY_STAGE[raw]) {
+        useOneclickStore.getState().setStage(LEGACY_STAGE[raw]);
+        setPage('oneclick');
+        return;
+      }
+      if (raw === 'settings') {
+        setSettingsOpen(true);
+        return;
+      }
+      if (raw === 'library') {
+        setPage('start');
+        return;
+      }
+      const target = resolveTargetPage(raw);
       if (!target) {
         console.warn('[desktop] 忽略未知页面跳转:', detail?.page);
         return;
@@ -94,9 +101,12 @@ function DesktopShell() {
       setPage((current) => (current === target ? current : target));
     };
 
+    const openSettings = () => setSettingsOpen(true);
+    window.addEventListener('muxi:open-settings', openSettings);
     window.addEventListener('slicebench:navigate', handleNavigate as EventListener);
     return () => {
       alive = false;
+      window.removeEventListener('muxi:open-settings', openSettings);
       window.removeEventListener('slicebench:navigate', handleNavigate as EventListener);
       delete window.__SLICE_DESKTOP__;
     };
@@ -114,7 +124,9 @@ function DesktopShell() {
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col">
       {/* 顶栏只在开始页挂，且必须排在页面之前：sticky 贴顶，首屏就能看到品牌与导航 */}
-      {booted && page === 'start' && <DesktopTopbar current={page} />}
+      {booted && page === 'start' && (
+        <DesktopTopbar current={page} onOpenSettings={() => setSettingsOpen(true)} />
+      )}
       {/* Splash 与页面互斥地挂在同一个 AnimatePresence 下：splash 退出动画播完再进页面 */}
       <AnimatePresence mode="wait" initial={false}>
         {!booted ? (
@@ -134,6 +146,7 @@ function DesktopShell() {
       </AnimatePresence>
       {/* 首启向导：与页面无关，首次启动无 done 标记时自动展开 */}
       {booted && <OnboardingPanel />}
+      <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

@@ -8,6 +8,7 @@
     "dev": "pnpm run typecheck && tsx node_modules/@rspack/cli/bin/rspack serve",
     "build": "pnpm run typecheck && tsx node_modules/@rspack/cli/bin/rspack build",
     "build:bundle": "tsx ./tools/build-page-bundle.ts",
+    "check:bundle-size": "node ./tools/check-bundle-size.mjs",
     "theme:classes": "npx --yes tsx ./tools/build-theme-classes.ts",
     "test": "npx --yes tsx --test ./tools/*.test.ts ./tools/*.test.mjs ./src/utils/*.test.ts",
     "preview": "tsx node_modules/@rspack/cli/bin/rspack preview"

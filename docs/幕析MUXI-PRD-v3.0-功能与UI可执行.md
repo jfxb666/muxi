@@ -704,7 +704,7 @@ userData/
 
 ## 11. 实施计划与代码映射
 
-### 11.0 现状差距（按本文档收口）
+### 11.0 启动差距记录（本轮已逐项收口）
 
 | 差距 | 当前事实 | 目标 | 落点 |
 |---|---|---|---|
@@ -734,41 +734,51 @@ userData/
 - `project-registry.test.mjs` 5 例。
 - **DoD**：A1、A2、A8 通过。
 
-### 11.3 M2 统一外壳与三阶段（进行中）
+### 11.3 M2 统一外壳与三阶段（已完成）
 
 | 任务 | 落点 | DoD |
 |---|---|---|
-| 项目库页 | `pages/start.page.tsx` | S1 全状态 + 真实卡片 |
+| 项目库页 | `pages/start.page.tsx` | S1 全状态 + 真实首帧封面（`listEpisodes` + `media://` 首集取帧） |
 | 极简顶栏 | `components/desktop-topbar.tsx` | 仅品牌/环境/引导，无七项导航 |
 | 工作台顶栏 | `components/oneclick/oneclick-topbar.tsx` | 三阶段带数量 + 任务胶囊 |
-| 三栏外壳 | `pages/oneclick.page.tsx` + 新建 `workspace-shell.tsx` | 280/fluid/340；三栏独立滚动 |
-| 左栏工程结构 | 新建 `workspace-rail.tsx` | 三阶段自适应列表 |
-| 阶段 1 右栏 | `param-panel.tsx` 重组 | 6 项参数 + 分析状态 + 吸底主按钮 |
-| 阶段 2 右栏 | `point-detail.tsx` 重组 | 当前点 + 校验 + 建议 + 吸底 |
-| 阶段 3 右栏 | `export-panel.tsx` 重组 | 11 项独立滚动 + 吸底 |
-| 旧页重定向 | `desktop/index.tsx` | 主路径不出现旧入口 |
+| 三栏外壳 | `pages/oneclick.page.tsx` + `workspace-shell.tsx` | ≥1280 280/fluid/340；1080–1279 240/fluid/300；三栏独立滚动 |
+| 左栏工程结构 | `workspace-rail.tsx` | 阶段 1/2 分集、阶段 3 组合自适应列表，状态点按真实打点/探测态着色 |
+| 阶段 1 右栏 | `param-panel.tsx` 重组 | 流程引导 + 6 项参数 + 分析状态 + 吸底主按钮 |
+| 阶段 2 右栏 | `point-detail.tsx` 重组 | 当前点 + 校验 + 参数 + 吸底去成片 |
+| 阶段 3 右栏 | `export-panel.tsx` 重组 | 11 项独立滚动 + 吸底生成条 |
+| 旧页重定向 | `desktop/index.tsx` | 旧页删除；`import/understand/cut` 重定向到对应阶段，`library/settings` 回项目库/全局设置抽屉 |
 
-### 11.4 M3 任务中心、真实预览、撤销（部分完成）
+### 11.4 M3 任务中心、真实预览、撤销（已完成）
 
 | 任务 | 落点 | DoD |
 |---|---|---|
-| 任务中心 | `stores/task.store.ts`、`task-center.tsx` | 进度、取消、历史、失败重试 |
-| 真实预览 | `ipc/preview-resolve`、`compose-preview.tsx` | 起止准确、跨集提示 |
+| 任务中心 | `stores/task.store.ts`、`task-center.tsx` | 进度、取消、20 条历史、localStorage 持久化、失败重试/移除 |
+| 真实预览 | `ipc/preview-resolve`、`compose-preview.tsx`、`preview-segments.cjs` | 起止准确；跨集按 `segments` 连续播放；首/末 5 秒可单独预检 |
 | 删除撤销 | `marker-timeline.tsx` | 6 秒 Toast + Ctrl+Z |
-| 验收区独立滚动 | `export-panel.tsx` | 第 11 项完整可见 |
+| 验收区独立滚动 | `workspace-shell.tsx` | 第 11 项完整可见，生成条吸底不遮挡 |
 | 去模拟动画 | `compose-grid.tsx` | 无 `MOCK_PLAY_*` |
 
-### 11.5 M4 运维、安全与收尾（部分完成）
+### 11.5 M4 运维、安全与收尾（已完成）
 
 | 任务 | 落点 | DoD |
 |---|---|---|
 | Key 加密 | `secret-store.cjs` + `project-routes.cjs` | `llm-secrets.enc`、旧文件迁移、4 例单测 |
 | 日志 | `logger.cjs` + `main.cjs` | 按天、异常兜底、无 Key |
 | 诊断包 | `diagnostics-routes.cjs` + 设置按钮 | 导出成功、脱敏 |
-| 渲染隔离 | `main.cjs` `sandbox:true` | 应用可启动、IPC 正常 |
-| CI | `.github/workflows/ci.yml` | typecheck/test/build 三关 |
-| 自动更新 | `update-service.cjs`（可选） | 检查失败不阻断 |
-| 旧代码删除 | 旧七页 | 无引用后删除 |
+| 渲染隔离/CSP | `main.cjs` `sandbox:true` + `template.html` CSP | 应用可启动、IPC 正常；脚本/媒体源白名单 |
+| CI | `.github/workflows/ci.yml` | install / 主进程测试 / typecheck / 渲染测试 / build / 包体门禁 |
+| 自动更新 | `update-service.cjs`（可选） | `electron-updater` 缺失静默降级；检查失败不阻断；4 例单测 |
+| 旧代码删除 | 旧七页 | 文件已删，旧路由重定向 |
+| 首屏包体 | `tools/check-bundle-size.mjs` | `desktop.html` gzip 255.8KB < 600KB，已纳入 CI |
+
+### 11.6 收口验证（2026-11-13）
+
+- 主进程：`node --test electron/lib/*.test.mjs` → 344 例全通过（新增 `preview-segments` 5 例、`update-service` 4 例）。
+- 渲染层：`npx --yes tsx --test ./tools/*.test.ts ./tools/*.test.mjs ./src/utils/*.test.ts` → 190 例全通过。
+- 类型：`npx tsc --noEmit` → 0 错。
+- 构建：`npx tsx node_modules/@rspack/cli/bin/rspack build` → exit 0。
+- 包体：`pnpm --filter prototype run check:bundle-size` → gzip 255.8KB，低于 600KB。
+- 旧页：`import/understand/cut/library/settings` 文件已删除，旧路由保留重定向，主入口只剩项目库与工作台。
 
 ---
 

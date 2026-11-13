@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { FolderOpen, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { SettingsDrawer } from '@components/settings-drawer';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
@@ -14,6 +15,79 @@ import { useOnboardingStore } from '../components/onboarding/onboarding.store';
 import { DesktopTopbar } from '../components/desktop-topbar';
 
 const STAGE_LABEL: Record<number, string> = { 1: '素材', 2: '打点', 3: '成片' };
+
+/** 项目封面缓存：同一目录只解析一次首集，避免卡片重复拉 IPC */
+const coverCache = new Map<string, string>();
+
+function ProjectCover({ project }: { project: ProjectSummary }) {
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const key = project.sourceDir;
+    if (coverCache.has(key)) {
+      setUrl(coverCache.get(key) || '');
+      return () => {
+        alive = false;
+      };
+    }
+    void (async () => {
+      try {
+        const api = desktop;
+        if (!api) {
+          if (alive) setFailed(true);
+          return;
+        }
+        const listed = await api.listEpisodes?.(project.sourceDir);
+        if (!alive || !listed?.ok || listed.episodes.length === 0) {
+          if (alive) setFailed(true);
+          return;
+        }
+        const media = await api.mediaUrl(listed.episodes[0].path);
+        if (!alive) return;
+        if (!media.ok || !media.url) {
+          setFailed(true);
+          return;
+        }
+        coverCache.set(key, media.url);
+        setUrl(media.url);
+      } catch {
+        if (alive) setFailed(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [project.sourceDir]);
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-elevated">
+      {url ? (
+        <video
+          src={url}
+          muted
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={(event) => {
+            event.currentTarget.currentTime = 0.2;
+          }}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_20%,hsl(20_10%_24%),hsl(20_10%_12%))]">
+          <span className="text-h1 font-semibold tracking-tight text-text-muted/70 u-num">
+            {failed ? '—' : project.canvas ? `${project.canvas.width}×${project.canvas.height}` : 'MUXI'}
+          </span>
+        </div>
+      )}
+      <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
+      <span className="absolute left-snug top-snug rounded-full border border-white/15 bg-black/45 px-snug py-micro text-micro font-medium text-white/90">
+        {STAGE_LABEL[project.stage] || '素材'}
+      </span>
+    </div>
+  );
+}
 
 const openProjectToWorkspace = async (project: ProjectSummary) => {
   const opened = await desktop?.projectOpen({ projectId: project.id });
@@ -31,6 +105,7 @@ export default function StartPage() {
   const [busy, setBusy] = useState<'create' | 'refresh' | ''>('');
   const [toast, setToast] = useState('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const openOnboarding = useOnboardingStore((s) => s.open);
 
   const refresh = useCallback(async () => {
@@ -88,7 +163,7 @@ export default function StartPage() {
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
-      <DesktopTopbar current="start" />
+      <DesktopTopbar current="start" onOpenSettings={() => setSettingsOpen(true)} />
       <main className="layout-safe flex flex-col gap-loose px-base py-loose">
         <div className="flex flex-wrap items-end justify-between gap-base">
           <div className="flex flex-col gap-micro">
@@ -164,8 +239,12 @@ export default function StartPage() {
             {projects.map((project) => (
               <article
                 key={project.id}
-                className="group flex flex-col gap-snug rounded-lg border border-border-subtle bg-surface-raised p-base transition-colors hover:border-brand-primary/60"
+                className="group flex flex-col overflow-hidden rounded-lg border border-border-subtle bg-surface-raised transition-colors hover:border-brand-primary/60"
               >
+                <div className="p-snug pb-0">
+                  <ProjectCover project={project} />
+                </div>
+                <div className="flex flex-1 flex-col gap-snug p-base">
                 <div className="flex items-start justify-between gap-snug">
                   <div className="flex min-w-0 flex-col gap-micro">
                     <h2 className="truncate text-h3 font-semibold text-text-primary" title={project.title}>
@@ -175,9 +254,6 @@ export default function StartPage() {
                       {project.sourceDir}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
-                    {STAGE_LABEL[project.stage] || '素材'}
-                  </span>
                 </div>
                 <div className="flex items-center justify-between gap-snug text-micro text-text-muted">
                   <span className="u-num">
@@ -190,10 +266,11 @@ export default function StartPage() {
                 <button
                   type="button"
                   onClick={() => void resume(project)}
-                  className="mt-tight inline-flex items-center justify-center rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors group-hover:border-brand-primary group-hover:text-brand-primary"
+                  className="mt-auto inline-flex items-center justify-center rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors group-hover:border-brand-primary group-hover:text-brand-primary"
                 >
                   打开工程
                 </button>
+                </div>
               </article>
             ))}
           </section>
@@ -215,6 +292,7 @@ export default function StartPage() {
           {toast}
         </div>
       ) : null}
+      <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

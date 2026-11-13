@@ -190,6 +190,15 @@ export function MaterialGrid() {
     }
   };
 
+  // 右栏吸底主按钮通过全局事件触发同一套分析闭环，避免两处实现分叉
+  React.useEffect(() => {
+    const handler = () => {
+      void runAnalyze();
+    };
+    window.addEventListener('muxi:analyze', handler);
+    return () => window.removeEventListener('muxi:analyze', handler);
+  });
+
   const toastNode = toast ? (
     <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
       {toast}

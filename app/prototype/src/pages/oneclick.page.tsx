@@ -19,6 +19,9 @@ import { ComposeGrid } from '../components/oneclick/compose-grid';
 import { ComposePreview } from '../components/oneclick/compose-preview';
 import { ExportPanel } from '../components/oneclick/export-panel';
 import { GenerateBar } from '../components/oneclick/generate-bar';
+import { WorkspaceShell } from '../components/oneclick/workspace-shell';
+import { WorkspaceRail } from '../components/oneclick/workspace-rail';
+import { PointDetail } from '../components/oneclick/point-detail';
 import { useOneclickStore } from '../stores/oneclick.store';
 import { desktop } from '../desktop/bridge';
 
@@ -209,44 +212,88 @@ function WorkflowGuideCard() {
   );
 }
 
-/** 阶段 1 · 导入与规则:左栏素材区 + 右栏工程规则参数面板(含实时预估);空态时右栏先给流程引导 */
+/** 阶段 1 · 素材：左栏工程结构 + 中栏分集网格 + 右栏参数/分析，主按钮吸底 */
 function StageImport() {
   const materialDir = useOneclickStore((s) => s.materialDir);
+  const analyzing = useOneclickStore((s) => s.analyzing);
+  const setStage = useOneclickStore((s) => s.setStage);
   return (
-    <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      {/* 左栏 · 素材区:三通道导入 + 演示选剧 + 分集网格 + 增量分析 */}
+    <WorkspaceShell
+      rail={<WorkspaceRail />}
+      inspector={
+        <>
+          {materialDir === '' ? <WorkflowGuideCard /> : null}
+          <ParamPanel />
+        </>
+      }
+      footer={
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
+          disabled={!materialDir || analyzing}
+          title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
+          className="ui-btn ui-btn--primary w-full"
+        >
+          {analyzing ? '分析中…' : '开始分析'}
+        </button>
+      }
+    >
       <MaterialGrid />
-      {/* 右栏 · 流程引导(仅空态) + 工程规则 */}
-      <div className="flex flex-col gap-base">
-        {materialDir === '' ? <WorkflowGuideCard /> : null}
-        <ParamPanel />
-      </div>
-    </div>
+      {materialDir ? (
+        <button
+          type="button"
+          onClick={() => setStage(2)}
+          className="self-end text-caption font-medium text-brand-primary hover:underline"
+        >
+          已分析？直接去打点 →
+        </button>
+      ) : null}
+    </WorkspaceShell>
   );
 }
 
-/** 阶段 2 · 识别与打点:中栏播放器+时间轴+点详情(Task 4)+ 右栏参数与预估(Task 5) */
+/** 阶段 2 · 打点：中栏真实播放器+时间轴，右栏当前点/校验/参数，主按钮去成片 */
 function StageMark() {
+  const setStage = useOneclickStore((s) => s.setStage);
+  const points = useOneclickStore((s) => s.points);
+  const activeEpisode = useOneclickStore((s) => s.activeEpisode);
+  const episodePoints = points.filter((p) => p.episode === activeEpisode).length;
   return (
-    <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      <MarkerTimeline />
-      <ParamPanel />
-    </div>
+    <WorkspaceShell
+      rail={<WorkspaceRail />}
+      inspector={
+        <>
+          <PointDetail />
+          <ParamPanel />
+        </>
+      }
+      footer={
+        <button
+          type="button"
+          onClick={() => setStage(3)}
+          disabled={episodePoints === 0}
+          className="ui-btn ui-btn--primary w-full"
+          title={episodePoints === 0 ? '本集至少保留 1 个点' : ''}
+        >
+          用这版打点去成片
+        </button>
+      }
+    >
+      <MarkerTimeline showPointDetail={false} />
+    </WorkspaceShell>
   );
 }
 
-/** 阶段 3 · 成片预览与导出:真实预览 + 勾选网格 + 常驻导出区与生成条 */
+/** 阶段 3 · 成片：中栏真实预览+组合表，右栏验收独立滚动，生成条吸底 */
 function StageCompose() {
   return (
-    <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-base">
-        <ComposePreview />
-        <ComposeGrid />
-      </div>
-      <div className="flex flex-col gap-base">
-        <ExportPanel />
-        <GenerateBar />
-      </div>
-    </div>
+    <WorkspaceShell
+      rail={<WorkspaceRail />}
+      inspector={<ExportPanel />}
+      footer={<GenerateBar />}
+    >
+      <ComposePreview />
+      <ComposeGrid />
+    </WorkspaceShell>
   );
 }

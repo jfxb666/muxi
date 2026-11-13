@@ -24,9 +24,10 @@ function NeutralDot() {
 
 export interface DesktopTopbarProps {
   current?: string;
+  onOpenSettings?: () => void;
 }
 
-export function DesktopTopbar({ current: _current }: DesktopTopbarProps) {
+export function DesktopTopbar({ current: _current, onOpenSettings }: DesktopTopbarProps) {
   const [env, setEnv] = useState<EnvState>({ kind: 'loading' });
   const openOnboarding = useOnboardingStore((s) => s.open);
 
@@ -80,7 +81,7 @@ export function DesktopTopbar({ current: _current }: DesktopTopbarProps) {
           </button>
           <button
             type="button"
-            onClick={() => navigateTo('settings')}
+            onClick={onOpenSettings || (() => navigateTo('settings'))}
             title="环境状态：点开去设置页看逐项明细"
             className="flex items-center gap-tight px-snug py-micro rounded-sm border border-border-subtle bg-surface-raised text-caption text-text-secondary hover:border-brand-primary/60 hover:text-text-primary transition-colors u-focus"
           >

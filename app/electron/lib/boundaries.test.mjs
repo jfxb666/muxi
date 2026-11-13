@@ -116,8 +116,8 @@ test('扫描器自身有效：目录存在、能解析出活跃面真实 import'
   const records = scanActiveSurface();
   assert.ok(records.length > 100, `只解析出 ${records.length} 条 import，路径或正则已失效`);
   assert.ok(
-    records.some((record) => record.specifier === '@components/workflow-header'),
-    '解析结果里没有 @components/workflow-header，说明扫描没覆盖到真实源码',
+    records.some((record) => record.specifier === '@components/settings-drawer'),
+    '解析结果里没有 @components/settings-drawer，说明扫描没覆盖到真实源码',
   );
   assert.ok(
     records.some((record) => record.file === 'prototype/src/core/app.ts'),

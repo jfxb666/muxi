@@ -63,6 +63,60 @@ body {
   margin-inline: auto;
 }
 
+/* ---- 工作台三栏外壳（PRD 5.2）：<1080 单列、1080+ 240/fluid/300、1280+ 280/fluid/340 ---- */
+.workspace-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.workspace-rail,
+.workspace-main,
+.workspace-inspector {
+  min-width: 0;
+}
+.workspace-pane {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: calc(100vh - 56px - 36px - 16px);
+  padding-right: 2px;
+}
+.workspace-rail {
+  display: none;
+}
+.workspace-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.workspace-inspector-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.workspace-footer {
+  position: sticky;
+  bottom: 0;
+  padding-top: var(--space-3);
+  background: linear-gradient(to bottom, transparent, hsl(var(--color-surface-base)) 28%);
+}
+@media (min-width: 1080px) {
+  .workspace-shell {
+    grid-template-columns: 240px minmax(0, 1fr) 300px;
+  }
+  .workspace-rail {
+    display: flex;
+  }
+  .workspace-inspector-body {
+    max-height: calc(100vh - 56px - 36px - 76px - 16px);
+  }
+}
+@media (min-width: 1280px) {
+  .workspace-shell {
+    grid-template-columns: 280px minmax(0, 1fr) 340px;
+  }
+}
+
 /* Custom subtle dark scrollbars：8px 细滚动条，thumb 走 surface-elevated、hover 加亮 */
 ::-webkit-scrollbar {
   width: 8px;

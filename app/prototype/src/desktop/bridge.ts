@@ -584,6 +584,14 @@ export interface AnalysisRunResult {
   workDir?: string;
 }
 
+/** 预览片段：跨集组合时按集拆分，渲染层顺序播放 */
+export interface PreviewSegment {
+  episode: number;
+  path: string;
+  atSec: number;
+  durationSec: number;
+}
+
 /** 真实预览解析结果：起止点换回「第几集 + 集内秒」 */
 export interface PreviewResolveResult {
   ok: boolean;
@@ -593,6 +601,8 @@ export interface PreviewResolveResult {
   durationSec?: number;
   /** 组合跨集时，第一集之外还剩多少秒（UI 如实提示） */
   tailSec?: number;
+  /** 按集拆分的连续播放片段 */
+  segments?: PreviewSegment[];
 }
 
 export interface DesktopBridge {
