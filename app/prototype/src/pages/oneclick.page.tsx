@@ -10,13 +10,17 @@ import { Download, FolderOpen, Sparkles } from 'lucide-react';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
+import { TaskCenter } from '../components/oneclick/task-center';
+import { useTaskStore } from '../stores/task.store';
 import { MaterialGrid } from '../components/oneclick/material-grid';
 import { MarkerTimeline } from '../components/oneclick/marker-timeline';
 import { ParamPanel } from '../components/oneclick/param-panel';
 import { ComposeGrid } from '../components/oneclick/compose-grid';
+import { ComposePreview } from '../components/oneclick/compose-preview';
 import { ExportPanel } from '../components/oneclick/export-panel';
 import { GenerateBar } from '../components/oneclick/generate-bar';
 import { useOneclickStore } from '../stores/oneclick.store';
+import { desktop } from '../desktop/bridge';
 
 /** 快捷键帮助清单(? 键开关) */
 const HELP_ROWS: [string, string][] = [
@@ -35,6 +39,15 @@ export default function OneclickPage() {
   const helpOpen = useOneclickStore((s) => s.helpOpen);
   const setHelpOpen = useOneclickStore((s) => s.setHelpOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const runningTasks = useTaskStore((s) => s.tasks.filter((task) => task.status === 'running').length);
+  const applyProgress = useTaskStore((s) => s.applyProgress);
+
+  // 任务中心：把主进程进度事件归一进全局任务列表
+  useEffect(() => {
+    const unsubscribe = desktop?.onProgress?.((event) => applyProgress(event as never));
+    return () => unsubscribe?.();
+  }, [applyProgress]);
 
   // v5 全局快捷键:捕获层先于视频播放器等子组件处理;输入框聚焦时让位,弹层打开时只认 Esc
   useEffect(() => {
@@ -84,7 +97,12 @@ export default function OneclickPage() {
       if (action === 'undo') {
         event.preventDefault();
         event.stopPropagation();
-        useOneclickStore.getState().undoCompose();
+        if (s.stage === 2) {
+          // 阶段 2 撤销最近删除的打点；阶段 3 撤销勾选/排序
+          window.dispatchEvent(new Event('muxi:undo-point'));
+        } else {
+          useOneclickStore.getState().undoCompose();
+        }
         return;
       }
       if (action === 'add-highlight' || action === 'add-hook' || action === 'delete-point') {
@@ -108,7 +126,11 @@ export default function OneclickPage() {
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
-      <OneclickTopbar onOpenSettings={() => setSettingsOpen(true)} />
+      <OneclickTopbar
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenTasks={() => setTasksOpen(true)}
+        runningTasks={runningTasks}
+      />
       <main className="layout-safe px-base py-base">
         {stage === 1 ? <StageImport /> : null}
         {stage === 2 ? <StageMark /> : null}
@@ -116,6 +138,7 @@ export default function OneclickPage() {
       </main>
       {/* 设置抽屉(工作台模式):Key/素材目录/模板管理/片尾库,内容自包含直连桌面桥 */}
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <TaskCenter isOpen={tasksOpen} onClose={() => setTasksOpen(false)} />
       {helpOpen ? (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-base"
@@ -212,11 +235,14 @@ function StageMark() {
   );
 }
 
-/** 阶段 3 · 成片预览与导出:勾选网格(Task 6)+ 常驻导出区与生成条 */
+/** 阶段 3 · 成片预览与导出:真实预览 + 勾选网格 + 常驻导出区与生成条 */
 function StageCompose() {
   return (
     <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
-      <ComposeGrid />
+      <div className="flex flex-col gap-base">
+        <ComposePreview />
+        <ComposeGrid />
+      </div>
       <div className="flex flex-col gap-base">
         <ExportPanel />
         <GenerateBar />

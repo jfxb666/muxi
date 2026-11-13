@@ -1,91 +1,72 @@
 /**
- * 工作台品牌条:幕析品牌 + 剧名 + 预估摘要占位 + 三段阶段轨 + 设置入口 + legacy 折叠入口。
- * 只由工作台页自带(desktop 壳的 DesktopTopbar 仍只挂开始页);预估摘要接
- * store.estimate 真实条数(estimateSummary),未预估显示「—」不造值;legacy 折叠默认收起,
- * 展开后可进入旧版六页供回滚排查。
+ * 工作台顶栏（PRD 4.3）：品牌 + 剧名 + 三阶段轨（带数量）+ 可出片条数 + 项目库/设置。
+ * 旧版七页导航不再出现在主路径；切工程统一回项目库。
  */
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
 
-/** 旧版六页导航:与 desktop-topbar 的 NAV 对齐;只经折叠入口露出,不进主路径 */
-const LEGACY_NAV: { id: string; label: string }[] = [
-  { id: 'start', label: '开始' },
-  { id: 'import', label: '导入' },
-  { id: 'understand', label: '理解' },
-  { id: 'cut', label: '剪辑' },
-  { id: 'library', label: '片尾库' },
-  { id: 'settings', label: '设置' },
-];
-
 const STAGE_STEPS: { stage: OneclickStage; label: string }[] = [
-  { stage: 1, label: '导入与规则' },
-  { stage: 2, label: '识别与打点' },
-  { stage: 3, label: '成片预览与导出' },
+  { stage: 1, label: '素材' },
+  { stage: 2, label: '打点' },
+  { stage: 3, label: '成片' },
 ];
 
-export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function OneclickTopbar({
+  onOpenSettings,
+  onOpenTasks,
+  runningTasks = 0,
+}: {
+  onOpenSettings: () => void;
+  onOpenTasks?: () => void;
+  runningTasks?: number;
+}) {
   const stage = useOneclickStore((s) => s.stage);
   const setStage = useOneclickStore((s) => s.setStage);
   const projectName = useOneclickStore((s) => s.projectName);
   const estimate = useOneclickStore((s) => s.estimate);
   const materialDir = useOneclickStore((s) => s.materialDir);
-  const [legacyOpen, setLegacyOpen] = useState(false);
+  const tags = useOneclickStore((s) => s.tags);
+  const points = useOneclickStore((s) => s.points);
 
-  // legacy 折叠面板打开时按 Esc 收起
-  useEffect(() => {
-    if (!legacyOpen) return undefined;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLegacyOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [legacyOpen]);
+  // 阶段轨数量：素材=分集数 / 打点=标记点数 / 成片=可生成条数
+  const countOf = (target: OneclickStage): number | null => {
+    if (target === 1) return tags?.episodes?.length ?? null;
+    if (target === 2) return points.length || null;
+    return estimate ? Number(estimate.total) || null : null;
+  };
 
-  // 阶段 2/3 需先选定素材目录,防止空工程时跳段
   const stageUnlocked = (target: OneclickStage) => target === 1 || materialDir !== '';
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-base/95 backdrop-blur select-none">
       <div className="layout-safe flex min-h-12 flex-wrap items-center justify-between gap-tight px-base py-micro">
-        {/* 返回开始页 + 品牌 + 剧名 */}
         <div className="flex min-w-0 items-center gap-comfortable">
           <button
             type="button"
             onClick={() => navigateTo('start')}
-            title="返回开始页"
-            className="flex shrink-0 items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-primary"
+            title="返回项目库"
+            className="flex shrink-0 items-center gap-tight rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-primary"
           >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            开始页
-          </button>
-          <span className="flex shrink-0 items-center gap-tight">
             <span
               aria-hidden="true"
               className="flex h-6 w-6 items-center justify-center rounded-sm bg-brand-primary text-caption font-bold text-text-inverse"
             >
               幕
             </span>
-            <span className="text-body font-semibold tracking-tight text-text-primary">幕析</span>
-          </span>
-          <span
-            className={
-              projectName
-                ? 'truncate text-caption text-text-secondary'
-                : 'truncate text-caption text-text-muted'
-            }
-          >
+            项目库
+          </button>
+          <span className="max-w-[28ch] truncate text-caption text-text-secondary" title={projectName}>
             {projectName || '未选择工程'}
           </span>
         </div>
 
-        {/* 三段阶段轨 */}
         <nav aria-label="工作台阶段" className="flex min-w-0 items-center gap-micro">
           {STAGE_STEPS.map(({ stage: target, label }) => {
             const active = target === stage;
             const unlocked = stageUnlocked(target);
+            const count = countOf(target);
             return (
               <button
                 key={target}
@@ -113,18 +94,32 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
                   {target}
                 </span>
                 {label}
+                {count !== null ? (
+                  <span className="u-num text-micro text-text-muted">{count}</span>
+                ) : null}
               </button>
             );
           })}
         </nav>
 
-        {/* 预估摘要占位 + 设置入口 + legacy 折叠入口 */}
-        <div className="relative flex shrink-0 items-center gap-snug">
+        <div className="flex shrink-0 items-center gap-snug">
           {projectName ? (
             <span className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption text-text-secondary">
               可生成 <b className="text-text-primary">{estimateBadgeTotal(estimate)}</b> 条
             </span>
           ) : null}
+          <button
+            type="button"
+            onClick={onOpenTasks}
+            disabled={!onOpenTasks}
+            title="任务中心"
+            className="relative flex items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary disabled:opacity-40"
+          >
+            任务
+            {runningTasks > 0 ? (
+              <span className="u-num rounded-full bg-brand-primary px-micro text-micro font-semibold text-text-inverse">{runningTasks}</span>
+            ) : null}
+          </button>
           <button
             type="button"
             onClick={onOpenSettings}
@@ -134,32 +129,6 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
           >
             <Settings aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => setLegacyOpen((v) => !v)}
-            aria-expanded={legacyOpen}
-            className="rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary"
-          >
-            更多 {legacyOpen ? '▴' : '▾'}
-          </button>
-          {legacyOpen ? (
-            <div className="absolute right-0 top-full z-40 mt-tight w-40 rounded-md border border-border-subtle bg-surface-elevated p-tight shadow-lg">
-              <p className="px-micro pb-tight text-micro text-text-muted">旧版页面</p>
-              {LEGACY_NAV.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setLegacyOpen(false);
-                    navigateTo(item.id);
-                  }}
-                  className="block w-full rounded-sm px-snug py-micro text-left text-caption text-text-secondary transition-colors u-focus hover:bg-surface-raised hover:text-text-primary"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
     </header>

@@ -15,6 +15,7 @@ import {
 } from '../../utils/oneclick-material';
 import { desktop, type DesktopAppInfo } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { useTaskStore } from '../../stores/task.store';
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|avi|flv|webm)$/i;
 
@@ -166,11 +167,16 @@ export function MaterialGrid() {
     try {
       // 首启闭环:缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 高光识别
       if (desktop.analysisRun && needsSubtitles) {
+        const taskId = useTaskStore.getState().start('analysis', '素材分析');
         const analysis = await desktop.analysisRun();
         if (!analysis.ok) {
+          const cancelled = /取消|cancel/i.test(analysis.reason || '');
+          useTaskStore.getState().finish('analysis', cancelled ? 'cancelled' : 'failed', analysis.reason);
           setToast(analysis.reason || '素材分析失败');
           return;
         }
+        useTaskStore.getState().finish('analysis', 'done');
+        void taskId;
       }
       const result = (await desktop.aiAnalyze()) as AiAnalyzeBatches;
       useOneclickStore.getState().setAnalyzeResult(result);

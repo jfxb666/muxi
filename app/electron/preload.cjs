@@ -97,6 +97,8 @@ contextBridge.exposeInMainWorld('desktop', {
   /** 素材分析流水线：探测 → OCR → 合并台词表 */
   analysisRun: () => ipcRenderer.invoke('desktop:analysis-run'),
   analysisCancel: () => ipcRenderer.invoke('desktop:analysis-cancel'),
+  previewResolve: (payload) => ipcRenderer.invoke('desktop:preview-resolve', payload),
+  diagnosticsExport: () => ipcRenderer.invoke('desktop:diagnostics-export'),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
   getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
   setLlmKey: (key) => ipcRenderer.invoke('desktop:llm-key-set', key),

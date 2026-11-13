@@ -91,6 +91,18 @@ export function SettingsDrawer({
                 <span className="font-semibold text-body-lg text-text-primary">设置</span>
               </Dialog.Title>
               <span className="text-caption text-text-muted">桌面端偏好与模型桥接</span>
+              <button
+                type="button"
+                onClick={() =>
+                  void (async () => {
+                    const result = await desktop?.diagnosticsExport?.();
+                    setLocalNotice(result?.ok ? `诊断包已导出：${result.path}` : `导出失败：${result?.error || '桌面端不可用'}`);
+                  })()
+                }
+                className="ml-snug rounded-sm border border-border-subtle px-snug py-micro text-micro text-text-muted transition-colors hover:border-brand-primary hover:text-brand-primary"
+              >
+                导出诊断包
+              </button>
             </div>
             <Dialog.Close
               asChild

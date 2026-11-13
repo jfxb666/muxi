@@ -43,10 +43,15 @@ const maskedKey = (key) => {
  */
 const registerProjectRoutes = ({
   ipcMain, getStore, repoRoot, resolveWorkDir, secretsFile, resolvePythonPath,
+  readSecret, writeSecret,
 }) => {
   const workDirOf = resolveWorkDir;
 
-  const readLlmKey = () => String(readJsonSafe(secretsFile(), {}).apiKey || '');
+  // 默认退回旧明文文件；main.cjs 注入 safeStorage 加密读写（PRD F11）
+  const readLlmKey = () => {
+    if (typeof readSecret === 'function') return String(readSecret() || '');
+    return String(readJsonSafe(secretsFile(), {}).apiKey || '');
+  };
 
   const projectResponse = () => ({
     config: normalizeProjectConfig(getStore().get().project || {}),
@@ -171,10 +176,14 @@ const registerProjectRoutes = ({
   ipcMain.handle('desktop:llm-key-set', (_event, key) => {
     try {
       const value = String(key || '').trim();
+      if (typeof writeSecret === 'function') {
+        const result = writeSecret(value) || {};
+        return { ok: true, masked: maskedKey(value), encrypted: Boolean(result.encrypted) };
+      }
       const dir = path.dirname(secretsFile());
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(secretsFile(), JSON.stringify({ apiKey: value }), { encoding: 'utf-8', mode: 0o600 });
-      return { ok: true, masked: maskedKey(value) };
+      return { ok: true, masked: maskedKey(value), encrypted: false };
     } catch (error) {
       return { ok: false, masked: '', error: String((error && error.message) || error) };
     }

@@ -584,6 +584,17 @@ export interface AnalysisRunResult {
   workDir?: string;
 }
 
+/** 真实预览解析结果：起止点换回「第几集 + 集内秒」 */
+export interface PreviewResolveResult {
+  ok: boolean;
+  reason?: string;
+  path?: string;
+  atSec?: number;
+  durationSec?: number;
+  /** 组合跨集时，第一集之外还剩多少秒（UI 如实提示） */
+  tailSec?: number;
+}
+
 export interface DesktopBridge {
   platform: string;
   initialConfig: DesktopConfig | null;
@@ -678,6 +689,10 @@ export interface DesktopBridge {
   analysisRun(): Promise<AnalysisRunResult>;
   /** 取消当前分析任务 */
   analysisCancel(): Promise<boolean>;
+  /** 真实预览：组合 → 素材文件 + 集内起点 + 时长 */
+  previewResolve(payload: { episode: number; startMs: number; endMs: number }): Promise<PreviewResolveResult>;
+  /** 导出诊断包（日志 + 脱敏配置 + 工程索引） */
+  diagnosticsExport(): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */
   sampleFrames(opts?: { count?: number }): Promise<SampleFramesResult>;
 }

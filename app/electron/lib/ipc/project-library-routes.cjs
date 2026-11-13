@@ -175,6 +175,35 @@ const registerProjectLibraryRoutes = ({
     return false;
   });
 
+  /**
+   * 真实预览（PRD F6）：把组合的绝对毫秒换回「第几集 + 集内秒」。
+   * offsets.json 由 01_timeline.py 产出，files[].start 是该集在拼接时间轴上的起点秒。
+   * 跨集组合只解析起点所在集，返回 tailSec 供 UI 如实提示。
+   */
+  ipcMain.handle('desktop:preview-resolve', (_event, payload = {}) => {
+    const current = registry.current();
+    if (!current) return { ok: false, reason: '尚未打开工程' };
+    const workDir = registry.workDir(current.id);
+    const offsets = readJsonSafe(path.join(workDir, 'offsets.json'), null);
+    const files = Array.isArray(offsets?.files) ? offsets.files : [];
+    if (!files.length) return { ok: false, reason: '缺少 offsets.json，请先完成素材分析' };
+    const episode = Number(payload.episode) || 0;
+    const startMs = Number(payload.startMs) || 0;
+    const endMs = Number(payload.endMs) || 0;
+    const file = files.find((item, index) => Number(item?.n ?? index + 1) === episode);
+    if (!file) return { ok: false, reason: `找不到第 ${episode} 集的探测记录` };
+    const episodeStartSec = Number(file.start);
+    if (!Number.isFinite(episodeStartSec)) return { ok: false, reason: 'offsets.json 缺少集起点' };
+    const extension = String(file.name || '').match(/\.[a-z0-9]+$/i)?.[0] || '.mp4';
+    const mediaPath = path.join(current.sourceDir, `${episode}${extension}`);
+    if (!fs.existsSync(mediaPath)) return { ok: false, reason: `找不到素材 ${episode}${extension}` };
+    const atSec = Math.max(0, startMs / 1000 - episodeStartSec);
+    const durationSec = Math.max(0.2, (endMs - startMs) / 1000);
+    const episodeDuration = Number(file.dur) || null;
+    const clampedDuration = episodeDuration ? Math.min(durationSec, Math.max(0.2, episodeDuration - atSec)) : durationSec;
+    return { ok: true, path: mediaPath, atSec, durationSec: clampedDuration, tailSec: durationSec - clampedDuration };
+  });
+
   return { currentSourceDir };
 };
 

@@ -27,9 +27,6 @@ const episodeLabel = (item: ComboItem): string =>
     ? `E${item.startEpisode}`
     : `E${item.startEpisode}-E${item.endEpisode}`;
 
-/** 模拟播放帧数:走完自动清(停止 + 游标归零) */
-const MOCK_PLAY_FRAMES = 20;
-const MOCK_PLAY_INTERVAL_MS = 120;
 /** 保存视图的 localStorage 键前缀 */
 const VIEW_PREFIX = 'oneclick:view:';
 
@@ -157,27 +154,6 @@ export function ComposeGrid(): JSX.Element | null {
     if (allRef.current) allRef.current.indeterminate = someSelected;
   }, [someSelected]);
 
-  // 模拟播放:120ms 一帧走 20 帧走完自动清;卸载(切阶段/换工程)同样清零
-  useEffect(() => {
-    if (!composePlaying) return undefined;
-    const timer = window.setInterval(() => {
-      const s = useOneclickStore.getState();
-      const next = s.composePlayIndex + 1;
-      if (next >= MOCK_PLAY_FRAMES) {
-        s.setComposePlaying(false);
-        s.setComposePlayIndex(0);
-      } else {
-        s.setComposePlayIndex(next);
-      }
-    }, MOCK_PLAY_INTERVAL_MS);
-    return () => {
-      window.clearInterval(timer);
-      const s = useOneclickStore.getState();
-      s.setComposePlaying(false);
-      s.setComposePlayIndex(0);
-    };
-  }, [composePlaying]);
-
   useEffect(() => {
     setViewNames(listViewNames());
   }, []);
@@ -281,7 +257,7 @@ export function ComposeGrid(): JSX.Element | null {
     setViewNames(listViewNames());
   };
 
-  const playingNo = composePlaying && visible.length > 0 ? visible[composePlayIndex % visible.length].no : null;
+  const playingNo = composePlaying ? (selection[0] ?? null) : null;
 
   return (
     <section data-testid="compose-grid" className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
@@ -342,7 +318,7 @@ export function ComposeGrid(): JSX.Element | null {
           disabled={selection.length === 0 || generating}
           className={TOOLBTN}
         >
-          {composePlaying ? `模拟播放 ${composePlayIndex + 1}/${MOCK_PLAY_FRAMES}` : '模拟播放'}
+          {composePlaying ? '停止预览' : '预览所选'}
         </button>
         <button
           type="button"

@@ -67,6 +67,7 @@ export function MarkerTimeline() {
   const [preview, setPreview] = React.useState<{ id: string; startMs: number; endMs: number } | null>(null);
   const [dragging, setDragging] = React.useState(false);
   const [toast, setToast] = React.useState('');
+  const [undoPoint, setUndoPoint] = React.useState<AiPoint | null>(null);
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const dragRef = React.useRef<DragState | null>(null);
@@ -252,13 +253,45 @@ export function MarkerTimeline() {
   const removePoint = (pointId: string) => {
     const syncNow = guardPointEdit();
     if (!syncNow) return;
+    // 删除前留一份原始点：成功后进撤销位，5 秒内 Ctrl+Z / Toast 按钮可恢复
+    const removed = useOneclickStore.getState().points.find((p) => p.point_id === pointId) || null;
     void (async () => {
       const ok = await syncNow.remove(pointId);
-      if (ok && useOneclickStore.getState().selectedPointId === pointId) {
+      if (!ok) return;
+      if (useOneclickStore.getState().selectedPointId === pointId) {
         useOneclickStore.getState().setSelectedPoint('');
+      }
+      if (removed) {
+        setUndoPoint(removed);
+        setToast('已删除 1 个打点');
       }
     })();
   };
+
+  /** 撤销删除：把原点原样 UPSERT 回去（point_id 不变，时间/类型/旁白全保留） */
+  const undoRemove = () => {
+    const point = undoPoint;
+    const bridge = desktop;
+    if (!point || !bridge?.aiPointsUpsert) return;
+    void (async () => {
+      const result = await bridge.aiPointsUpsert(point);
+      if (result.ok) {
+        useOneclickStore.getState().setPoints(result.points);
+        useOneclickStore.getState().setSelectedPoint(point.point_id);
+        setUndoPoint(null);
+        setToast('已恢复');
+      } else {
+        setToast(result.error || '恢复失败');
+      }
+    })();
+  };
+
+  // 阶段 2 的 Ctrl+Z：页面捕获层转发到本组件，恢复最近删除的点
+  React.useEffect(() => {
+    const handler = () => undoRemove();
+    window.addEventListener('muxi:undo-point', handler);
+    return () => window.removeEventListener('muxi:undo-point', handler);
+  });
 
   // v5 快捷键命令消费:页面捕获层 emit → 这里执行(H/K 在播放头加点,Del 删选中点)
   React.useEffect(() => {
@@ -427,8 +460,17 @@ export function MarkerTimeline() {
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
-      {toast}
+    <div className="fixed bottom-loose left-1/2 z-50 flex -translate-x-1/2 items-center gap-snug rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+      <span>{toast}</span>
+      {undoPoint ? (
+        <button
+          type="button"
+          onClick={undoRemove}
+          className="rounded-sm px-micro py-micro font-medium text-brand-primary transition-colors hover:bg-brand-primary/10"
+        >
+          撤销
+        </button>
+      ) : null}
     </div>
   ) : null;
 

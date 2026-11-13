@@ -21,6 +21,7 @@ import { DesktopTopbar } from '../components/desktop-topbar';
 import { OnboardingPanel } from '../components/onboarding/onboarding-panel';
 import { SplashScreen } from './splash';
 import { desktop } from './bridge';
+import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 
 const PAGE_IDS = ['oneclick', 'start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
@@ -59,7 +60,7 @@ interface NavigateDetail {
 }
 
 function DesktopShell() {
-    // 默认落在开始页：先给「从哪开始」的入口；工作台由开始页按钮 / 顶栏进入
+  // 默认落在项目库；主进程有「上次打开的工程」时自动恢复进工作台（PRD G5）
   const [page, setPage] = useState<DesktopPageId>('start');
   // 启动阶段：先展示 Splash（品牌 + 环境体检预取），结束再进开始页
   const [booted, setBooted] = useState(false);
@@ -71,6 +72,17 @@ function DesktopShell() {
   useEffect(() => {
     // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
     window.__SLICE_DESKTOP__ = true;
+    // 恢复上次工程：主进程注册表里有 currentId 就回填工作台标识与阶段
+    let alive = true;
+    void (async () => {
+      const current = await desktop?.projectCurrent?.().catch(() => null);
+      if (!alive || !current) return;
+      const store = useOneclickStore.getState();
+      store.loadProject(current.sourceDir, current.title);
+      const stage = Math.min(3, Math.max(1, Number(current.stage) || 1)) as OneclickStage;
+      store.setStage(stage);
+      setPage('oneclick');
+    })();
 
     const handleNavigate = (event: Event) => {
       const detail = (event as CustomEvent<NavigateDetail>).detail;
@@ -84,6 +96,7 @@ function DesktopShell() {
 
     window.addEventListener('slicebench:navigate', handleNavigate as EventListener);
     return () => {
+      alive = false;
       window.removeEventListener('slicebench:navigate', handleNavigate as EventListener);
       delete window.__SLICE_DESKTOP__;
     };

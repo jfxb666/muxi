@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ConfigStore } = require('./lib/config.cjs');
@@ -16,7 +16,10 @@ const { registerMediaProtocol } = require('./lib/ipc/media-protocol-handler.cjs'
 const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/template-routes.cjs');
 const { registerDialogRoutes } = require('./lib/ipc/dialog-routes.cjs');
 const { registerProjectLibraryRoutes } = require('./lib/ipc/project-library-routes.cjs');
+const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
+const { SecretStore } = require('./lib/secret-store.cjs');
+const { Logger } = require('./lib/logger.cjs');
 
 const APP_NAME = '幕析';
 // userData 按 Muxi 落盘:%APPDATA%/Muxi(2026-11-08 更名幕析,配置目录全新,不迁移旧数据)
@@ -32,12 +35,18 @@ const collectMediaRoots = (config) => { const p = (config && config.paths) || {}
 let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
 let registry = null; // 工程注册表(惰性初始化)
+let logger = null;
+let secretStore = null;
 let windowSaver = null;
 let currentSender = null; // 产线进度发往的 sender(pipeline-run 时记录)
 let lastEnvReport = null; // 启动后台体检结果:窗口还没就绪时先存着,加载完再推
 const getStore = () => (store || (store = new ConfigStore(app.getPath('userData'))));
 const getRegistry = () => (registry || (registry = new ProjectRegistry({ dir: app.getPath('userData') })));
-/** 当前工程工作目录；没有打开工程时回退旧的全局 lastWorkDir，兼容历史配置。 */
+const getLogger = () => (logger || (logger = new Logger({ dir: app.getPath('userData') })));
+const getSecretStore = () => (secretStore || (secretStore = new SecretStore({
+  dir: app.getPath('userData'), safeStorage,
+})));
+/** 当前工程工作目录；没有打开工程时回退旧全局 lastWorkDir，兼容历史配置。 */
 const workDirOf = () => {
   const reg = getRegistry();
   const current = reg.current();
@@ -52,7 +61,7 @@ const createWindow = () => {
     minWidth: 1024, minHeight: 720, center: true, show: false,
     title: APP_NAME, backgroundColor: '#1c1917', autoHideMenuBar: true,
     icon: path.resolve(__dirname, '../build/icon.ico'),
-    webPreferences: { preload: path.resolve(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false },
+    webPreferences: { preload: path.resolve(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   Menu.setApplicationMenu(null); // 桌面应用不需要菜单栏
   // 窗口尺寸记忆(T22):纯逻辑在 lib/window-state.cjs,这里只做事件接线
@@ -126,8 +135,11 @@ const registerIpc = () => {
   });
   // 域路由共享 deps;密钥文件在 userData 下,与配置同层,不进 git
   const shared = { ipcMain, getStore, repoRoot: REPO_ROOT, resolveWorkDir: workDirOf,
-    secretsFile: () => path.join(app.getPath('userData'), 'llm-secrets.json') };
+    secretsFile: () => path.join(app.getPath('userData'), 'llm-secrets.json'),
+    readSecret: () => getSecretStore().read(),
+    writeSecret: (value) => getSecretStore().write(value) };
   registerConfigRoutes({ ipcMain, getStore });
+  registerDiagnosticsRoutes({ ipcMain, app, getStore, repoRoot: REPO_ROOT, logger: getLogger(), registry: getRegistry() });
   registerMediaRoutes({ ipcMain, dialog, shell, getMainWindow: () => mainWindow, getStore, collectMediaRoots,
     sendProgress: (sender, payload) => { if (sender && !sender.isDestroyed()) sender.send('desktop:progress', payload); } });
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
@@ -142,7 +154,7 @@ const registerIpc = () => {
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });
   registerPipelineRoutes({ ...shared, pipelineService,
-    readLlmKey: () => { try { return String(JSON.parse(fs.readFileSync(shared.secretsFile(), 'utf-8')).apiKey || ''); } catch { return ''; } },
+    readLlmKey: () => shared.readSecret(),
     setCurrentSender: (sender) => { currentSender = sender; } });
 };
 
@@ -152,6 +164,8 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
   app.whenReady().then(() => {
+    getLogger().installProcessHandlers();
+    getLogger().info('app ready', { version: app.getVersion(), packaged: app.isPackaged, encryption: getSecretStore().encryptionAvailable() });
     registerMediaProtocol({ protocol, net, getConfig: () => getStore().get(), collectMediaRoots });
     registerIpc();
     createWindow();
@@ -160,6 +174,7 @@ if (!gotLock) {
   });
   app.on('window-all-closed', () => {
     if (store) store.flush();
+    if (logger) logger.close();
     if (process.platform !== 'darwin') app.quit();
   });
   app.on('before-quit', () => {
