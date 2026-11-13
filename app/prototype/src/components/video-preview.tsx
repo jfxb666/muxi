@@ -189,6 +189,9 @@ export function VideoPreview({
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (target?.isContentEditable) return;
+      // 焦点在按钮/链接/滑杆/菜单项上时,空格与方向键是它自己的交互语义:
+      // 全局快捷键不抢,避免按钮聚焦时空格双触发、方向键干扰 Radix 组件
+      if (target?.closest?.('button, a, [role="slider"], [role="menuitem"]')) return;
       switch (event.key) {
         case ' ':
           event.preventDefault();

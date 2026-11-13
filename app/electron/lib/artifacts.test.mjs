@@ -64,6 +64,35 @@ describe('parsePlanTsv(plan.tsv,绝对秒切点)', () => {
     assert.equal(parsed.skipped, 0);
   });
 
+  test('5 列行(无字幕素材的 plan.tsv)→ open/endq 补空串,不再整行丢弃', () => {
+    const text = [
+      'no\tstart\tend\ttail\ttitle',
+      '1\t0.00\t45.20\tt1\t逆袭开场',
+      '2\t45.20\t98.75\tt2\t当街受辱',
+    ].join('\n');
+    const parsed = parsePlanTsv(text);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.skipped, 0);
+    assert.deepEqual(parsed.rows, [
+      { no: 1, start: 0, end: 45.2, tail: 't1', title: '逆袭开场', open: '', endq: '' },
+      { no: 2, start: 45.2, end: 98.75, tail: 't2', title: '当街受辱', open: '', endq: '' },
+    ]);
+  });
+
+  test('6 列行 → endq 补空串;4 列行仍按缺列跳过', () => {
+    const text = [
+      PLAN_HEADER,
+      '1\t0.00\t45.20\tt1\t标题\t只有开头',
+      '2\t45.20\t98.75\tt2',
+    ].join('\n');
+    const parsed = parsePlanTsv(text);
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.rows, [
+      { no: 1, start: 0, end: 45.2, tail: 't1', title: '标题', open: '只有开头', endq: '' },
+    ]);
+    assert.equal(parsed.skipped, 1);
+  });
+
   test('尾随制表符 → 末列空串,不算缺列', () => {
     const parsed = parsePlanTsv(`${PLAN_HEADER}\n1\t0.00\t45.20\tt1\t标题\t开头句\t`);
     assert.equal(parsed.ok, true);

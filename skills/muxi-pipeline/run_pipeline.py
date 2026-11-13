@@ -56,8 +56,8 @@ DEFAULTS = {
     "startLead": 0.04,
     "endingSegmentCount": 6,
     "crop": "",  # 空=按素材分辨率自动派生字幕带(02 的 derive_crop,1080x1920 校准);显式 w:h:x:y 原样下发,越界由 02 收敛
-    "orientation": "follow",  # 输出画幅:follow=跟随素材;portrait/landscape/square=强制比例,不符时建稿层居中裁切
-    "head_template": "",  # T4 片头模板视频(整段贴每条时间线最前);空=不使用
+    "orientation": "follow",  # 输出画幅:follow=跟随素材;portrait/landscape/square=强制比例,不符时建稿层居中裁切
+    "head_template": "",  # T4 片头模板视频(整段贴每条时间线最前);空=不使用
     "tail_template": "",  # T4 片尾模板视频(整段贴每条时间线最末);空=不使用
     "video_speed": "none",  # T6 轻随机变速:none=关;random=每条时间线 0.99~1.03 随机,只作用正文切段
 }
@@ -253,6 +253,13 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
     work.mkdir(parents=True)
     with open(work / "spec.json", "w", encoding="utf-8") as fp:
         json.dump(spec, fp, ensure_ascii=False, indent=2)
+    # U1 参数中心:Electron 侧把 projectConfig 随 spec.json 下发;workDir 每次运行都被
+    # rmtree 重建,主进程无法提前落盘,必须在清空后从这里回写 <work>/project.json
+    # 供 llm_hooks/combo_planner 读取。CLI 直跑无该字段时,脚本侧自带兜底默认。
+    proj_cfg = spec.get("projectConfig")
+    if isinstance(proj_cfg, dict) and proj_cfg:
+        with open(work / "project.json", "w", encoding="utf-8") as fp:
+            json.dump(proj_cfg, fp, ensure_ascii=False, indent=2)
 
     result_path = work / "result.json"
     warnings = []
@@ -329,7 +336,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         emit(_payload("merge", "done", _BASE["plan"]))
 
         # ---- ai + combo(内容级语义选点；失败一律降级，不阻断机制级产线)----
-        # 参数中心产物 project.json 由 Electron 主进程写入；CLI 直跑时脚本自带兜底默认。
+        # 参数中心产物 project.json 随 spec.json 下发、启动时回写；CLI 直跑时脚本自带兜底默认。
         project_json = work / "project.json"
         combo_corrections = None
         try:

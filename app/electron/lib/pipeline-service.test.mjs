@@ -248,6 +248,31 @@ describe('createPipelineService(fake python = node)', () => {
     assert.equal(JSON.parse(fs.readFileSync(r2.specPath, 'utf-8')).templateVideo, '');
   });
 
+  test('run: options.projectConfig → 注入 spec.json,随运行下发给产线(U1 参数中心)', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service } = makeService();
+    const projectConfig = { llmModel: 'glm-5.3-flash', minTotal: 150, maxTotal: 300 };
+    const result = await service.run(validSpec({ jobId: 'cfg-run' }), { llmKey: 'k', projectConfig });
+    assert.equal(result.ok, true, result.error);
+    const specOnDisk = JSON.parse(fs.readFileSync(result.specPath, 'utf-8'));
+    assert.deepEqual(specOnDisk.projectConfig, projectConfig);
+  });
+
+  test('run: options.projectConfig 坏值 → 忽略不注入;spec 字段坏值 → contract 拒绝', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    // options 里的坏值是编程错误,静默忽略:不注入、不报错
+    const { service } = makeService();
+    const ignored = await service.run(validSpec({ jobId: 'cfg-opt' }), { projectConfig: 'oops' });
+    assert.equal(ignored.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(ignored.specPath, 'utf-8')).projectConfig, undefined);
+    // spec 字段里的坏值(非 IPC 通道,防直连/CLI 误用)交给 contract 拒绝
+    const { service: direct } = makeService();
+    const rejected = await direct.run(validSpec({ jobId: 'cfg-bad', projectConfig: [] }));
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.stage, 'contract');
+    assert.ok(rejected.error.includes('projectConfig'));
+  });
+
   // -- 进度转发 ---------------------------------------------------------
 
   test('run: 两条 PROGRESS → onProgress 收到 2 个 task=pipeline 事件,pipelineTask 保留原 task', { timeout: 15000 }, async () => {

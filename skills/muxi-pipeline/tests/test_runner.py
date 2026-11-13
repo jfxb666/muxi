@@ -323,6 +323,39 @@ class TestSuccessResult(RunStepsTestBase):
         self.assertEqual(on_disk["timelines"], 3)
         self.assertTrue((work / "spec.json").exists())  # spec 留档在工作目录
 
+    def test_project_config_lands_in_work_project_json(self):
+        # U1:参数中心随 spec.json 下发 projectConfig,产线启动清空 workDir 后回写 project.json
+        spec = make_spec(self.root)
+        spec["projectConfig"] = {"llmModel": "glm-5.3-flash", "minTotal": 150, "maxTotal": 180}
+        work = Path(spec["workDir"])
+        work.mkdir()
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        proj = json.loads((work / "project.json").read_text(encoding="utf-8"))
+        self.assertEqual(proj["llmModel"], "glm-5.3-flash")
+        # ai/combo 子进程的 --config 必须指向这份快照
+        for argv in runner.argvs_of("llm_hooks.py"):
+            self.assertIn(str(work / "project.json"), argv)
+        for argv in runner.argvs_of("combo_planner.py"):
+            self.assertIn(str(work / "project.json"), argv)
+
+    def test_project_config_absent_writes_no_project_json(self):
+        spec = make_spec(self.root)
+        work = Path(spec["workDir"])
+        work.mkdir()
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse((work / "project.json").exists())
+
+    def test_project_config_non_dict_ignored(self):
+        spec = make_spec(self.root)
+        spec["projectConfig"] = "not-a-dict"
+        work = Path(spec["workDir"])
+        work.mkdir()
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse((work / "project.json").exists())
+
     def test_verify_warnings_collected(self):
         spec = make_spec(self.root)
 

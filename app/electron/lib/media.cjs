@@ -309,13 +309,25 @@ const checkDirectory = (dir, options) => {
 
   let writable = false;
   let writeError = '';
+  // 写探针用固定文件名:先清掉历史孤儿(老版按时间戳命名,崩溃会留下任意个
+  // .slicebench-write-check-*.tmp),写完(无论成败)必清,不在用户目录里留垃圾
+  const probeFile = path.join(target, '.slicebench-write-check.tmp');
   try {
-    const probeFile = path.join(target, `.slicebench-write-check-${Date.now()}.tmp`);
+    for (const name of fs.readdirSync(target)) {
+      if (name.startsWith('.slicebench-write-check') && name.endsWith('.tmp')) {
+        fs.rmSync(path.join(target, name), { force: true });
+      }
+    }
     fs.writeFileSync(probeFile, 'ok', 'utf-8');
-    fs.unlinkSync(probeFile);
     writable = true;
   } catch (error) {
     writeError = String(error && error.message);
+  } finally {
+    try {
+      fs.rmSync(probeFile, { force: true });
+    } catch {
+      // 清理失败不影响可写性判定
+    }
   }
 
   const ok = readable && (!requireWritable || writable);

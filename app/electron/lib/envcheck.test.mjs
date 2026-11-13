@@ -206,7 +206,7 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     );
   });
 
-  it('PATH 命中 2018 老快照且仓库自带 ffmpeg 可用 → 改用 tools 版并 pass', async () => {
+  it('PATH 命中 2018 老快照且仓库自带 ffmpeg 可用 → warn 提示改用 tools(不会自动切换)', async () => {
     _internals.detectFfmpeg = () => ({
       ffmpeg: { found: true, path: 'C:\\fake-path\\ffmpeg.exe', version: OLD_PATH_FFMPEG_LINE },
       ffprobe: { found: false, path: '', version: '' },
@@ -221,9 +221,10 @@ describe('checkEnvironment(注入假 runCapture / detectFfmpeg)', () => {
     });
     const report = await checkEnvironment({});
     const ffmpeg = report.checks.find((c) => c.id === 'ffmpeg');
-    assert.equal(ffmpeg.status, 'pass');
+    assert.equal(ffmpeg.status, 'warn');
     assert.ok(ffmpeg.detail.includes('旧版本'), ffmpeg.detail);
     assert.ok(ffmpeg.detail.includes('6.1.1-essentials_build'), ffmpeg.detail);
+    assert.ok(ffmpeg.detail.includes('不会自动切换'), ffmpeg.detail);
   });
 
   it('PATH 命中老快照且 tools 兜底也拿不到 → warn 提示建议用 tools', async () => {

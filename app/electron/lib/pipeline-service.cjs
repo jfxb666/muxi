@@ -154,6 +154,16 @@ const createPipelineService = ({
             : String(defaultDirs.draftOutput || ''),
           endingDir: nonEmptyString(source.endingDir) ? source.endingDir : String(defaultDirs.endingRoot || ''),
         };
+        // U1 参数中心:projectConfig 作为运行选项注入 spec(不占 IPC 白名单字段),
+        // 随 spec.json 落盘后由产线回写 <workDir>/project.json;坏值交给 contract 校验
+        if (
+          options &&
+          options.projectConfig &&
+          typeof options.projectConfig === 'object' &&
+          !Array.isArray(options.projectConfig)
+        ) {
+          effective.projectConfig = options.projectConfig;
+        }
       } catch (error) {
         return { ok: false, error: `准备 spec 失败: ${messageOf(error)}`, stage: 'prepare' };
       }

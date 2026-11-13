@@ -115,6 +115,19 @@ test('validateSpec: head_template/tail_template 空串合法,非字符串报错(
   assert.ok(badTail.errors.some((e) => e.includes('tail_template')));
 });
 
+test('validateSpec: projectConfig 可选,必须是普通对象(U1 参数中心随运行下发)', () => {
+  // 缺省与合法对象都放行
+  assert.equal(validateSpec(minSpec()).ok, true);
+  const ok = validateSpec({ ...minSpec(), projectConfig: { llmModel: 'glm-5.3-flash' } });
+  assert.equal(ok.ok, true, ok.errors.join('; '));
+  // 非对象 / 数组拒绝
+  for (const bad of ['oops', 42, [], true]) {
+    const r = validateSpec({ ...minSpec(), projectConfig: bad });
+    assert.equal(r.ok, false, `projectConfig=${JSON.stringify(bad)} 应拒绝`);
+    assert.ok(r.errors.some((e) => e.includes('projectConfig')), r.errors.join('; '));
+  }
+});
+
 test('validateSpec: video_speed 枚举白名单(T6 轻随机变速)', () => {
   assert.equal(validateSpec({ ...minSpec(), video_speed: 'none' }).ok, true);
   assert.equal(validateSpec({ ...minSpec(), video_speed: 'random' }).ok, true);

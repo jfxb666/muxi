@@ -52,3 +52,23 @@ describe('parseProbeResult:aspect 字段来自实测', () => {
     assert.doesNotMatch(result.aspect, /16:9|9:16/);
   });
 });
+
+describe('checkDirectory:写探针不留孤儿', () => {
+  it('探测成功后目标目录不残留探针文件,且顺手清掉历史孤儿', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const nodePath = require('node:path');
+    const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'muxi-checkdir-'));
+    try {
+      // 历史孤儿:老版按时间戳命名,崩溃后可能留下任意个
+      fs.writeFileSync(nodePath.join(tmp, '.slicebench-write-check-1700000000000.tmp'), 'stale', 'utf-8');
+      const res = media.checkDirectory(tmp, { requireWritable: true });
+      assert.equal(res.ok, true, res.error);
+      assert.equal(res.writable, true);
+      const leftovers = fs.readdirSync(tmp).filter((n) => n.startsWith('.slicebench-write-check'));
+      assert.deepEqual(leftovers, [], '不应残留任何写探针文件');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

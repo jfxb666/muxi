@@ -47,12 +47,21 @@ def _read_json(path):
 
 
 def read_timelines(draft_dir):
-    """多时间线草稿 → [(timeline_id, content_bytes)],按 project.json 的 id 顺序。"""
+    """多时间线草稿 → [(timeline_id, content_bytes)],按 project.json 的 id 顺序。
+
+    兼容两种 schema:新版 "timelines": [{id, ...}](multitimeline_core 写入)
+    与历史 "a": [id, ...] 旧结构(已存在的老草稿仍可拆)。
+    """
     tl_root = os.path.join(draft_dir, "Timelines")
     project = os.path.join(tl_root, "project.json")
     if not os.path.isfile(project):
         return None
-    ids = _read_json(project).get("a") or []
+    data = _read_json(project)
+    tls = data.get("timelines")
+    if isinstance(tls, list) and tls:
+        ids = [t["id"] for t in tls if isinstance(t, dict) and t.get("id")]
+    else:
+        ids = data.get("a") or []
     out = []
     for tid in ids:
         p = os.path.join(tl_root, str(tid), "draft_content.json")

@@ -52,7 +52,9 @@ const toTsvDataLines = (text) =>
 
 // ---- plan.tsv -------------------------------------------------------------
 
-const PLAN_COLUMNS = 7;
+// plan.tsv 有两种列宽:7 列(含字幕 open/endq)或 5 列(无字幕素材不输出字幕列);
+// 少于 5 列才算缺列,6 列行缺尾列按空串补。
+const MIN_PLAN_COLUMNS = 5;
 
 /**
  * 解析 plan.tsv。
@@ -69,7 +71,7 @@ const parsePlanTsv = (text) => {
   const dataLines = toTsvDataLines(text).slice(1); // 首行固定是表头
   for (const line of dataLines) {
     const cells = line.split('\t');
-    if (cells.length < PLAN_COLUMNS) {
+    if (cells.length < MIN_PLAN_COLUMNS) {
       skipped += 1;
       continue;
     }
@@ -86,8 +88,8 @@ const parsePlanTsv = (text) => {
       end,
       tail: cells[3],
       title: cells[4],
-      open: cells[5],
-      endq: cells[6],
+      open: cells[5] !== undefined ? cells[5] : '',
+      endq: cells[6] !== undefined ? cells[6] : '',
     });
   }
   return { ok: true, rows, skipped };

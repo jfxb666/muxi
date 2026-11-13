@@ -10,7 +10,7 @@ const { computePreflight, probeEndings } = require('../preflight.cjs');
 const { detectFfmpeg, checkDirectory } = require('../media.cjs');
 const envcheck = require('../envcheck.cjs');
 const envfix = require('../envfix.cjs');
-const { buildSpecOverrides } = require('../project-config.cjs');
+const { buildSpecOverrides, normalizeProjectConfig } = require('../project-config.cjs');
 
 /**
  * 渲染层允许传进产线的字段白名单。
@@ -111,9 +111,15 @@ const registerPipelineRoutes = ({
     }
     // 参数中心是唯一来源：同名参数以设置为准，表单只提供路径/剧名等工程字段
     const overrides = buildSpecOverrides(getStore().get().project || {});
+    // U1 参数中心:workDir 每次运行都是新目录且产线启动即清空,配置必须随运行下发,
+    // 由产线在清空后回写 <workDir>/project.json 供 llm_hooks/combo_planner 读取
+    const projectConfig = normalizeProjectConfig(getStore().get().project || {});
     // Key 只在本次 spawn 的 env 里注入，不写全局 process.env / spec.json / 日志 / 快照
     const llmKey = readLlmKey();
-    const result = await pipelineService.run({ ...pickSpecFields(spec), ...overrides }, { llmKey });
+    const result = await pipelineService.run(
+      { ...pickSpecFields(spec), ...overrides },
+      { llmKey, projectConfig },
+    );
     if (!advisoryWarnings.length || !result || typeof result !== 'object') return result;
     return {
       ...result,

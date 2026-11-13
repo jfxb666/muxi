@@ -403,8 +403,8 @@ const probeVersion = async (exe) => {
 
 /**
  * ffmpeg / ffprobe 共用:手动路径 / PATH(detectFfmpeg)命中 → 跑 `-version` 取版本;
- * PATH 命中的是 2018 老快照且应用自带 tools\\ffmpeg\\bin 可用 → 改用自带(pass,detail 记录事实);
- * 应用自带也拿不到 → warn;什么都找不到 → fail。
+ * PATH 命中的是 2018 老快照 → warn 提示改用自带(detectFfmpeg 运行时不会自动切换,切换走 env-fix);
+ * 命中但取不到版本 → warn;应用自带也拿不到 → warn;什么都找不到 → fail。
  */
 const buildFfToolCheck = async (kind, label, detect, toolsBinDir, rawManualPath) => {
   const info = kind === 'ffmpeg' ? detect.ffmpeg : detect.ffprobe;
@@ -421,8 +421,8 @@ const buildFfToolCheck = async (kind, label, detect, toolsBinDir, rawManualPath)
           return {
             id: kind,
             label,
-            status: 'pass',
-            detail: `系统里装的是 2018 年及以前的旧版本,已自动改用应用自带版本 ${toolsProbe.version}`,
+            status: 'warn',
+            detail: `系统里装的是 2018 年及以前的旧版本(${version}),应用自带 ${toolsProbe.version} 可用;运行时不会自动切换,建议在「环境修复」里改用自带版本`,
           };
         }
         return {
@@ -439,10 +439,15 @@ const buildFfToolCheck = async (kind, label, detect, toolsBinDir, rawManualPath)
         detail: `版本 ${version}(${manualHit ? '手动指定' : '系统安装'})`,
       };
     }
-    // 命中了但取不到版本 → 自带兜底
+    // 命中了但取不到版本 → 提示改用自带(detectFfmpeg 不会自动切换,不谎报已切换)
     const toolsProbe = await probeVersion(toolsExe);
     if (toolsProbe.version) {
-      return { id: kind, label, status: 'pass', detail: `版本 ${toolsProbe.version}(应用自带)` };
+      return {
+        id: kind,
+        label,
+        status: 'warn',
+        detail: `系统里的 ${label} 跑不起来,应用自带 ${toolsProbe.version} 可用;运行时不会自动切换,建议在「环境修复」里改用自带版本`,
+      };
     }
     return {
       id: kind,

@@ -140,3 +140,36 @@ test('media-protocol-handler 不注册任何 ipcMain 频道(走 protocol.handle)
   });
   assert.equal(calls.handle.length + calls.on.length, 0);
 });
+
+test('pipeline-run: 参数中心 project 随运行下发给产线服务(U1)', async () => {
+  const handlers = new Map();
+  const recordingIpcMain = { handle: (channel, fn) => handlers.set(channel, fn), on: () => {} };
+  const config = { project: { llmModel: 'glm-5.3-flash', minTotal: 150, maxTotal: 300, maxOverlapPct: 60 } };
+  const getStore = () => ({ get: () => config, patch: () => {} });
+  let captured = null;
+  require('../lib/ipc/pipeline-routes.cjs').registerPipelineRoutes({
+    ipcMain: recordingIpcMain,
+    getStore,
+    repoRoot: process.cwd(),
+    resolveWorkDir: () => '/tmp/workdir',
+    pipelineService: {
+      run: async (spec, options) => { captured = { spec, options }; return { ok: true }; },
+      cancel: () => {},
+    },
+    readLlmKey: () => 'test-key',
+    setCurrentSender: () => {},
+  });
+
+  const result = await handlers.get('desktop:pipeline-run')(
+    { sender: {} },
+    { allowUnready: true, jobId: 'j1', draftName: 'd', materialDir: 'D:/m' },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(captured.options.llmKey, 'test-key');
+  // projectConfig 来自参数中心(store.project),随运行选项下发
+  assert.equal(captured.options.projectConfig.llmModel, 'glm-5.3-flash');
+  assert.equal(captured.options.projectConfig.minTotal, 150);
+  assert.equal(captured.options.projectConfig.maxOverlapPct, 60);
+  // 不占 spec 字段:由 service 从 options 注入,IPC 白名单不放宽
+  assert.equal(captured.spec.projectConfig, undefined);
+});

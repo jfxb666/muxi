@@ -84,6 +84,12 @@ const validateSpec = (spec) => {
     errors.push('spec.legacySplit 必须是布尔');
   }
 
+  // projectConfig 可选(U1 参数中心随运行下发):给了必须是普通对象,坏值不进产线 spec.json
+  if (!isMissing(spec.projectConfig) &&
+      (typeof spec.projectConfig !== 'object' || Array.isArray(spec.projectConfig))) {
+    errors.push('spec.projectConfig 必须是对象');
+  }
+
   // templateVideo 可选(T20 模板步):缺省/空串 = 不用模板,行为与无模板一致;
   // 给了就必须是字符串,否则坏值会一路传进产线子进程 argv
   if (!isMissing(spec.templateVideo) && typeof spec.templateVideo !== 'string') {

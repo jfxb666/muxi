@@ -16,8 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import legacy_split as ls  # noqa: E402
 
 
-def make_multitimeline(root: Path, n_timelines=2, draft_name="测试草稿"):
-    """合成多时间线草稿目录,返回 (draft_dir, [各时间线 content bytes])。"""
+def make_multitimeline(root: Path, n_timelines=2, draft_name="测试草稿", schema="new"):
+    """合成多时间线草稿目录,返回 (draft_dir, [各时间线 content bytes])。
+
+    schema="new":timelines:[{id,...}](multitimeline_core 现行写入);
+    schema="legacy":历史 "a": [id,...] 旧结构(兼容老草稿)。
+    """
     draft_dir = root / draft_name
     tl_root = draft_dir / "Timelines"
     ids, contents = [], []
@@ -31,8 +35,16 @@ def make_multitimeline(root: Path, n_timelines=2, draft_name="测试草稿"):
         (tdir / "draft_content.json").write_bytes(content)
         ids.append(tid)
         contents.append(content)
+    if schema == "new":
+        project = {"config": {}, "id": ids[0], "main_timeline_id": ids[0],
+                   "timelines": [{"create_time": 0, "id": tid, "is_marked_delete": False,
+                                  "name": "时间线%d" % (i + 1), "update_time": 0}
+                                 for i, tid in enumerate(ids)],
+                   "update_time": 0, "version": 0}
+    else:
+        project = {"a": ids, "b": ids, "name": draft_name}
     (tl_root / "project.json").write_text(
-        json.dumps({"a": ids, "b": ids, "name": draft_name}, ensure_ascii=False), encoding="utf-8")
+        json.dumps(project, ensure_ascii=False), encoding="utf-8")
     (tl_root / "timeline_layout.json").write_text(
         json.dumps({"a": ids, "b": ids}, ensure_ascii=False), encoding="utf-8")
     (draft_dir / "draft_content.json").write_bytes(contents[0])
@@ -47,6 +59,12 @@ class TestLegacySplit(unittest.TestCase):
         self.draft_dir, self.contents = make_multitimeline(self.root / "src")
         self.drafts_root = self.root / "com.lveditor.draft"
         self.drafts_root.mkdir(parents=True)
+
+    def test_split_supports_legacy_a_schema(self):
+        draft_dir, contents = make_multitimeline(self.root / "src-legacy", schema="legacy")
+        res = ls.split_legacy(draft_dir, self.drafts_root, "幕析测试-legacy")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(res["created"]), 2)
 
     def test_split_creates_one_folder_per_timeline(self):
         res = ls.split_legacy(self.draft_dir, self.drafts_root, "幕析测试-小区求生")
