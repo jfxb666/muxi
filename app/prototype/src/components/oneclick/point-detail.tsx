@@ -12,6 +12,7 @@ import { useOneclickStore } from '../../stores/oneclick.store';
 import {
   createPointSync,
   cycleNarration,
+  pointEditGuardMessage,
   type PointSync,
 } from '../../utils/oneclick-points';
 import { fmtTime } from '../video-preview';
@@ -68,22 +69,40 @@ export function PointDetail() {
     selected?.description,
   ]);
 
+  // P1-1 生成锁:演示集/识别或合成进行中冻结点级编辑(评审 round1)
+  const guardPointEdit = (): PointSync | null => {
+    const blocked = pointEditGuardMessage(useOneclickStore.getState());
+    if (blocked) {
+      setToast(blocked);
+      return null;
+    }
+    if (!sync) {
+      setToast('桌面端不可用,打点需在应用内操作');
+      return null;
+    }
+    return sync;
+  };
+
   const commitDraft = () => {
-    if (!selected || !sync) return;
+    if (!selected) return;
     const current = narrMode
       ? selected.assigned_narration ?? ''
       : selected.description ?? '';
     if (draft === current) return;
-    void sync.update(
+    const syncNow = guardPointEdit();
+    if (!syncNow) return;
+    void syncNow.update(
       selected.point_id,
       narrMode ? { assigned_narration: draft } : { description: draft },
     );
   };
 
   const cycleOne = (dir: 1 | -1) => {
-    if (!selected || !sync || candidates.length === 0) return;
+    if (!selected || candidates.length === 0) return;
+    const syncNow = guardPointEdit();
+    if (!syncNow) return;
     const next = cycleNarration(selected, dir);
-    void sync.update(selected.point_id, { assigned_narration: next.text });
+    void syncNow.update(selected.point_id, { assigned_narration: next.text });
   };
 
   const stepSibling = (dir: 1 | -1) => {
@@ -95,9 +114,11 @@ export function PointDetail() {
   };
 
   const removeSelected = () => {
-    if (!selected || !sync) return;
+    if (!selected) return;
+    const syncNow = guardPointEdit();
+    if (!syncNow) return;
     void (async () => {
-      const ok = await sync.remove(selected.point_id);
+      const ok = await syncNow.remove(selected.point_id);
       if (ok) useOneclickStore.getState().setSelectedPoint('');
     })();
   };

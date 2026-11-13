@@ -1,13 +1,14 @@
 /**
  * 工作台品牌条:幕析品牌 + 剧名 + 预估摘要占位 + 三段阶段轨 + 设置入口 + legacy 折叠入口。
- * 只由工作台页自带(desktop 壳的 DesktopTopbar 仍只挂开始页);预估摘要的真实
- * 数值由预估条接入(Task 5),未分析前显示「—」不造值;legacy 折叠默认收起,
+ * 只由工作台页自带(desktop 壳的 DesktopTopbar 仍只挂开始页);预估摘要接
+ * store.estimate 真实条数(estimateSummary),未预估显示「—」不造值;legacy 折叠默认收起,
  * 展开后可进入旧版六页供回滚排查。
  */
 import { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
+import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
 
 /** 旧版六页导航:与 desktop-topbar 的 NAV 对齐;只经折叠入口露出,不进主路径 */
 const LEGACY_NAV: { id: string; label: string }[] = [
@@ -29,6 +30,7 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
   const stage = useOneclickStore((s) => s.stage);
   const setStage = useOneclickStore((s) => s.setStage);
   const projectName = useOneclickStore((s) => s.projectName);
+  const estimate = useOneclickStore((s) => s.estimate);
   const materialDir = useOneclickStore((s) => s.materialDir);
   const [legacyOpen, setLegacyOpen] = useState(false);
 
@@ -111,7 +113,7 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
         <div className="relative flex shrink-0 items-center gap-snug">
           {projectName ? (
             <span className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption text-text-secondary">
-              可生成 <b className="text-text-primary">—</b> 条
+              可生成 <b className="text-text-primary">{estimateBadgeTotal(estimate)}</b> 条
             </span>
           ) : null}
           <button

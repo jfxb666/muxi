@@ -43,6 +43,27 @@ export function debouncedEstimate<A extends unknown[]>(
   };
 }
 
+/** 预估回包竞态闸门(评审 round1):慢 IPC 回包非最新一律丢弃 */
+export interface EstimateGate {
+  /** 发起新一次请求,领序号(旧序号全部过期) */
+  begin(): number;
+  /** 该序号是否仍是最新一次请求 */
+  isLatest(seq: number): boolean;
+  /** 作废全部在途回包(最新决策为「无预估」时用) */
+  invalidate(): void;
+}
+
+export function createEstimateGate(): EstimateGate {
+  let seq = 0;
+  return {
+    begin: () => ++seq,
+    isLatest: (n) => n === seq,
+    invalidate: () => {
+      seq += 1;
+    },
+  };
+}
+
 /** 只保留白名单键,其余(preferMode、AI 配置等)一律剔除,不进实时预估 */
 export function filterOverrides(patch: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -50,6 +71,20 @@ export function filterOverrides(patch: Record<string, unknown>): Record<string, 
     if (key in patch) out[key] = patch[key];
   }
   return out;
+}
+
+/**
+ * 生成前未保存参数同步补丁(评审 round1):startRun 前把白名单 overrides
+ * 落盘,custom 模式的勾选条数覆盖同名键(选区为准);无待同步键返回 null。
+ */
+export function preRunConfigPatch(
+  paramOverrides: Record<string, unknown>,
+  quantityMode: string,
+  selectionLength: number,
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = { ...filterOverrides(paramOverrides) };
+  if (quantityMode === 'custom') patch.customQuantity = selectionLength;
+  return Object.keys(patch).length > 0 ? patch : null;
 }
 
 /**
@@ -114,4 +149,9 @@ export function estimateSummary(result: ComboEstimateResult | null): EstimateSum
   lines.push(`配额:前段 ${result.headQuota ?? 0} 条 · 后段 ${result.tailQuota ?? 0} 条`);
   lines.push(...(result.warnings ?? []));
   return { total, s1, s2, lines };
+}
+
+/** 顶栏徽标条数(评审 round1):有预估给 estimateSummary 真实条数,未预估给「—」不造值 */
+export function estimateBadgeTotal(estimate: ComboEstimateResult | null): string {
+  return estimate ? String(estimateSummary(estimate).total) : '—';
 }

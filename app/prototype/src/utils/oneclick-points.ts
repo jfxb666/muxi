@@ -54,6 +54,23 @@ export function msFromRatio(ratio: number, durationMs: number): number {
   return ms > durationMs ? durationMs : ms;
 }
 
+/**
+ * 打点编辑生成锁(评审 round1):演示集或识别/合成进行中冻结点级编辑,
+ * 返回拦截 toast 文案;null = 放行。marker-timeline 与 point-detail 共用,
+ * 「桌面端不可用」分支依赖各宿主自己的 sync 实例,留在宿主侧判断。
+ */
+export interface PointEditGateState {
+  demoId: string;
+  analyzing: boolean;
+  runPhase: string;
+}
+
+export function pointEditGuardMessage(state: PointEditGateState): string | null {
+  if (state.demoId) return '演示数据,不参与打点';
+  if (state.analyzing || state.runPhase === 'running') return '生成中,暂不能打点';
+  return null;
+}
+
 /** 点级 IPC 客户端窄接口:desktop 桥的结构子集,测试可注入 mock */
 export interface PointSyncClient {
   aiPointsUpsert(point: Partial<AiPoint>): Promise<AiPointsUpsertResult>;

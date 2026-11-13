@@ -54,6 +54,8 @@ interface OneclickProjectState {
   nameDedupe: boolean;
   /** 草稿库已占用作品名(命名去重避让来源) */
   usedDraftNames: string[];
+  /** 片尾库已导入的片尾文件路径(ready 条目;导出区 hasEnding 数据源) */
+  endingFiles: string[];
   /** 生成运行态:idle → running → done/error;取消回到 idle */
   runPhase: OneclickRunPhase;
   /** 运行中五阶段(探测/OCR/AI 标记/组合/建稿);null = 尚未进入 */
@@ -120,6 +122,7 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   exportName: '',
   nameDedupe: true,
   usedDraftNames: [],
+  endingFiles: [],
   runPhase: 'idle',
   runStage: null,
   runPercent: 0,
@@ -176,6 +179,7 @@ export interface OneclickStoreState extends OneclickProjectState {
   setNameDedupe: (nameDedupe: boolean) => void;
   /** 草稿库已占用名写入(draftInspect 回传;用于命名去重) */
   setUsedDraftNames: (usedDraftNames: string[]) => void;
+  setEndingFiles: (endingFiles: string[]) => void;
   setRunPhase: (runPhase: OneclickRunPhase) => void;
   /** 生成进度写入(五阶段 + 百分比 + current/total) */
   setRunProgress: (
@@ -235,6 +239,7 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
   setExportName: (exportName) => set({ exportName }),
   setNameDedupe: (nameDedupe) => set({ nameDedupe }),
   setUsedDraftNames: (usedDraftNames) => set({ usedDraftNames }),
+  setEndingFiles: (endingFiles) => set({ endingFiles }),
   setRunPhase: (runPhase) => set({ runPhase }),
   setRunProgress: (runStage, runPercent, runCurrent = 0, runTotal = 0) =>
     set({ runStage, runPercent, runCurrent, runTotal }),

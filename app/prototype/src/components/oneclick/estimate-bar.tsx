@@ -20,7 +20,6 @@ export function EstimateBar() {
   }
 
   const summary = estimateSummary(estimate);
-  const tone = summary.total === 0 ? 'warn' : 'muted';
 
   return (
     <div className="flex flex-col gap-tight" data-testid="estimate-bar">
@@ -43,7 +42,6 @@ export function EstimateBar() {
           </li>
         ))}
       </ul>
-      {tone === 'warn' ? null : null}
     </div>
   );
 }

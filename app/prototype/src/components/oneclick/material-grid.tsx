@@ -67,12 +67,11 @@ export function MaterialGrid() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // 真实目录 → 注册工程配置后拉取 material-tags 聚合(演示集跳过,网格用渲染态数据)
+  // 真实目录 → 拉取 material-tags 聚合(演示集跳过,网格用渲染态数据)
   React.useEffect(() => {
     if (!desktop?.materialTags || !materialDir || demoId) return undefined;
     let alive = true;
     void (async () => {
-      await desktop.setProjectConfig({ materialDir });
       const result = await desktop.materialTags();
       if (alive) useOneclickStore.getState().setTags(result);
     })();

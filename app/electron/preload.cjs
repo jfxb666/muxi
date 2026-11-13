@@ -29,13 +29,13 @@ contextBridge.exposeInMainWorld('desktop', {
   /** 拖拽 File → 真实磁盘路径(webUtils;必须在 drop 事件处理器内同步调用) */
   getPathForFile: (file) => webUtils.getPathForFile(file),
 
-  listEpisodes: (dir) => ipcRenderer.invoke('desktop:list-episodes', dir),
+  listEpisodes: (dir, options) => ipcRenderer.invoke('desktop:list-episodes', dir, options),
   checkDirectory: (dir, options) => ipcRenderer.invoke('desktop:check-directory', dir, options),
 
   ffmpegStatus: () => ipcRenderer.invoke('desktop:ffmpeg-status'),
   setFfmpegPath: (exePath) => ipcRenderer.invoke('desktop:ffmpeg-set-path', exePath),
   probeMedia: (filePath) => ipcRenderer.invoke('desktop:probe-media', filePath),
-  probeDirectory: (dir) => ipcRenderer.invoke('desktop:probe-directory', dir),
+  probeDirectory: (dir, options) => ipcRenderer.invoke('desktop:probe-directory', dir, options),
 
   pipelineRun: (spec) => ipcRenderer.invoke('desktop:pipeline-run', spec),
   pipelineCancel: () => ipcRenderer.invoke('desktop:pipeline-cancel'),

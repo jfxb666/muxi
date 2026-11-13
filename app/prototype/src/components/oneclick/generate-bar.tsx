@@ -1,7 +1,8 @@
-import type { JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { composeSelectionToSpec, stageFromProgress } from '../../utils/oneclick-compose';
+import { preRunConfigPatch } from '../../utils/oneclick-estimate';
 import { ENUM_LABEL, pipelineStepPlain, plainJargon, splitErrorCode } from '../settings/plain-copy';
 import { useProjectConfig } from '../settings/project-config';
 import { PipelineProgress } from '../ui/pipeline-progress';
@@ -40,6 +41,13 @@ export function GenerateBar(): JSX.Element {
   const setRunProgress = useOneclickStore((s) => s.setRunProgress);
   const setRunResult = useOneclickStore((s) => s.setRunResult);
   const api = useProjectConfig();
+  const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(''), 2400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const config = api.data?.config ?? {};
   const quantityModeRaw =
@@ -61,13 +69,17 @@ export function GenerateBar(): JSX.Element {
     setRunResult(null);
     setRunPhase('running');
     setRunProgress(null, 0, 0, 0);
-    try {
-      // 勾选数到达产线的现实通道:参数中心 customQuantity(主进程以已保存配置覆盖 spec 同键)
-      if (quantityMode === 'custom') {
-        await desktop.setProjectConfig({ customQuantity: selection.length });
+    // 评审 round1:未保存参数先落盘再跑(custom 模式勾选数覆盖同名键);
+    // 失败中止生成,不静默带旧参数跑
+    const patch = preRunConfigPatch(paramOverrides, quantityMode, selection.length);
+    if (patch) {
+      const ok = await api.commit(patch, '生成前未保存参数');
+      if (!ok) {
+        setRunPhase('idle');
+        setToast('参数没保存成功,请重试后再生成');
+        return;
       }
-    } catch {
-      // 同步失败不阻塞生成:spec 仍带 timelineCount,缺失原因会出现在产线警告里
+      useOneclickStore.getState().setParamOverrides({});
     }
     const unsubscribe = desktop.onProgress((event) => {
       if (event.task !== 'pipeline') return;
@@ -224,6 +236,12 @@ export function GenerateBar(): JSX.Element {
             ) : null}
           </div>
         )
+      ) : null}
+
+      {toast ? (
+        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+          {toast}
+        </div>
       ) : null}
     </div>
   );

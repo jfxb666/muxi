@@ -12,6 +12,7 @@ import {
   cycleNarration,
   DEFAULT_MANUAL_SPAN_MS,
   msFromRatio,
+  pointEditGuardMessage,
   type PointSyncClient,
   type PointSyncPort,
 } from './oneclick-points';
@@ -294,5 +295,46 @@ describe('store 点级态(P0-1)', () => {
     assert.equal(s.selectedPointId, '');
     assert.equal(s.markType, 'hook');
     useOneclickStore.getState().resetProjectState();
+  });
+});
+
+describe('pointEditGuardMessage 生成锁(评审 round1)', () => {
+  it('演示集拦截,文案与既有口径一致', () => {
+    assert.equal(
+      pointEditGuardMessage({ demoId: 'demo-1', analyzing: false, runPhase: 'idle' }),
+      '演示数据,不参与打点',
+    );
+  });
+
+  it('识别中与合成中拦截,done/error/idle 放行', () => {
+    assert.equal(
+      pointEditGuardMessage({ demoId: '', analyzing: true, runPhase: 'idle' }),
+      '生成中,暂不能打点',
+    );
+    assert.equal(
+      pointEditGuardMessage({ demoId: '', analyzing: false, runPhase: 'running' }),
+      '生成中,暂不能打点',
+    );
+    assert.equal(pointEditGuardMessage({ demoId: '', analyzing: false, runPhase: 'done' }), null);
+    assert.equal(pointEditGuardMessage({ demoId: '', analyzing: false, runPhase: 'error' }), null);
+    assert.equal(pointEditGuardMessage({ demoId: '', analyzing: false, runPhase: 'idle' }), null);
+  });
+
+  it('演示集优先于生成中(演示文案先命中)', () => {
+    assert.equal(
+      pointEditGuardMessage({ demoId: 'demo-1', analyzing: true, runPhase: 'running' }),
+      '演示数据,不参与打点',
+    );
+  });
+});
+
+describe('store endingFiles(评审 round1)', () => {
+  it('setEndingFiles 写入,resetProjectState 回填空列表', () => {
+    useOneclickStore.getState().setEndingFiles(['a.mp4']);
+    assert.deepEqual(useOneclickStore.getState().endingFiles, ['a.mp4']);
+    useOneclickStore.getState().setEndingFiles(['b.mp4', 'c.mp4']);
+    assert.deepEqual(useOneclickStore.getState().endingFiles, ['b.mp4', 'c.mp4']);
+    useOneclickStore.getState().resetProjectState();
+    assert.deepEqual(useOneclickStore.getState().endingFiles, []);
   });
 });

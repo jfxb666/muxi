@@ -58,7 +58,8 @@ export function EndingLibraryPanel() {
       const dir = picked.path;
 
       setImporting('正在列出片尾文件…');
-      const listed = await desktop.listEpisodes(dir);
+      // adopt:false = 只列文件/只探测,不把该目录采纳为片尾库目录(评审 round1)
+      const listed = await desktop.listEpisodes(dir, { adopt: false });
       if (!listed.ok) {
         setToast('目录导入失败:' + (listed.error || '目录不可访问'));
         return;
@@ -69,7 +70,7 @@ export function EndingLibraryPanel() {
       }
 
       setImporting('正在逐个探测时长…');
-      const probed = await desktop.probeDirectory(dir);
+      const probed = await desktop.probeDirectory(dir, { adopt: false });
       const episodes = Array.isArray(probed.episodes) ? probed.episodes : [];
       const probes = Array.isArray(probed.probes) ? probed.probes : [];
       // ffprobe 缺失等全局失败:probes 为空且带 error(单文件失败不进这个分支)
@@ -107,6 +108,10 @@ export function EndingLibraryPanel() {
 
       // 整目录语义:一次导入覆盖旧列表
       setSlots(importedSlots);
+      // 评审 round1:ready 片尾路径写回工程 store,导出区 hasEnding 由此判定
+      useOneclickStore.getState().setEndingFiles(
+        importedSlots.filter((slot) => slot.status === 'ready').map((slot) => slot.path),
+      );
       const imported = importedSlots.filter((slot) => slot.status === 'ready').length;
       const failed = importedSlots.length - imported;
       setToast(
@@ -123,7 +128,12 @@ export function EndingLibraryPanel() {
 
   const removeSlot = (target: EndingSlot) => {
     if (blockDemo()) return;
-    setSlots((prev) => prev.filter((slot) => slot.path !== target.path));
+    // 评审 round1:先算 next 再落 store(不在 setState updater 里做副作用)
+    const next = slots.filter((slot) => slot.path !== target.path);
+    setSlots(next);
+    useOneclickStore.getState().setEndingFiles(
+      next.filter((slot) => slot.status === 'ready').map((slot) => slot.path),
+    );
     setToast('已移除「' + target.name + '」');
   };
 

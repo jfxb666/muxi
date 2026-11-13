@@ -6,6 +6,9 @@ import {
   filterOverrides,
   maxModeDisablesCount,
   estimateSummary,
+  preRunConfigPatch,
+  estimateBadgeTotal,
+  createEstimateGate,
 } from './oneclick-estimate';
 import type { ComboEstimateResult } from '../desktop/bridge';
 
@@ -155,4 +158,38 @@ test('runEstimate: 无桥接或调用失败返回 null,不抛出', async () => {
   assert.equal(await runEstimate(undefined, {}), null);
   const boom = { comboEstimate: async () => { throw new Error('x'); } };
   assert.equal(await runEstimate(boom, {}), null);
+});
+
+test('preRunConfigPatch: 白名单 overrides + custom 勾选数,custom 覆盖同名键', () => {
+  const patch = preRunConfigPatch(
+    { minTotal: 120, preferMode: 'rich', customQuantity: 3 },
+    'custom',
+    5,
+  );
+  assert.deepEqual(patch, { minTotal: 120, customQuantity: 5 });
+});
+
+test('preRunConfigPatch: 非 custom 不带数量键,空补丁返回 null(无需落盘)', () => {
+  assert.deepEqual(preRunConfigPatch({ maxTotal: 300 }, 'auto', 5), { maxTotal: 300 });
+  assert.equal(preRunConfigPatch({}, 'auto', 5), null);
+  assert.equal(preRunConfigPatch({ preferMode: 'rich' }, 'max', 5), null);
+});
+
+test('estimateBadgeTotal: 有预估给真实条数,未预估给「—」不造值', () => {
+  const result = { total: 9, combos: [] } as unknown as ComboEstimateResult;
+  assert.equal(estimateBadgeTotal(result), '9');
+  assert.equal(estimateBadgeTotal(null), '—');
+});
+
+test('createEstimateGate: 领号-验号,invalidate 作废在途回包', () => {
+  const gate = createEstimateGate();
+  const first = gate.begin();
+  assert.equal(gate.isLatest(first), true);
+  const second = gate.begin();
+  assert.equal(gate.isLatest(first), false);
+  assert.equal(gate.isLatest(second), true);
+  gate.invalidate();
+  assert.equal(gate.isLatest(second), false);
+  const third = gate.begin();
+  assert.equal(gate.isLatest(third), true);
 });

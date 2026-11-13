@@ -17,6 +17,7 @@ const EXPORT_NAME_MAX = 140;
 export function ExportPanel(): JSX.Element {
   const estimate = useOneclickStore((s) => s.estimate);
   const demoId = useOneclickStore((s) => s.demoId);
+  const endingFiles = useOneclickStore((s) => s.endingFiles);
   const projectName = useOneclickStore((s) => s.projectName);
   const materialDir = useOneclickStore((s) => s.materialDir);
   const selection = useOneclickStore((s) => s.selection);
@@ -168,7 +169,7 @@ export function ExportPanel(): JSX.Element {
 
       <div className="flex flex-col gap-micro">
         <span className="text-caption text-text-secondary">结构摘要</span>
-        <DraftPreview />
+        <DraftPreview hasEnding={demoId ? false : endingFiles.length > 0} />
       </div>
 
       {estimate && estimate.warnings.length > 0 ? (

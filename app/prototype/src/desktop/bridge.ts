@@ -566,7 +566,8 @@ export interface DesktopBridge {
   }): Promise<PickResult>;
   /** 拖拽 File → 真实磁盘路径(Electron webUtils;必须在 drop 事件处理器内同步调用) */
   getPathForFile(file: File): string;
-  listEpisodes(dir: string): Promise<EpisodeListResult>;
+  /** options.adopt=false = 只列文件,不把该目录采纳为片尾库目录(片尾库预览导入用) */
+  listEpisodes(dir: string, options?: { adopt?: boolean }): Promise<EpisodeListResult>;
   checkDirectory(
     dir: string,
     options?: { writable?: boolean },
@@ -574,7 +575,11 @@ export interface DesktopBridge {
   ffmpegStatus(): Promise<DesktopFfmpegStatus>;
   setFfmpegPath(exePath: string): Promise<{ ok: boolean; error?: string; status: DesktopFfmpegStatus }>;
   probeMedia(filePath: string): Promise<MediaProbeResult>;
-  probeDirectory(dir: string): Promise<EpisodeListResult & { probes: MediaProbeResult[] }>;
+  /** options.adopt=false = 只探测,不把该目录采纳为片尾库目录(片尾库预览导入用) */
+  probeDirectory(
+    dir: string,
+    options?: { adopt?: boolean },
+  ): Promise<EpisodeListResult & { probes: MediaProbeResult[] }>;
   pipelineRun(spec: DesktopPipelineSpec): Promise<DesktopPipelineResult>;
   pipelineCancel(): Promise<boolean>;
   pipelineArtifacts(): Promise<PipelineArtifacts>;

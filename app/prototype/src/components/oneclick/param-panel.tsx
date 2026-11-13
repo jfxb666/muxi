@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { desktop, type ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
-import { debouncedEstimate, filterOverrides, maxModeDisablesCount, runEstimate } from '../../utils/oneclick-estimate';
+import { createEstimateGate, debouncedEstimate, filterOverrides, maxModeDisablesCount, runEstimate } from '../../utils/oneclick-estimate';
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings/project-config';
 import { AiConfigModal } from './ai-config-modal';
@@ -104,24 +104,33 @@ export function ParamPanel() {
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
   const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
 
+  // 评审 round1:慢 IPC 回包非最新一律丢弃,防旧参数结果覆盖新参数预估
+  const estimateGate = useMemo(() => createEstimateGate(), []);
+
   const debounced = useMemo(
     () =>
       debouncedEstimate(async (nextOverrides: Record<string, unknown>) => {
+        const call = estimateGate.begin();
         // 演示集不参与预估;浏览器直开无桌面桥也没有预估
         if (useOneclickStore.getState().demoId || !desktop?.comboEstimate) {
+          estimateGate.invalidate();
           setEstimate(null);
+          setEstimateBusy(false);
           return;
         }
         setEstimateBusy(true);
         try {
-          setEstimate(await runEstimate(desktop, nextOverrides));
+          const result = await runEstimate(desktop, nextOverrides);
+          if (!estimateGate.isLatest(call)) return;
+          setEstimate(result);
         } catch {
+          if (!estimateGate.isLatest(call)) return;
           setEstimate(null);
         } finally {
-          setEstimateBusy(false);
+          if (estimateGate.isLatest(call)) setEstimateBusy(false);
         }
       }, 150),
-    [setEstimate, setEstimateBusy],
+    [estimateGate, setEstimate, setEstimateBusy],
   );
 
   // 配置到达 / 保存回写后重算一次(覆盖 preferMode 先落盘再重算与显式保存两条路径)

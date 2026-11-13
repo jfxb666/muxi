@@ -16,6 +16,7 @@ import {
   createPointSync,
   DEFAULT_MANUAL_SPAN_MS,
   msFromRatio,
+  pointEditGuardMessage,
   type PointSync,
 } from '../../utils/oneclick-points';
 import { PointDetail } from './point-detail';
@@ -196,14 +197,10 @@ export function MarkerTimeline() {
   };
 
   const guardPointEdit = (): PointSync | null => {
-    if (demoId) {
-      setToast('演示数据,不参与打点');
-      return null;
-    }
-    // P1-1 生成锁:识别或合成进行中冻结打点面
-    const s = useOneclickStore.getState();
-    if (s.analyzing || s.runPhase === 'running') {
-      setToast('生成中,暂不能打点');
+    // P1-1 生成锁:演示集/识别或合成进行中冻结打点面(共用纯函数,评审 round1)
+    const blocked = pointEditGuardMessage(useOneclickStore.getState());
+    if (blocked) {
+      setToast(blocked);
       return null;
     }
     if (!sync) {
