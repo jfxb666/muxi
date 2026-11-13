@@ -124,7 +124,7 @@ export function GenerateBar(): JSX.Element {
   const errorPlain = runResult?.error ? splitErrorCode(runResult.error) : null;
 
   return (
-    <div data-testid="generate-bar" className="flex flex-col gap-tight">
+    <div data-testid="generate-bar" className="flex flex-col gap-tight rounded-md border border-border-subtle bg-surface-raised p-base">
       {busy ? (
         <>
           <PipelineProgress

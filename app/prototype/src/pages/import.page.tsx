@@ -12,6 +12,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { PathText } from '../components/ui/path-text';
 import { useUiMotionPresets } from '../components/ui/motion';
 import { navigateTo } from '../core/navigation';
+import { confirmDialog, alertDialog } from '../core/native-dialog';
 import { useAppStore } from '../stores/app.store';
 import { useStartStore, templateElementCount } from '../stores/start.store';
 import { useSettingsStore } from '../stores/settings.store';
@@ -332,10 +333,10 @@ export default function ImportPage() {
     setPreviewReason(null);
   };
 
-  // 有未保存改动时先确认再离开
+  // 有未保存改动时先确认再离开(window.confirm 在 Electron 渲染进程不可用,走原生模态框)
   const hasUnsaved = store.importStep > 1 || store.copyrightConfirmed;
-  const confirmLeave = () => {
-    if (hasUnsaved && !window.confirm('离开当前页？未保存的改动会丢失。')) return;
+  const confirmLeave = async () => {
+    if (hasUnsaved && !(await confirmDialog({ message: '离开当前页？未保存的改动会丢失。' }))) return;
     navigateTo('start');
   };
 
@@ -1076,7 +1077,7 @@ export default function ImportPage() {
             if (draftPath) {
               void desktop?.openPath(draftPath);
             } else {
-              window.alert('尚未生成草稿:先运行分析(生成切点 → 建稿),再生成剪映草稿工程');
+              void alertDialog({ message: '尚未生成草稿:先运行分析(生成切点 → 建稿),再生成剪映草稿工程' });
             }
           });
         }}

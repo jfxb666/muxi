@@ -33,10 +33,10 @@
   --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.28);
   --shadow-overlay: 0 16px 40px -12px rgba(0, 0, 0, 0.65);
 
-  /* ---- 字号阶梯 12/13/14/16/20：页面标题 20 / 区块标题 16 / 正文 14 / 辅助 13 / 极小 12 ---- */
-  --text-page: 20px;
-  --text-section: 16px;
-  --text-body: 14px;
+  /* ---- 字号阶梯 12/13/15/18/26：页面标题 26 / 区块标题 18 / 正文 15 / 辅助 13 / 极小 12 ---- */
+  --text-page: 26px;
+  --text-section: 18px;
+  --text-body: 15px;
   --text-caption: 13px;
   --text-micro: 12px;
 }
@@ -220,6 +220,8 @@ body {
       opacity var(--dur-hover) linear;
   }
   .ui-btn--md { height: 36px; padding: 0 var(--space-4); font-size: var(--text-body); }
+  /* 大按钮：开始页主行动点等关键 CTA 用，视觉分量与页面标题匹配 */
+  .ui-btn--lg { height: 44px; padding: 0 var(--space-6); font-size: var(--text-body); border-radius: var(--r-md); }
 
   .ui-btn--primary { background: hsl(var(--color-brand-primary)); color: hsl(var(--color-text-inverse)); }
   .ui-btn--primary:hover:not(:disabled) { background: hsl(var(--color-brand-primary) / 0.88); }

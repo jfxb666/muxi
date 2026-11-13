@@ -4,7 +4,7 @@
  * 页间跳转由 slicebench:navigate 事件驱动，不再加载新 HTML、不再靠 localStorage 传数据。
  */
 import '../core/app';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -19,6 +19,7 @@ import SettingsPage from '../pages/settings.page';
 import { useUiMotionPresets } from '../components/ui/motion';
 import { DesktopTopbar } from '../components/desktop-topbar';
 import { OnboardingPanel } from '../components/onboarding/onboarding-panel';
+import { SplashScreen } from './splash';
 import { desktop } from './bridge';
 
 const PAGE_IDS = ['oneclick', 'start', 'import', 'understand', 'cut', 'library', 'settings'] as const;
@@ -58,10 +59,14 @@ interface NavigateDetail {
 }
 
 function DesktopShell() {
-    // 默认落在工作台；旧版六页退为 legacy，仍可从工作台品牌条折叠入口进入
-  const [page, setPage] = useState<DesktopPageId>('oneclick');
+    // 默认落在开始页：先给「从哪开始」的入口；工作台由开始页按钮 / 顶栏进入
+  const [page, setPage] = useState<DesktopPageId>('start');
+  // 启动阶段：先展示 Splash（品牌 + 环境体检预取），结束再进开始页
+  const [booted, setBooted] = useState(false);
   // 页面切换动效预设：prefers-reduced-motion 时自动降级为 opacity-only
   const motionPresets = useUiMotionPresets();
+  // 稳定回调：避免 Splash 的 effect 因函数引用变化重跑（会重复计时/重复体检）
+  const handleSplashDone = useCallback(() => setBooted(true), []);
 
   useEffect(() => {
     // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
@@ -94,23 +99,28 @@ function DesktopShell() {
 
   // 只包渲染层：setPage / slicebench:navigate 导航逻辑零改动，页间跳转淡入淡出（mode="wait" 不叠页）
   return (
-    <div className="min-h-screen w-full bg-surface-base text-text-primary">
-      {/* 顶栏只在开始页挂：其余页面自带页头，避免两套导航 */}
-      {page === 'start' && <DesktopTopbar current={page} />}
+    <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col">
+      {/* 顶栏只在开始页挂，且必须排在页面之前：sticky 贴顶，首屏就能看到品牌与导航 */}
+      {booted && page === 'start' && <DesktopTopbar current={page} />}
+      {/* Splash 与页面互斥地挂在同一个 AnimatePresence 下：splash 退出动画播完再进页面 */}
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={page}
-          className="min-h-screen w-full bg-surface-base text-text-primary"
-          variants={motionPresets.pageVariants}
-          initial="hidden"
-          animate="visible"
-          exit="hidden"
-        >
-          <PageComponent key={page} />
-        </motion.div>
+        {!booted ? (
+          <SplashScreen key="splash" onDone={handleSplashDone} />
+        ) : (
+          <motion.div
+            key={page}
+            className="min-h-screen w-full bg-surface-base text-text-primary"
+            variants={motionPresets.pageVariants}
+            initial="hidden"
+            animate="visible"
+            exit="hidden"
+          >
+            <PageComponent key={page} />
+          </motion.div>
+        )}
       </AnimatePresence>
       {/* 首启向导：与页面无关，首次启动无 done 标记时自动展开 */}
-      <OnboardingPanel />
+      {booted && <OnboardingPanel />}
     </div>
   );
 }

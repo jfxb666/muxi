@@ -172,24 +172,34 @@ export default function StartPage() {
               className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand-primary/[0.12] via-transparent to-transparent"
             />
             <div className="relative grid gap-comfortable p-comfortable lg:grid-cols-[minmax(0,1fr)_300px] lg:items-center">
-              <div className="flex flex-col gap-snug min-w-0">
-                <span className="text-caption font-medium text-brand-primary">短剧切片工作台</span>
+              <div className="flex flex-col gap-base min-w-0">
+                <span className="inline-flex w-fit items-center gap-2 rounded-full border border-brand-primary/25 bg-brand-primary/10 px-3 py-1 text-caption font-medium text-brand-primary">
+                  短剧切片工作台
+                </span>
                 <h1 className="ui-title-page text-text-primary">从一堆素材，到一套能直接剪的草稿</h1>
-                <p className="text-caption text-text-secondary leading-relaxed max-w-[60ch]">
+                <p className="text-body text-text-secondary leading-relaxed max-w-[60ch]">
                   整季视频一次导入，自动挑出能用的片段、排好顺序，导出剪映草稿。全程在这台电脑上跑，素材不上传。
                 </p>
 
                 <div className="flex flex-wrap items-center gap-snug mt-tight">
                   <button
                     type="button"
+                    onClick={() => go('oneclick')}
+                    className="ui-btn ui-btn--primary ui-btn--lg u-press"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    进入工作台
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={startNewProject}
                     className={
-                      'ui-btn ui-btn--primary ui-btn--md u-press ' + (newGlowKey > 0 ? 'u-glow-once' : '')
+                      'ui-btn ui-btn--secondary ui-btn--md u-press ' + (newGlowKey > 0 ? 'u-glow-once' : '')
                     }
                   >
                     <FolderOpen className="w-4 h-4" />
                     新建项目
-                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"

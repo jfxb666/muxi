@@ -6,6 +6,7 @@
  * 常驻导出区 export-panel(内含草稿结构预览)+ 生成条 generate-bar(Task 6)。
  */
 import { useEffect, useState } from 'react';
+import { Download, FolderOpen, Sparkles } from 'lucide-react';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
@@ -149,14 +150,54 @@ export default function OneclickPage() {
   );
 }
 
-/** 阶段 1 · 导入与规则:左栏素材区 + 右栏工程规则参数面板(含实时预估) */
+/** 出片流程引导(空态右栏):导入 → 识别 → 导出 三步 */
+const GUIDE_STEPS: [(typeof FolderOpen), string, string][] = [
+  [FolderOpen, '导入素材', '拖入素材文件夹,或先体验演示工程'],
+  [Sparkles, '识别与打点', 'AI 自动找出高光与钩子点'],
+  [Download, '成片与导出', '勾选要保留的条,一键出剪映草稿'],
+];
+
+function WorkflowGuideCard() {
+  return (
+    <section aria-label="出片流程" className="rounded-md border border-border-subtle bg-surface-raised p-base">
+      <h2 className="text-title-sm font-semibold text-text-primary">出片流程 · 三步</h2>
+      <ol className="mt-snug flex flex-col gap-tight">
+        {GUIDE_STEPS.map(([Icon, title, desc], index) => (
+          <li
+            key={title}
+            className="flex items-center gap-snug rounded-md border border-border-subtle/60 bg-surface-base px-snug py-tight"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-brand-primary/10 text-brand-primary"
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-body-sm font-medium text-text-primary">
+                {index + 1}. {title}
+              </span>
+              <span className="text-micro text-text-muted">{desc}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** 阶段 1 · 导入与规则:左栏素材区 + 右栏工程规则参数面板(含实时预估);空态时右栏先给流程引导 */
 function StageImport() {
+  const materialDir = useOneclickStore((s) => s.materialDir);
   return (
     <div className="grid items-start gap-base lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
       {/* 左栏 · 素材区:三通道导入 + 演示选剧 + 分集网格 + 增量分析 */}
       <MaterialGrid />
-      {/* 右栏 · 工程规则 */}
-      <ParamPanel />
+      {/* 右栏 · 流程引导(仅空态) + 工程规则 */}
+      <div className="flex flex-col gap-base">
+        {materialDir === '' ? <WorkflowGuideCard /> : null}
+        <ParamPanel />
+      </div>
     </div>
   );
 }

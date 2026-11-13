@@ -179,7 +179,10 @@ export function MaterialGrid() {
       >
         <div className="flex items-center justify-between gap-snug">
           <h2 className="text-h3 font-semibold text-text-primary">第一步 · 导入素材</h2>
-          <span className="text-micro text-text-muted">未导入</span>
+          <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-primary" />
+            待导入
+          </span>
         </div>
         <div
           onDragOver={(event) => {
@@ -188,26 +191,32 @@ export function MaterialGrid() {
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={onDrop}
-          className={`flex flex-col items-center gap-tight rounded-md border-2 border-dashed px-base py-loose text-center transition-colors ${
+          className={`flex flex-col items-center gap-snug rounded-md border-2 border-dashed px-base py-loose text-center transition-colors ${
             dragActive ? 'border-brand-primary bg-brand-primary/5' : 'border-border-strong/60 bg-surface-base'
           }`}
         >
-          <FolderOpen aria-hidden="true" className="h-9 w-9 text-text-muted" />
-          <p className="text-body-lg font-semibold text-text-primary">把素材文件夹拖到这里</p>
-          <p className="max-w-[52ch] text-caption leading-relaxed text-text-muted">
-            多文件夹自动分组 · 文件名自动填充为剧名 · 需带集数序号(如 01.mp4)
-            <br />
-            素材不出本机;拖拽 / 选择 / 粘贴路径任选其一
-          </p>
+          <span
+            aria-hidden="true"
+            className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-primary/10"
+          >
+            <FolderOpen className="h-7 w-7 text-brand-primary" />
+          </span>
+          <div className="flex flex-col gap-micro">
+            <p className="text-body-lg font-semibold text-text-primary">把素材文件夹拖到这里</p>
+            <p className="max-w-[56ch] text-caption leading-relaxed text-text-muted">
+              多文件夹自动分组 · 文件名自动填充为剧名 · 需带集数序号(如 01.mp4)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void chooseFolder()}
+            className="inline-flex items-center justify-center gap-tight rounded-md bg-brand-primary px-base py-snug text-body-sm font-semibold text-text-inverse transition-opacity hover:opacity-90"
+          >
+            <FolderOpen aria-hidden="true" className="h-4 w-4" />
+            选择文件夹
+          </button>
+          <p className="text-micro text-text-muted">素材不出本机;拖拽 / 选择 / 粘贴路径任选其一</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void chooseFolder()}
-          className="inline-flex items-center justify-center gap-tight rounded-md bg-brand-primary px-snug py-tight text-body-sm font-semibold text-text-inverse transition-opacity hover:opacity-90"
-        >
-          <FolderOpen aria-hidden="true" className="h-4 w-4" />
-          选择文件夹
-        </button>
         <div className="flex gap-snug">
           <input
             value={pathInput}
@@ -227,15 +236,23 @@ export function MaterialGrid() {
           </button>
         </div>
         <div className="flex flex-col gap-tight">
-          <p className="text-caption font-medium text-text-muted">体验演示素材</p>
-          {DEMO_DATASETS.map((demo) => (
+          <p className="text-caption font-medium text-text-muted">没有素材?体验演示工程</p>
+          {DEMO_DATASETS.map((demo, index) => (
             <button
               key={demo.id}
               type="button"
               onClick={() => startDemo(demo)}
-              className="flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-left transition-colors hover:border-brand-primary"
+              className="group flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-left transition-colors hover:border-brand-primary/60 hover:bg-brand-primary/5"
             >
-              <span className="text-body-sm font-medium text-text-primary">{demo.name}</span>
+              <span className="flex items-center gap-snug">
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-raised text-micro font-semibold text-text-muted transition-colors group-hover:bg-brand-primary group-hover:text-text-inverse"
+                >
+                  {index + 1}
+                </span>
+                <span className="text-body-sm font-medium text-text-primary">{demo.name}</span>
+              </span>
               <span className="text-micro text-text-muted">
                 {demo.totalEpisodes} 集 · 已分析 {demo.analyzedEpisodes}
               </span>
@@ -251,6 +268,9 @@ export function MaterialGrid() {
   const analyzedCount = rows.filter((r) => r.pointCount > 0).length;
   const isDemo = demoId !== '';
   const hint = analyzeHintText(analyzeResult);
+  // 台词表(subs_abs.tsv)是第 2 步理解阶段的产物;缺表时把提示变成可跳转的引导
+  const reasonText = tags?.reason || analyzeResult?.reason || '';
+  const needsSubtitles = reasonText.includes('台词表');
   const analyzeLabel = (() => {
     if (analyzing) return '分析中…';
     const cached = analyzeResult?.batchesCached ?? 0;
@@ -275,9 +295,18 @@ export function MaterialGrid() {
         </p>
       </div>
       {rows.length === 0 ? (
-        <p className="rounded-md bg-surface-base px-snug py-base text-caption text-text-muted">
-          {tags?.reason || '正在读取分集数据…'}
-        </p>
+        <div className="flex flex-col gap-tight rounded-md bg-surface-base px-snug py-base">
+          <p className="text-caption text-text-muted">{tags?.reason || '正在读取分集数据…'}</p>
+          {needsSubtitles ? (
+            <button
+              type="button"
+              onClick={() => useOneclickStore.getState().setStage(2)}
+              className="inline-flex items-center gap-micro self-start rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-micro text-caption font-medium text-brand-primary transition-colors hover:bg-brand-primary/20"
+            >
+              去第 2 步「识别与打点」生成台词表 →
+            </button>
+          ) : null}
+        </div>
       ) : (
         <>
           <p className="text-caption text-text-secondary">
@@ -362,7 +391,18 @@ export function MaterialGrid() {
             )}
             {analyzeLabel}
           </button>
-          {hint || analyzeResult?.reason ? (
+          {needsSubtitles ? (
+            <p className="text-caption text-text-secondary">
+              {hint || analyzeResult?.reason} 台词表由第 2 步 AI 理解自动生成——
+              <button
+                type="button"
+                onClick={() => useOneclickStore.getState().setStage(2)}
+                className="font-medium text-brand-primary underline-offset-2 transition-colors hover:underline"
+              >
+                去识别与打点 →
+              </button>
+            </p>
+          ) : hint || analyzeResult?.reason ? (
             <p className="text-caption text-text-secondary">{hint || analyzeResult?.reason}</p>
           ) : null}
         </div>

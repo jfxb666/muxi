@@ -7,6 +7,7 @@ import {
   type ProjectConfigResponse,
 } from '../desktop/bridge';
 import { readPersistedState, writePersistedState } from '../core/desktop-state';
+import { confirmDialog } from '../core/native-dialog';
 
 /** 设置页三层：新手只放「选预设 + 三个目录」，常用放会改结果的东西，高级是全部技术参数 */
 export type SettingsLayer = 'novice' | 'daily' | 'expert';
@@ -373,7 +374,7 @@ export const useSettingsStore = create<SettingsPageState>((set, get) => ({
       set({ notice: '只能删除模板库里的文件。' });
       return;
     }
-    if (!window.confirm('确定删除模板库里的「' + listed.name + '」吗？删了就找不回来了。')) return;
+    if (!(await confirmDialog({ message: '确定删除模板库里的「' + listed.name + '」吗？删了就找不回来了。' }))) return;
     set({ templateBusy: `${kind}-delete` });
     try {
       const result = await desktop.templateDelete(target);

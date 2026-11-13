@@ -602,6 +602,10 @@ export interface DesktopBridge {
   templateImport(kind: 'head' | 'tail'): Promise<DesktopTemplateImport>;
   /** 删除模板库内文件 */
   templateDelete(target: string): Promise<{ ok: boolean; error?: string }>;
+  /** 原生确认框:确定/取消(替代 window.confirm,Electron 渲染进程不可用后者) */
+  showConfirm(options: { message: string; title?: string }): Promise<boolean>;
+  /** 原生提示框:单"确定"按钮(替代 window.alert) */
+  showAlert(options: { message: string; title?: string; detail?: string }): Promise<boolean>;
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;

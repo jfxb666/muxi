@@ -6,6 +6,7 @@
  * 视觉增强卡(videoSpeed/endFreeze/frontSticker,均既有键)同 preferMode 口径:不进预估白名单,改动直接 api.commit 落盘。
  */
 import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { desktop, type ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { createEstimateGate, debouncedEstimate, filterOverrides, maxModeDisablesCount, runEstimate } from '../../utils/oneclick-estimate';
@@ -103,6 +104,8 @@ export function ParamPanel() {
   const setEstimate = useOneclickStore((s) => s.setEstimate);
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
   const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
+  // 规则分组手风琴:默认只展开第一组,收起时显示项数,压缩右栏长度
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({ [GROUPS[0].title]: true }));
 
   // 评审 round1:慢 IPC 回包非最新一律丢弃,防旧参数结果覆盖新参数预估
   const estimateGate = useMemo(() => createEstimateGate(), []);
@@ -199,31 +202,48 @@ export function ParamPanel() {
           {GROUPS.map((group) => {
             const items = group.keys.map(itemOf).filter((item): item is ProjectParamSchemaItem => Boolean(item));
             if (items.length === 0) return null;
+            const open = openGroups[group.title] ?? false;
             return (
               <div key={group.title} className="flex flex-col gap-tight" data-testid={`param-group-${group.title}`}>
-                <div className="flex flex-col gap-micro">
-                  <span className="text-caption font-semibold text-text-primary">{group.title}</span>
-                  {group.desc ? <HintLine>{group.desc}</HintLine> : null}
-                </div>
-                {items.map((item) => (
-                  <div key={item.key} className="flex flex-col gap-micro">
-                    <ParamField
-                      item={item}
-                      value={valueOf(item.key)}
-                      disabled={item.key === 'customQuantity' && countDisabled}
-                      onCommit={(next) => void onParamCommit(item, next)}
+                <button
+                  type="button"
+                  onClick={() => setOpenGroups((prev) => ({ ...prev, [group.title]: !open }))}
+                  aria-expanded={open}
+                  className="flex items-center justify-between gap-snug rounded-sm py-micro text-left transition-colors u-focus hover:text-text-primary"
+                >
+                  <span className="flex items-center gap-micro">
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={'h-4 w-4 shrink-0 text-text-muted transition-transform' + (open ? '' : ' -rotate-90')}
                     />
-                    {item.key === 'preferMode' ? (
-                      <div className="flex justify-end">
-                        <span className="text-micro text-status-warning">保存后生效</span>
+                    <span className="text-caption font-semibold text-text-primary">{group.title}</span>
+                  </span>
+                  {open ? null : <span className="text-micro text-text-muted">{items.length} 项</span>}
+                </button>
+                {open ? (
+                  <div className="flex flex-col gap-micro">
+                    {group.desc ? <HintLine>{group.desc}</HintLine> : null}
+                    {items.map((item) => (
+                      <div key={item.key} className="flex flex-col gap-micro">
+                        <ParamField
+                          item={item}
+                          value={valueOf(item.key)}
+                          disabled={item.key === 'customQuantity' && countDisabled}
+                          onCommit={(next) => void onParamCommit(item, next)}
+                        />
+                        {item.key === 'preferMode' ? (
+                          <div className="flex justify-end">
+                            <span className="text-micro text-status-warning">保存后生效</span>
+                          </div>
+                        ) : null}
+                        {item.key === 'customQuantity' && countDisabled ? (
+                          <HintLine>最大数量模式下,数量由可用组合上限决定,指定条数不生效。</HintLine>
+                        ) : null}
                       </div>
-                    ) : null}
-                    {item.key === 'customQuantity' && countDisabled ? (
-                      <HintLine>最大数量模式下,数量由可用组合上限决定,指定条数不生效。</HintLine>
-                    ) : null}
+                    ))}
+                    {group.hint ? <HintLine>{group.hint}</HintLine> : null}
                   </div>
-                ))}
-                {group.hint ? <HintLine>{group.hint}</HintLine> : null}
+                ) : null}
               </div>
             );
           })}

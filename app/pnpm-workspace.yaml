@@ -4,6 +4,11 @@ packages:
   - "prototype"
   - "lib/api-client-react"
 
+# pnpm 12 起不再读 package.json 的 pnpm 字段，overrides 迁移到这里（原 package.json pnpm.overrides）
+overrides:
+  react: 18.3.1
+  react-dom: 18.3.1
+
 allowBuilds:
   electron: true
   # electron-builder 依赖;仅 Squirrel.Windows 目标需要,dir/nsis 用不到,

@@ -441,8 +441,20 @@ export function MarkerTimeline() {
     );
   }
 
+  const episodePointCount = points.filter((p) => p.episode === activeEpisode).length;
+
   return (
-    <div className="flex min-w-0 flex-col gap-base" data-testid="marker-timeline-root">
+    <section
+      className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base"
+      data-testid="marker-timeline-root"
+    >
+      <div className="flex items-center justify-between gap-snug">
+        <h2 className="text-h3 font-semibold text-text-primary">第二步 · 识别与打点</h2>
+        <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
+          {episodePointCount} 个打点
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-col gap-base">
       <div className="flex flex-wrap items-center justify-between gap-snug">
         <div className="flex items-center gap-micro">
           <button
@@ -542,6 +554,7 @@ export function MarkerTimeline() {
       </div>
       <PointDetail />
       {toastNode}
-    </div>
+      </div>
+    </section>
   );
 }

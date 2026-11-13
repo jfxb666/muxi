@@ -16,6 +16,7 @@ import {
   Library,
 } from 'lucide-react';
 import { desktop, type DesktopTemplateFile } from '../prototype/src/desktop/bridge';
+import { confirmDialog } from '../prototype/src/core/native-dialog';
 import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
 
 interface SettingsDrawerProps {
@@ -734,7 +735,7 @@ function WorkbenchTemplatePanel() {
       setNotice('只能删除模板清单里的文件。');
       return;
     }
-    if (!window.confirm(`确定删除模板「${file.name}」吗？删除后不可恢复。`)) return;
+    if (!(await confirmDialog({ message: `确定删除模板「${file.name}」吗？删除后不可恢复。` }))) return;
     if (!desktop) {
       setNotice('未接桌面壳：模板删除需在桌面端（Electron）里使用');
       return;

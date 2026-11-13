@@ -284,7 +284,13 @@ export function ComposeGrid(): JSX.Element | null {
   const playingNo = composePlaying && visible.length > 0 ? visible[composePlayIndex % visible.length].no : null;
 
   return (
-    <section data-testid="compose-grid" className="flex flex-col gap-tight">
+    <section data-testid="compose-grid" className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
+      <div className="flex items-center justify-between gap-snug">
+        <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
+        <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
+          {combos.length} 条组合
+        </span>
+      </div>
       <div className="flex flex-wrap items-center gap-snug">
         <input
           value={composeSearch}

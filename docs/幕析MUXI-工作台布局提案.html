@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>幕析 · 工作台布局提案</title>
+<style>
+  :root{
+    --bg:#141210; --panel:#1c1916; --panel-2:#232019; --panel-3:#2b2720;
+    --line:#3a342c; --line-strong:#4d463b;
+    --text:#f4efe7; --text-2:#c9c1b5; --text-3:#9c9387;
+    --amber:#f2a93b; --amber-soft:rgba(242,169,59,.12); --amber-line:rgba(242,169,59,.38);
+    --green:#57b97e; --red:#d96464;
+    --r-sm:8px; --r-md:12px; --r-lg:16px;
+    --gap:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+    font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
+    overflow:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .micro{font-size:12px;line-height:1.4;color:var(--text-3)}
+  .caption{font-size:13px;color:var(--text-2)}
+  .mono{font-family:"JetBrains Mono","Cascadia Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+  .scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#4d463b transparent}
+  .scroll::-webkit-scrollbar{width:8px;height:8px}
+  .scroll::-webkit-scrollbar-thumb{background:#3a342c;border-radius:99px}
+  .scroll::-webkit-scrollbar-thumb:hover{background:#5a5144}
+
+  /* ---------- 统一顶栏 ---------- */
+  .topbar{
+    height:56px;display:flex;align-items:center;gap:16px;padding:0 16px;
+    background:var(--panel);border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:8px;flex:none}
+  .brand-mark{
+    width:26px;height:26px;border-radius:7px;background:var(--amber);
+    color:#141210;display:grid;place-items:center;font-weight:700;font-size:15px;
+  }
+  .brand-name{font-weight:600;letter-spacing:.02em}
+  .brand-en{font-size:11px;color:var(--text-3);letter-spacing:.12em;margin-left:2px}
+  .divider{width:1px;height:18px;background:var(--line)}
+  .project-switch{
+    display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:var(--r-sm);
+    border:1px solid transparent;min-width:0;
+  }
+  .project-switch:hover{background:var(--panel-2);border-color:var(--line)}
+  .project-switch .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+  .project-switch .meta{font-size:12px;color:var(--text-3);white-space:nowrap}
+  .chev{color:var(--text-3);font-size:11px}
+  .stages{display:flex;align-items:center;gap:6px;margin-inline:auto;background:var(--panel-2);padding:4px;border-radius:10px;border:1px solid var(--line)}
+  .stage{
+    display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;
+    font-size:13px;color:var(--text-3);white-space:nowrap;transition:.15s ease;
+  }
+  .stage:hover{color:var(--text-2);background:#2a251f}
+  .stage.active{background:var(--amber);color:#1b1712;font-weight:600}
+  .stage .num{
+    width:18px;height:18px;border-radius:50%;display:grid;place-items:center;
+    font-size:11px;font-weight:700;background:#332d25;color:var(--text-3)
+  }
+  .stage.done .num{background:rgba(87,185,126,.18);color:var(--green)}
+  .stage.active .num{background:#1b1712;color:var(--amber)}
+  .stage .count{font-size:11px;font-weight:500;color:var(--text-3)}
+  .stage.active .count{color:#5a4526}
+  .top-right{display:flex;align-items:center;gap:8px;flex:none}
+  .task-pill{
+    display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:99px;
+    background:var(--amber-soft);border:1px solid var(--amber-line);font-size:12px;color:var(--amber);
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--amber);animation:pulse 1.4s infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  .icon-btn{
+    width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);
+    display:grid;place-items:center;color:var(--text-2);transition:.15s
+  }
+  .icon-btn:hover{background:var(--panel-3);color:var(--text)}
+  .ghost-link{font-size:12px;color:var(--text-3);padding:6px 8px;border-radius:6px}
+  .ghost-link:hover{color:var(--text);background:var(--panel-2)}
+
+  /* ---------- 项目上下文条 ---------- */
+  .context{
+    height:38px;display:flex;align-items:center;gap:12px;padding:0 16px;
+    border-bottom:1px solid var(--line);background:#171412;font-size:12px;color:var(--text-3);
+  }
+  .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw;color:var(--text-2)}
+  .context .sep{color:var(--line-strong)}
+  .save{display:flex;align-items:center;gap:5px;color:var(--green);margin-left:auto}
+
+  /* ---------- 三栏工作区 ---------- */
+  .workspace{
+    height:calc(100vh - 56px - 38px);display:grid;
+    grid-template-columns:280px minmax(0,1fr) 340px;gap:var(--gap);
+    padding:var(--gap) 16px 16px;
+  }
+  .rail,.center,.inspector{min-height:0}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+  .panel-head{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:10px 12px;border-bottom:1px solid var(--line);background:#1e1b17;
+  }
+  .panel-title{font-weight:600;font-size:13px}
+  .panel-body{padding:12px}
+
+  /* 左栏：工程结构 */
+  .rail{display:flex;flex-direction:column;gap:12px}
+  .project-tree{flex:1;display:flex;flex-direction:column;min-height:0}
+  .tree-project{padding:12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+  .cover{
+    width:44px;height:44px;border-radius:8px;flex:none;
+    background:
+      radial-gradient(120% 80% at 20% 15%,#6b4f2f 0%,#2f2418 55%,#191612 100%);
+    border:1px solid #4a3a27;position:relative;overflow:hidden
+  }
+  .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(242,169,59,.22),transparent 55%)}
+  .tree-project h3{margin:0;font-size:13px;font-weight:600}
+  .tree-project p{margin:2px 0 0;font-size:11px;color:var(--text-3)}
+  .ep-list{overflow:auto;flex:1}
+  .ep{
+    width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;text-align:left;
+    border-left:2px solid transparent;border-bottom:1px solid rgba(58,52,44,.55)
+  }
+  .ep:hover{background:#211d18}
+  .ep.active{background:rgba(242,169,59,.09);border-left-color:var(--amber)}
+  .ep-thumb{
+    width:64px;height:36px;border-radius:6px;flex:none;position:relative;overflow:hidden;
+    background:linear-gradient(140deg,#3c2f22,#211b16 60%,#171411);border:1px solid #3d3428
+  }
+  .ep-thumb span{position:absolute;right:4px;bottom:3px;font-size:9px;color:#cfc4b5}
+  .ep-thumb::before{content:"";position:absolute;inset:0;background:radial-gradient(70% 70% at 25% 30%,rgba(242,169,59,.25),transparent 60%)}
+  .ep-main{min-width:0;flex:1}
+  .ep-main b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ep-main small{font-size:10px;color:var(--text-3)}
+  .ep-status{font-size:10px;padding:2px 6px;border-radius:4px;white-space:nowrap}
+  .st-done{background:rgba(87,185,126,.14);color:var(--green)}
+  .st-wait{background:#2a251f;color:var(--text-3)}
+  .st-run{background:var(--amber-soft);color:var(--amber)}
+  .rail-foot{padding:10px 12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:11px;color:var(--text-3)}
+  .text-btn{color:var(--amber);font-size:12px}
+  .text-btn:hover{text-decoration:underline}
+
+  /* 中栏通用 */
+  .center{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .center-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
+  .h1{font-size:22px;line-height:1.2;font-weight:700;margin:0}
+  .sub{font-size:12px;color:var(--text-3);margin-top:3px}
+  .seg{display:flex;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:2px}
+  .seg button{padding:4px 9px;border-radius:6px;font-size:12px;color:var(--text-3)}
+  .seg button[aria-pressed="true"]{background:#332c22;color:var(--text)}
+
+  /* 阶段一 */
+  .grid-wrap{flex:1;min-height:0;display:flex;flex-direction:column}
+  .mat-grid{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;
+    padding:12px;overflow:auto;flex:1;align-content:start
+  }
+  .mat{
+    border:1px solid var(--line);border-radius:10px;background:var(--panel-2);
+    overflow:hidden;text-align:left;transition:.15s;position:relative
+  }
+  .mat:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .mat.active{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber-line)}
+  .mat-cover{height:84px;position:relative;background:linear-gradient(150deg,#3b2e21,#241d16 65%,#191511)}
+  .mat-cover::after{content:"";position:absolute;inset:0;background:radial-gradient(90% 70% at 30% 20%,rgba(242,169,59,.18),transparent 60%)}
+  .mat-play{position:absolute;inset:0;display:grid;place-items:center;opacity:0;transition:.15s}
+  .mat:hover .mat-play{opacity:1}
+  .mat-play span{width:28px;height:28px;border-radius:50%;background:rgba(20,18,16,.72);border:1px solid var(--amber-line);display:grid;place-items:center;color:var(--amber)}
+  .mat-info{padding:8px 9px 9px}
+  .mat-line{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  .mat-line b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mat-line small{font-size:10px;color:var(--text-3);flex:none}
+  .tagrow{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+  .tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#2c261e;color:var(--text-3)}
+  .tag.hl{background:rgba(242,169,59,.15);color:var(--amber)}
+  .tag.hk{background:rgba(122,139,171,.16);color:#a9b6cd}
+  .mat-progress{height:2px;background:#2c261e;margin-top:7px;border-radius:2px;overflow:hidden}
+  .mat-progress i{display:block;height:100%;background:var(--amber);width:0}
+
+  .dropzone{
+    border:1px dashed var(--line-strong);border-radius:10px;padding:10px 12px;
+    display:flex;align-items:center;gap:10px;color:var(--text-3);font-size:12px;flex:none
+  }
+  .dropzone b{color:var(--text-2);font-weight:500}
+
+  /* 阶段二 */
+  .player{background:#0f0d0b;border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+  .screen{
+    aspect-ratio:16/9;max-height:380px;display:grid;place-items:center;position:relative;overflow:hidden;
+    background:
+      radial-gradient(60% 60% at 50% 40%,rgba(242,169,59,.10),transparent 70%),
+      linear-gradient(160deg,#2b241c,#171310 60%,#100e0c);
+  }
+  .screen::before{
+    content:"";position:absolute;inset:0;
+    background:radial-gradient(50% 50% at 50% 45%,rgba(242,169,59,.06),transparent 65%);
+    opacity:1
+  }
+  .screen::after{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(90deg,rgba(0,0,0,.55),transparent 30%,transparent 70%,rgba(0,0,0,.5));
+    pointer-events:none
+  }
+  .screen h4{position:absolute;left:20px;bottom:18px;margin:0;font-size:15px;font-weight:600}
+  .screen p{position:absolute;left:20px;bottom:4px;margin:0;font-size:11px;color:var(--text-3)}
+  .playbtn{width:54px;height:54px;border-radius:50%;background:rgba(20,18,15,.7);border:1px solid var(--amber-line);display:grid;place-items:center;color:var(--amber);font-size:18px}
+  .transport{display:flex;align-items:center;gap:10px;padding:8px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--text-3)}
+  .bar{height:4px;background:#3a342c;border-radius:2px;position:relative;flex:1}
+  .bar i{position:absolute;left:0;top:0;bottom:0;width:38%;background:var(--amber);border-radius:2px}
+  .tl{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden;flex:none}
+  .wave{height:64px;display:flex;align-items:center;gap:2px;padding:8px 10px;background:#171411;border-bottom:1px solid var(--line)}
+  .wave i{flex:1;background:#4a4033;border-radius:1px;min-width:2px}
+  .wave i.on{background:var(--amber-line)}
+  .subs{display:flex;gap:0;padding:8px 10px;overflow-x:auto}
+  .sub{flex:none;padding:5px 8px;border-radius:6px;background:#221e19;color:var(--text-3);font-size:11px;margin-right:6px;white-space:nowrap}
+  .sub.on{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-line)}
+  .point-strip{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--text-3)}
+  .point{display:flex;align-items:center;gap:5px;padding:3px 7px;border-radius:5px;background:#2a241c;color:var(--text-2)}
+  .point i{width:7px;height:7px;border-radius:2px;background:var(--amber);transform:rotate(45deg)}
+  .point.hook i{background:#8a9cc1}
+  .point .t{color:var(--text-3);font-size:10px}
+
+  /* 阶段三 */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .kpi{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 9px}
+  .kpi b{display:block;font-size:18px;line-height:1.2}
+  .kpi span{font-size:10px;color:var(--text-3)}
+  .timeline{display:flex;gap:3px;padding:10px;background:#171411;border-top:1px solid var(--line)}
+  .clip{height:34px;border-radius:4px;background:#33291d;border:1px solid #4b3b27;position:relative;min-width:34px}
+  .clip.h{background:rgba(242,169,59,.18);border-color:var(--amber-line)}
+  .clip.hk{background:rgba(122,139,171,.16);border-color:rgba(122,139,171,.35)}
+  .clip span{position:absolute;left:4px;bottom:3px;font-size:9px;color:#cfc4b5}
+  .table{width:100%;border-collapse:collapse;font-size:12px}
+  .table th{text-align:left;font-weight:500;color:var(--text-3);font-size:11px;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+  .table td{padding:7px 8px;border-bottom:1px solid rgba(58,52,44,.5);color:var(--text-2)}
+  .table tr.on td{background:rgba(242,169,59,.07);color:var(--text)}
+  .pill{font-size:10px;padding:1px 6px;border-radius:4px;background:#2b261f;color:var(--text-3)}
+  .pill.warn{background:rgba(217,100,100,.14);color:#e08a8a}
+  .pill.ok{background:rgba(87,185,126,.14);color:var(--green)}
+
+  /* 右栏 */
+  .inspector{display:flex;flex-direction:column;gap:12px;min-height:0}
+  .insp-scroll{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;min-height:0}
+  .field{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(58,52,44,.5)}
+  .field:last-child{border-bottom:0}
+  .field .k{font-size:12px;color:var(--text-3)}
+  .field .v{font-size:12px;color:var(--text-2);text-align:right}
+  .selectbox{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;
+    border:1px solid var(--line);border-radius:7px;background:var(--panel-2);font-size:12px;color:var(--text-2)
+  }
+  .style-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .style{
+    padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);
+    text-align:left;font-size:11px;color:var(--text-3);line-height:1.35
+  }
+  .style b{display:block;font-size:12px;color:var(--text-2);margin-bottom:2px}
+  .style.on{border-color:var(--amber);background:var(--amber-soft)}
+  .style.on b{color:var(--amber)}
+  .range{height:4px;background:#3a342c;border-radius:2px;position:relative;margin:10px 2px 4px}
+  .range i{position:absolute;left:0;top:0;bottom:0;width:55%;background:var(--amber);border-radius:2px}
+  .range em{position:absolute;top:-5px;left:55%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--amber);border:2px solid #1c1916}
+  .check{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid rgba(58,52,44,.5);font-size:12px;color:var(--text-2)}
+  .check:last-child{border-bottom:0}
+  .check .ic{width:14px;height:14px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:9px;margin-top:1px}
+  .ic.ok{background:rgba(87,185,126,.16);color:var(--green)}
+  .ic.warn{background:rgba(217,100,100,.16);color:#e08a8a}
+  .cta-bar{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:#1e1b17}
+  .btn{
+    height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:13px;font-weight:600;transition:.15s
+  }
+  .btn-primary{background:var(--amber);color:#1b1712}
+  .btn-primary:hover{filter:brightness(1.06)}
+  .btn-ghost{border:1px solid var(--line);color:var(--text-2);background:var(--panel-2)}
+  .btn-ghost:hover{border-color:var(--line-strong);color:var(--text)}
+  .hint{font-size:11px;color:var(--text-3);text-align:center}
+
+  /* 浮层：说明 / 任务 / 设置 */
+  .overlay{
+    position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;place-items:center;z-index:50;
+    backdrop-filter:blur(2px)
+  }
+  .overlay.on{display:grid}
+  .sheet{
+    width:min(760px,92vw);max-height:80vh;background:var(--panel);border:1px solid var(--line-strong);
+    border-radius:var(--r-lg);box-shadow:0 16px 40px -12px rgba(0,0,0,.65);overflow:hidden;
+    display:flex;flex-direction:column
+  }
+  .sheet-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .sheet-head b{font-size:15px}
+  .sheet-body{padding:16px;overflow:auto}
+  .compare{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .compare .col{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--panel-2)}
+  .compare h4{margin:0 0 8px;font-size:13px}
+  .compare ul{margin:0;padding-left:16px;font-size:12px;color:var(--text-2);line-height:1.8}
+  .compare .now{border-color:rgba(217,100,100,.35)}
+  .compare .new{border-color:rgba(87,185,126,.35)}
+  .note{font-size:12px;color:var(--text-3);margin-top:12px;line-height:1.7}
+
+  .toast{
+    position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);
+    background:#2a241c;border:1px solid var(--amber-line);color:var(--text);
+    padding:8px 14px;border-radius:8px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:60
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:1280px){
+    .workspace{grid-template-columns:240px minmax(0,1fr) 300px}
+    .mat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .brand-en{display:none}
+  }
+  @media (max-width:1080px){
+    .workspace{grid-template-columns:minmax(0,1fr) 320px}
+    .rail{display:none}
+    .stage .count{display:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- 统一顶栏 -->
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">幕</div>
+    <div>
+      <div class="brand-name">幕析</div>
+      <div class="brand-en">MUXI</div>
+    </div>
+  </div>
+  <div class="divider"></div>
+
+  <button class="project-switch" onclick="toast('项目切换：这里会列出最近 5 个工程，而不是跳回开始页')">
+    <span class="name">当你抬头时 · 第一季</span>
+    <span class="meta">12 集</span>
+    <span class="chev">▾</span>
+  </button>
+
+  <nav class="stages" aria-label="工作阶段">
+    <button class="stage active" data-stage="1" onclick="setStage(1)">
+      <span class="num">1</span><span>素材</span><span class="count">12</span>
+    </button>
+    <button class="stage" data-stage="2" onclick="setStage(2)">
+      <span class="num">2</span><span>打点</span><span class="count">16</span>
+    </button>
+    <button class="stage" data-stage="3" onclick="setStage(3)">
+      <span class="num">3</span><span>成片</span><span class="count">0</span>
+    </button>
+  </nav>
+
+  <div class="top-right">
+    <button class="task-pill" onclick="toast('任务抽屉：分析 12 集 · 第 7 集 62% · 可取消 / 后台继续')">
+      <span class="dot"></span><span>分析中 7/12</span>
+    </button>
+    <button class="ghost-link" onclick="toggleSheet(true)">重构说明</button>
+    <button class="icon-btn" title="设置（浮层，不再整页跳转）" onclick="toast('设置改为右侧浮层：参数 / AI / 剪映 / 片尾库都在这里，随时打开不丢当前编辑')">⚙</button>
+  </div>
+</header>
+
+<!-- 项目上下文条 -->
+<div class="context">
+  <span>工程</span><span class="sep">/</span>
+  <span class="path mono">D:\原素材\当你抬头时\第一季</span>
+  <span class="sep">·</span><span>画布 1280×720</span>
+  <span class="sep">·</span><span>片尾 8 段</span>
+  <span class="sep">·</span><span>参数：默认</span>
+  <span class="save">✓ 已自动保存 · 14:32</span>
+</div>
+
+<div class="workspace">
+  <!-- 左栏：从阶段一到阶段三不变 -->
+  <aside class="rail">
+    <div class="panel project-tree">
+      <div class="panel-head"><span class="panel-title">工程结构</span><button class="text-btn" onclick="toast('新增/导入素材：在当前工程内追加，不再新建一条流程')">+ 加集</button></div>
+      <div class="tree-project">
+        <div class="cover"></div>
+        <div style="min-width:0">
+          <h3>当你抬头时</h3>
+          <p>第一季 · 12 集 · 36 分钟</p>
+        </div>
+      </div>
+      <div class="ep-list scroll" id="epList"></div>
+      <div class="rail-foot"><span>已分析 <b class="mono" style="color:var(--green)">7</b> / 12</span><span>缺台词 5</span></div>
+    </div>
+  </aside>
+
+  <!-- 中栏：随阶段切换，但布局骨架不变 -->
+  <main class="center">
+    <!-- 阶段一 -->
+    <section id="stage1" class="center" style="display:flex">
+      <div class="center-head">
+        <div>
+          <h1 class="h1">素材</h1>
+          <div class="sub">导入、检查、决定这一季怎么出片。分析完成后才进入打点。</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="seg"><button aria-pressed="true">全部 12</button><button>已分析 7</button><button>待分析 5</button></div>
+          <button class="icon-btn" title="刷新" onclick="toast('刷新素材与产物')">↻</button>
+        </div>
+      </div>
+
+      <div class="dropzone">
+        <span style="color:var(--amber)">＋</span>
+        <span><b>把整季文件夹拖进来</b>，或 <span style="color:var(--amber)">选择目录</span>。文件名带集号即可自动排序。</span>
+        <span style="margin-left:auto" class="micro">支持 MP4 / MOV · 不上传</span>
+      </div>
+
+      <div class="panel grid-wrap">
+        <div class="panel-head">
+          <span class="panel-title">分集素材</span>
+          <span class="micro">已选 0 · 点击卡片预览</span>
+        </div>
+        <div class="mat-grid scroll" id="matGrid"></div>
+      </div>
+    </section>
+
+    <!-- 阶段二 -->
+    <section id="stage2" class="center" style="display:none">
+      <div class="center-head">
+        <div>
+          <h1 class="h1">打点</h1>
+          <div class="sub">在真实播放器里听开头、收句尾。左栏换集，右栏改点，中间不跳页。</div>
+        </div>
+        <div class="seg"><button aria-pressed="true">第 3 集</button><button>字幕</button><button>候选 16</button></div>
+      </div>
+
+      <div class="player">
+        <div class="screen">
+          <button class="playbtn" onclick="toast('真实片段播放（媒体协议直读，不再用 20 帧模拟动画）')">▶</button>
+          <h4>第 3 集 · 她第一次听见那句警告</h4>
+          <p>00:42.318 — 00:51.906 · 9.6s</p>
+        </div>
+        <div class="transport">
+          <span>▶</span><span class="mono">00:42.3</span>
+          <div class="bar"><i></i></div><span class="mono">01:38.0</span><span>1×</span><span>🔊</span>
+        </div>
+      </div>
+
+      <div class="tl">
+        <div class="wave" id="wave"></div>
+        <div class="subs">
+          <div class="sub">…你听见了吗</div>
+          <div class="sub on">别回头，她就在你后面</div>
+          <div class="sub">这句话，你妈也听过</div>
+          <div class="sub">现在，轮到你选了</div>
+        </div>
+        <div class="point-strip">
+          <span>打点</span>
+          <div class="point"><i></i>开头 <span class="t mono">42.318</span></div>
+          <div class="point hook"><i></i>钩子 <span class="t mono">49.220</span></div>
+          <div class="point"><i></i>结尾 <span class="t mono">51.906</span></div>
+          <span style="margin-left:auto" class="micro">空格播放 · J/L ±1 秒 · 拖端点微调</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 阶段三 -->
+    <section id="stage3" class="center" style="display:none">
+      <div class="center-head">
+        <div>
+          <h1 class="h1">成片</h1>
+          <div class="sub">先看真实片段，再看组合表，最后才生成草稿。三步在同一屏。</div>
+        </div>
+        <div class="seg"><button aria-pressed="true">按段查看</button><button>按条查看</button></div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><b class="mono">8</b><span>可出片条数</span></div>
+        <div class="kpi"><b class="mono">2:18</b><span>平均时长</span></div>
+        <div class="kpi"><b class="mono">8 / 8</b><span>片尾已分配</span></div>
+        <div class="kpi"><b class="mono" style="color:var(--amber)">2</b><span>待确认项</span></div>
+      </div>
+
+      <div class="player">
+        <div class="screen" style="max-height:300px">
+          <button class="playbtn" onclick="toast('真实成片预览：按组合表顺序播放，可只看开头 5s / 结尾 5s')">▶</button>
+          <h4>组合 #03 · 第 2–4 集</h4>
+          <p>开头：她第一次听见警告 · 结尾：轮到你选了 · 1:52</p>
+        </div>
+        <div class="timeline" id="clipbar"></div>
+      </div>
+
+      <div class="panel" style="flex:1;min-height:0;display:flex;flex-direction:column">
+        <div class="panel-head"><span class="panel-title">组合表</span><span class="micro">8 条 · 无重叠 · 结尾不重复</span></div>
+        <div class="scroll" style="flex:1">
+          <table class="table">
+            <thead><tr><th>#</th><th>集区间</th><th>开头句</th><th>时长</th><th>片尾</th><th>状态</th></tr></thead>
+            <tbody id="comboBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 右栏：随阶段切换内容，位置固定 -->
+  <aside class="inspector">
+    <div class="insp-scroll scroll" id="insp1">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">出片参数</span><button class="text-btn" onclick="toast('高级参数收进浮层，主流程只留 6 项')">高级</button></div>
+        <div class="panel-body">
+          <div class="micro" style="margin-bottom:8px">风格</div>
+          <div class="style-row">
+            <button class="style on"><b>默认</b>稳妥比例</button>
+            <button class="style"><b>数量优先</b>多出几条</button>
+            <button class="style"><b>丰富度优先</b>更像正片</button>
+          </div>
+          <div style="margin-top:14px">
+            <div class="field"><span class="k">单条时长</span><span class="v mono">90 – 150 秒</span></div>
+            <div class="range"><i></i><em></em></div>
+            <div class="field"><span class="k">目标条数</span><span class="v mono">8 条</span></div>
+            <div class="field"><span class="k">片尾</span><span class="v">自动均分 · 8 段</span></div>
+            <div class="field"><span class="k">旁白</span><span class="v">跟随 AI 推荐</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">分析状态</span><span class="pill" style="background:var(--amber-soft);color:var(--amber)">进行中</span></div>
+        <div class="panel-body">
+          <div style="display:flex;justify-content:space-between;font-size:12px"><span>第 7 / 12 集</span><span class="mono">62%</span></div>
+          <div class="mat-progress" style="margin-top:8px"><i style="width:62%"></i></div>
+          <div class="micro" style="margin-top:8px">OCR 42% · 已用 2:10 · 预计剩余 3:20</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">本季概览</span><span class="micro">实时</span></div>
+        <div class="panel-body">
+          <div class="kpis" style="grid-template-columns:1fr 1fr">
+            <div class="kpi"><b class="mono">36</b><span>高光点</span></div>
+            <div class="kpi"><b class="mono">21</b><span>钩子点</span></div>
+            <div class="kpi"><b class="mono">7 / 12</b><span>有台词表</span></div>
+            <div class="kpi"><b class="mono">8</b><span>片尾段</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="insp-scroll scroll" id="insp2" style="display:none">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">当前点 · 第 3 集</span><span class="pill" style="background:rgba(138,156,193,.16);color:#a9b6cd">钩子</span></div>
+        <div class="panel-body">
+          <div class="field"><span class="k">开头句</span><span class="v">别回头，她就在你后面</span></div>
+          <div class="field"><span class="k">开始</span><span class="v mono">00:42.318</span></div>
+          <div class="field"><span class="k">结束</span><span class="v mono">00:51.906</span></div>
+          <div class="field"><span class="k">时长</span><span class="v mono">9.6s</span></div>
+          <div class="field"><span class="k">旁白</span><span class="v">她妈也听过这句话</span></div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button class="btn btn-ghost" style="flex:1;height:32px" onclick="toast('已撤销删除：点保留，5 秒内可恢复')">撤销</button>
+            <button class="btn btn-ghost" style="flex:1;height:32px" onclick="toast('改为高光 / 钩子 / 铺垫')">改类型</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">本集打点</span><span class="micro">3 个</span></div>
+        <div class="panel-body" style="padding-top:4px">
+          <div class="check"><span class="ic ok">✓</span><span>00:42 开门见山 · 钩子前置</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>00:51 句尾收口 · 静音 0.2s</span></div>
+          <div class="check"><span class="ic warn">!</span><span>与第 2 集结尾句重复</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">AI 建议</span><span class="micro">3 条</span></div>
+        <div class="panel-body" style="padding-top:6px">
+          <div class="check"><span class="ic ok">＋</span><span>第 4 集 00:18 还有一个更狠的钩子，建议替换当前结尾</span></div>
+          <div class="check"><span class="ic ok">＋</span><span>本集开头前 3 秒是空镜，可再提前 2.4 秒</span></div>
+          <div class="check"><span class="ic ok">＋</span><span>旁白可改成“她妈也听过”，与第 2 集形成呼应</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="insp-scroll scroll" id="insp3" style="display:none">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">导出前检查</span><span class="pill warn">2 项待确认</span></div>
+        <div class="panel-body" style="padding-top:4px">
+          <div class="check"><span class="ic ok">✓</span><span>时长在区间内（90–150s）</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>片尾 8 段全部落位</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>同集素材无重复</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>画布 1280×720 一致</span></div>
+          <div class="check"><span class="ic warn">!</span><span>结尾句与第 2 条重复</span></div>
+          <div class="check"><span class="ic warn">!</span><span>版权确认未勾选</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">输出</span><span class="pill">剪映草稿</span></div>
+        <div class="panel-body">
+          <div class="selectbox"><span>草稿目录</span><span class="mono" style="font-size:11px">D:\草稿\JianyingPro Drafts</span></div>
+          <div class="field" style="margin-top:6px"><span class="k">预计磁盘</span><span class="v mono">1.8 GB</span></div>
+          <div class="field"><span class="k">多时间线</span><span class="v">8 条</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">最近生成</span><span class="micro">本机</span></div>
+        <div class="panel-body" style="padding-top:6px">
+          <div class="check"><span class="ic ok">✓</span><span>今天 14:08 · 8 条 · 1.7 GB</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>昨天 21:32 · 6 条 · 1.2 GB</span></div>
+          <div class="check"><span class="ic ok">✓</span><span>11-11 18:04 · 8 条 · 1.8 GB</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cta-bar">
+      <button class="btn btn-primary" id="ctaMain" onclick="ctaAction()">开始分析 12 集</button>
+      <div class="hint" id="ctaHint">分析时界面不锁死，可切到其他页或后台继续</div>
+    </div>
+  </aside>
+</div>
+
+<div class="overlay" id="sheet" onclick="if(event.target===this)toggleSheet(false)">
+  <div class="sheet">
+    <div class="sheet-head"><b>这版提案改了什么</b><button class="icon-btn" onclick="toggleSheet(false)">✕</button></div>
+    <div class="sheet-body">
+      <div class="compare">
+        <div class="col now">
+          <h4>现在：7 个页面并列</h4>
+          <ul>
+            <li>开始页是“导航中枢”，7 项菜单里工作台只是其一</li>
+            <li>导入 4 步 + 顶栏 3 步 + 工作台 3 阶段，三套步骤</li>
+            <li>同一件事有 3 个入口：导入页 / 理解页 / 工作台</li>
+            <li>每页顶栏、栅格、内容宽度都不一样</li>
+            <li>空态占半屏，主按钮离内容很远</li>
+          </ul>
+        </div>
+        <div class="col new">
+          <h4>提案：1 个工作台 + 3 个浮层</h4>
+          <ul>
+            <li>顶栏只有：品牌 / 工程切换 / 三阶段 / 任务 / 设置</li>
+            <li>左栏工程结构贯穿三阶段，永不消失</li>
+            <li>中栏切换“素材 / 打点 / 成片”，位置记忆</li>
+            <li>右栏永远是当前阶段的“操作与验收”</li>
+            <li>设置、片尾库、任务中心改为浮层，不再整页跳走</li>
+          </ul>
+        </div>
+      </div>
+      <p class="note">保留你现有的暗色 + 琥珀体系、4px 间距与 14px 正文密度；改动的是信息架构和三栏比例，不是重做视觉。</p>
+      <div style="display:flex;gap:10px;margin-top:14px">
+        <button class="btn btn-primary" style="flex:1" onclick="toggleSheet(false)">回到提案</button>
+        <button class="btn btn-ghost" style="flex:1" onclick="toast('把提案落到代码：先做 AppChrome 与工程上下文，再搬三个阶段')">查看迁移顺序</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const episodes = [
+    ["第 1 集","03:12","已分析"],["第 2 集","03:08","已分析"],["第 3 集","03:21","当前"],
+    ["第 4 集","02:58","已分析"],["第 5 集","03:05","待分析"],["第 6 集","03:17","待分析"],
+    ["第 7 集","03:02","待分析"],["第 8 集","03:11","待分析"],["第 9 集","02:49","待分析"],
+    ["第 10 集","03:06","待分析"],["第 11 集","03:14","待分析"],["第 12 集","03:09","待分析"]
+  ];
+  const epList = document.getElementById('epList');
+  episodes.forEach(([n,d,s],i)=>{
+    const cls = s==='当前'?'active':'';
+    const badge = s==='已分析'?'st-done':(s==='当前'?'st-run':'st-wait');
+    epList.insertAdjacentHTML('beforeend',`
+      <button class="ep ${cls}" onclick="pickEp(this,${i})">
+        <div class="ep-thumb"><span class="mono">${d}</span></div>
+        <div class="ep-main"><b>${n}</b><small>${i%3===0?'高光 4 · 钩子 2':'高光 3 · 钩子 1'}</small></div>
+        <span class="ep-status ${badge}">${s==='当前'?'分析中':s}</span>
+      </button>`);
+  });
+  function pickEp(el,i){
+    document.querySelectorAll('.ep').forEach(e=>e.classList.remove('active'));
+    el.classList.add('active');
+    toast(`切到第 ${i+1} 集：中栏播放器跟着换，不跳页`);
+  }
+
+  const mats = [
+    ["第 1 集","03:12",4,2,100],["第 2 集","03:08",5,1,100],["第 3 集","03:21",3,2,100],
+    ["第 4 集","02:58",2,1,100],["第 5 集","03:05",0,0,0],["第 6 集","03:17",0,0,0],
+    ["第 7 集","03:02",0,0,62],["第 8 集","03:11",0,0,0],["第 9 集","02:49",0,0,0],
+    ["第 10 集","03:06",0,0,0],["第 11 集","03:14",0,0,0],["第 12 集","03:09",0,0,0]
+  ];
+  const grid = document.getElementById('matGrid');
+  mats.forEach(([n,d,h,k,p],i)=>{
+    const analyzed = p===100;
+    grid.insertAdjacentHTML('beforeend',`
+      <button class="mat ${i===2?'active':''}" onclick="toast('预览第 ${i+1} 集；已分析的直接跳到打点')">
+        <div class="mat-cover">
+          <div class="mat-play"><span>▶</span></div>
+        </div>
+        <div class="mat-info">
+          <div class="mat-line"><b>${n}</b><small class="mono">${d}</small></div>
+          <div class="tagrow">
+            ${analyzed?`<span class="tag hl">高光 ${h}</span><span class="tag hk">钩子 ${k}</span>`:`<span class="tag">${p>0?'分析 '+p+'%':'待分析'}</span>`}
+          </div>
+          <div class="mat-progress"><i style="width:${p}%"></i></div>
+        </div>
+      </button>`);
+  });
+
+  const wave = document.getElementById('wave');
+  let bars='';
+  for(let i=0;i<96;i++){
+    const h = 8 + Math.abs(Math.sin(i*.35))*30 + Math.abs(Math.cos(i*.11))*16;
+    const on = i>26 && i<52 ? 'on':'';
+    bars += `<i class="${on}" style="height:${Math.round(h)}px"></i>`;
+  }
+  wave.innerHTML = bars;
+
+  const clips=[["1",14,''],["2",22,'h'],["3",18,''],["4",26,'hk'],["5",12,''],["6",20,'h'],["7",16,''],["8",24,'']];
+  document.getElementById('clipbar').innerHTML = clips.map(([n,w,c])=>`<div class="clip ${c}" style="flex:${w}"><span>#${n}</span></div>`).join('');
+
+  const rows = [
+    ["01","2–3","她第一次听见那句警告","1:46","E03","ok","通过"],
+    ["02","3–4","你妈也听过这句话","1:58","E04","ok","通过"],
+    ["03","2–4","轮到你选了","1:52","E02","ok","预览中"],
+    ["04","5–6","别回头，她就在你后面","2:03","E05","warn","句尾重复"],
+    ["05","6–7","这句话，你妈也听过","1:49","E06","ok","通过"],
+    ["06","8–9","现在，轮到你选了","2:11","E07","ok","通过"],
+    ["07","9–10","她就在你后面","1:57","E08","ok","通过"],
+    ["08","11–12","你听见了吗","2:06","E09","warn","版权未确认"]
+  ];
+  document.getElementById('comboBody').innerHTML = rows.map(r=>`
+    <tr class="${r[0]==='03'?'on':''}">
+      <td class="mono">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td>
+      <td class="mono">${r[3]}</td><td>${r[4]}</td>
+      <td><span class="pill ${r[5]}">${r[6]}</span></td>
+    </tr>`).join('');
+
+  let stage=1;
+  function setStage(n){
+    stage=n;
+    document.querySelectorAll('.stage').forEach(b=>{
+      const k=+b.dataset.stage;
+      b.classList.toggle('active',k===n);
+      b.classList.toggle('done',k<n);
+    });
+    [1,2,3].forEach(i=>{
+      document.getElementById('stage'+i).style.display = i===n?'flex':'none';
+      document.getElementById('insp'+i).style.display = i===n?'flex':'none';
+    });
+    const cta=document.getElementById('ctaMain'), hint=document.getElementById('ctaHint');
+    if(n===1){cta.textContent='开始分析 12 集';hint.textContent='分析时界面不锁死，可切到其他页或后台继续';}
+    if(n===2){cta.textContent='用这版打点去成片';hint.textContent='3 个点 · 钩子已前置 · 自动保存';}
+    if(n===3){cta.textContent='生成剪映草稿（8 条）';hint.textContent='会写入 8 条时间线，不覆盖已有草稿';}
+  }
+  function ctaAction(){
+    if(stage===1){
+      toast('已开始：probe → OCR → 合并台词 → AI 高光，进度常驻顶栏，可取消');
+      const p=document.querySelector('#insp1 .mat-progress i');
+      let v=62;
+      const t=setInterval(()=>{v=Math.min(100,v+4);p.style.width=v+'%';if(v>=100){clearInterval(t);toast('分析完成：12 集 · 高光 36 · 钩子 21');}},180);
+    }else if(stage===2){setStage(3);}
+    else{toast('生成中：8 条时间线 · 预计 40 秒；完成后在剪映里打开');}
+  }
+
+  let toastTimer;
+  function toast(msg){
+    const el=document.getElementById('toast');
+    el.textContent=msg;el.classList.add('on');
+    clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),2600);
+  }
+  function toggleSheet(on){
+    document.getElementById('sheet').classList.toggle('on',on);
+  }
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('stage')) setStage(Math.max(1, Math.min(3, +qs.get('stage')) || 1));
+</script>
+</body>
+</html>

@@ -284,7 +284,18 @@ export function OnboardingPanel() {
                 </div>
               )}
 
-              {env.status === 'loading' && <Note>正在检查…</Note>}
+              {env.status === 'loading' && (
+                <div className="rounded-md border border-border-subtle bg-surface-base/60 p-base flex items-start gap-snug">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-text-muted mt-0.5 shrink-0" aria-hidden="true" />
+                  <span className="flex flex-col gap-micro min-w-0">
+                    <span className="text-caption text-text-secondary">正在后台体检，一般十几秒内出结果</span>
+                    <Note>
+                      第一次启动要逐个确认 ffmpeg、运行环境等，杀毒软件扫描会让它慢一点，属正常现象。
+                      不用等：直接点下面的「下一步」也能继续，体检结果出来后会自动刷新到这里。
+                    </Note>
+                  </span>
+                </div>
+              )}
 
               {env.status === 'error' && (
                 <div className="rounded-md border border-status-warning/40 bg-status-warning/10 p-base flex items-center justify-between gap-base">

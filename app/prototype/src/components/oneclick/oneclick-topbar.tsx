@@ -5,7 +5,7 @@
  * 展开后可进入旧版六页供回滚排查。
  */
 import { useEffect, useState } from 'react';
-import { Settings } from 'lucide-react';
+import { ArrowLeft, Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
@@ -50,8 +50,17 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-base/95 backdrop-blur select-none">
       <div className="layout-safe flex min-h-12 flex-wrap items-center justify-between gap-tight px-base py-micro">
-        {/* 品牌 + 剧名 */}
+        {/* 返回开始页 + 品牌 + 剧名 */}
         <div className="flex min-w-0 items-center gap-comfortable">
+          <button
+            type="button"
+            onClick={() => navigateTo('start')}
+            title="返回开始页"
+            className="flex shrink-0 items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-primary"
+          >
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            开始页
+          </button>
           <span className="flex shrink-0 items-center gap-tight">
             <span
               aria-hidden="true"
@@ -131,11 +140,11 @@ export function OneclickTopbar({ onOpenSettings }: { onOpenSettings: () => void 
             aria-expanded={legacyOpen}
             className="rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary"
           >
-            legacy {legacyOpen ? '▴' : '▾'}
+            更多 {legacyOpen ? '▴' : '▾'}
           </button>
           {legacyOpen ? (
             <div className="absolute right-0 top-full z-40 mt-tight w-40 rounded-md border border-border-subtle bg-surface-elevated p-tight shadow-lg">
-              <p className="px-micro pb-tight text-micro text-text-muted">旧版六页 · 供回滚排查</p>
+              <p className="px-micro pb-tight text-micro text-text-muted">旧版页面</p>
               {LEGACY_NAV.map((item) => (
                 <button
                   key={item.id}

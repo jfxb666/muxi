@@ -13,6 +13,7 @@ import { StatusDot } from './ui/status-dot';
 
 const NAV: { id: string; label: string }[] = [
   { id: 'start', label: '开始' },
+  { id: 'oneclick', label: '工作台' },
   { id: 'import', label: '导入' },
   { id: 'understand', label: '理解' },
   { id: 'cut', label: '剪辑' },

@@ -61,6 +61,11 @@ contextBridge.exposeInMainWorld('desktop', {
   templateImport: (kind) => ipcRenderer.invoke('desktop:template-import', kind),
   templateDelete: (target) => ipcRenderer.invoke('desktop:template-delete', target),
 
+  /** 原生确认框:确定/取消,返回 boolean(渲染进程 window.confirm 不可用,统一走主进程模态框) */
+  showConfirm: (options) => ipcRenderer.invoke('desktop:dialog-confirm', options),
+  /** 原生提示框:单"确定"按钮(替代 window.alert) */
+  showAlert: (options) => ipcRenderer.invoke('desktop:dialog-alert', options),
+
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),
 
   appInfo: () => ipcRenderer.invoke('desktop:app-info'),

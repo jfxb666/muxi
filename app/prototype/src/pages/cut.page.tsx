@@ -4,6 +4,7 @@ import { WorkflowHeader } from '@components/workflow-header';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { DraftModal } from '@components/draft-modal';
 import { navigateTo } from '../core/navigation';
+import { confirmDialog, alertDialog } from '../core/native-dialog';
 import { desktop } from '../desktop/bridge';
 import { AiWorkbench } from '../components/ai-workbench';
 import { ComposePreview } from '../components/compose-preview';
@@ -237,8 +238,9 @@ export default function CutPage() {
     setSeekToken((t) => t + 1);
   };
 
-  const confirmLeave = () => {
-    if (store.isCutManualMode && !window.confirm('离开当前页？未保存的改动会丢失。')) return;
+  // window.confirm 在 Electron 渲染进程不可用(抛异常会吞掉跳转),改走原生模态确认框
+  const confirmLeave = async () => {
+    if (store.isCutManualMode && !(await confirmDialog({ message: '离开当前页？未保存的改动会丢失。' }))) return;
     navigateTo('start');
   };
 
@@ -917,7 +919,7 @@ export default function CutPage() {
             if (draftPath) {
               void desktop?.openPath(draftPath);
             } else {
-              window.alert('尚未生成草稿:先在导入页运行分析(生成切点 → 建稿)');
+              void alertDialog({ message: '尚未生成草稿:先在导入页运行分析(生成切点 → 建稿)' });
             }
           });
         }}

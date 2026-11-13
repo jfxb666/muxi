@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 
 /** 产线 Python 进度行的固定前缀(注意尾部有一个空格) */
@@ -77,9 +78,10 @@ const runPipelineProcess = ({
     }
 
     // env 传了就整体替换(合并 process.env 是调用方的事),没传就继承当前进程环境;
-    // 无论哪种都兜底补编码,保证 Python 往管道里写的是 UTF-8,Windows 默认 GBK 会出乱码
+    // 无论哪种都兜底补编码,保证 Python 往管道里写的是 UTF-8,Windows 默认 GBK 会出乱码;
+    // 空字符串等同未设置,必须重新补默认值,否则继承到的空值会把 UTF-8 兜底压掉
     let spawnEnv = { ...(env || process.env) };
-    if (!Object.prototype.hasOwnProperty.call(spawnEnv, 'PYTHONIOENCODING')) {
+    if (!spawnEnv.PYTHONIOENCODING) {
       spawnEnv.PYTHONIOENCODING = 'utf-8';
     }
 
@@ -135,9 +137,12 @@ const runPipelineProcess = ({
       killed = true;
       if (process.platform === 'win32') {
         // Windows 上 child.kill() 只杀得了直接子进程,产线 python 会拉 ffmpeg 等孙进程,
-        // 得用 taskkill 连整棵进程树一起强杀;error 事件必须有人接,否则会炸宿主
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
-          .on('error', () => {});
+        // 得用 taskkill 连整棵进程树一起强杀;error 事件必须有人接,否则会炸宿主。
+        // taskkill 走绝对路径:受限运行时 PATH 可能缺 System32,按名字 spawn 会 ENOENT,
+        // 那样子进程杀不掉;taskkill 也不可用时退到直接杀直接子进程,至少不留裸进程。
+        const taskkillExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+        const tk = spawn(taskkillExe, ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+        tk.on('error', () => { try { child.kill('SIGKILL'); } catch { /* 已退出则忽略 */ } });
       } else {
         child.kill('SIGKILL');
       }

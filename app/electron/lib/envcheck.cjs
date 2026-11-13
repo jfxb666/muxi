@@ -18,6 +18,12 @@ const pyenv = require('./pyenv.cjs');
 // 打包态由 main.cjs(app.isPackaged)通过 opts.repoRoot 注入(<resources>/app-root)。
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const RUN_TIMEOUT_MS = 15000;
+// Python 组件探测要 import rapidocr/cv2/numpy/onnxruntime 等重型库:
+// 首次启动(冷磁盘缓存 + 杀毒软件实时扫描)下 import 本身就可能要几十秒,
+// 15s 会把「组件齐备」误判成「执行超时/缺少组件」,给到 40s 余量。
+const PY_PACKAGES_TIMEOUT_MS = 40000;
+// 单个 Python 候选解释器的版本探测:快速失败,好换下一个候选,不必等满全局超时
+const PY_VERSION_TIMEOUT_MS = 12000;
 const EXPECTED_ONNXRUNTIME_VERSION = '1.20.1';
 // 剪映 11.7 起草稿默认加密,生成的草稿仍可能打不开:只能警示,不能自动修。
 const JIANYING_ENCRYPTED_FROM = [11, 7];
@@ -43,8 +49,8 @@ const PY_PACKAGES_SNIPPET = [
 // 基础工具
 // ---------------------------------------------------------------------------
 
-/** 异步跑一个命令并收 stdout/stderr:超过 RUN_TIMEOUT_MS 直接杀进程,永不 reject。 */
-const runCapture = (exe, args) =>
+/** 异步跑一个命令并收 stdout/stderr:超过 timeoutMs 直接杀进程,永不 reject。 */
+const runCapture = (exe, args, timeoutMs = RUN_TIMEOUT_MS) =>
   new Promise((resolve) => {
     if (!exe) {
       resolve({ ok: false, code: null, stdout: '', stderr: '命令为空' });
@@ -65,7 +71,7 @@ const runCapture = (exe, args) =>
         /* 进程可能已退出 */
       }
       finish({ ok: false, code: null, stdout: '', stderr: '执行超时' });
-    }, RUN_TIMEOUT_MS);
+    }, timeoutMs);
     try {
       child = spawn(exe, Array.isArray(args) ? args : [], { windowsHide: true });
     } catch (error) {
@@ -477,7 +483,7 @@ const resolvePython = async (rawManualPath, repoRoot) => {
       tried.push(`${where}(未安装)`);
       continue;
     }
-    const res = await _internals.runCapture(candidate.exe, ['-c', PY_VERSION_SNIPPET]);
+    const res = await _internals.runCapture(candidate.exe, ['-c', PY_VERSION_SNIPPET], PY_VERSION_TIMEOUT_MS);
     const out = String(res.stdout || '').trim();
     if (res.ok && /^3\.\d+/.test(out)) {
       return {
@@ -518,7 +524,7 @@ const buildPackagesCheck = async (probe) => {
   if (!selected) {
     return { id, label, status: 'fail', detail: '运行环境没就绪,组件检测先跳过' };
   }
-  const res = await _internals.runCapture(selected.exe, ['-c', PY_PACKAGES_SNIPPET]);
+  const res = await _internals.runCapture(selected.exe, ['-c', PY_PACKAGES_SNIPPET], PY_PACKAGES_TIMEOUT_MS);
   if (!res.ok) {
     return { id, label, status: 'fail', detail: `组件检测失败: ${tail(res.stderr) || '没有输出'}` };
   }

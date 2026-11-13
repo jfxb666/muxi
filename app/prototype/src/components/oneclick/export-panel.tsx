@@ -59,7 +59,7 @@ export function ExportPanel(): JSX.Element {
   };
 
   return (
-    <section data-testid="export-panel" className="flex flex-col gap-base">
+    <section data-testid="export-panel" className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base">
       <div className="flex items-center justify-between gap-micro">
         <h3 className="text-body-lg font-semibold text-text-primary">导出</h3>
         <span className="rounded-sm bg-status-success/10 px-micro py-micro text-micro font-medium text-status-success">
