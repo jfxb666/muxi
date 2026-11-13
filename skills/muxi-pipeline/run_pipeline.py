@@ -62,7 +62,7 @@ DEFAULTS = {
     "video_speed": "none",  # T6 轻随机变速:none=关;random=每条时间线 0.99~1.03 随机,只作用正文切段
 }
 OCR_FPS = "2"
-MAX_VALIDATE_ROUNDS = 6
+MAX_VALIDATE_ROUNDS = 13
 STDERR_TAIL_LINES = 200
 
 # 全管线累计进度权重(总和 100)。T20 新增 template 步:权重从 verify 匀出

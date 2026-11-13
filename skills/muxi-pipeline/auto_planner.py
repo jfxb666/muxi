@@ -56,7 +56,7 @@ MAX_END_SLIDES = 5           # 止点向后顺延上限(任务书「最多 5 句
 MAX_START_RETRIES = 3        # 起点 +2s 重试上限
 MAX_OVERLAP_RETRIES = 3      # 重叠回退上限
 MAX_TAIL_SEGMENTS = 12       # 片尾段数探测上限(实现选择,防瞎扫)
-_ADJUST_MAX_ROUND = 5        # 校验修正轮数上限(与 run_pipeline MAX_VALIDATE_ROUNDS 同步)
+_ADJUST_MAX_ROUND = 12       # 校验修正轮数上限(与 run_pipeline MAX_VALIDATE_ROUNDS 同步;密集对话逐句回退实测需 6+ 步)
 _EPS = 1e-6
 
 
@@ -585,6 +585,9 @@ _RE_TOTAL_DELTA = re.compile(r"第(\d+)条\s+成片\s+[\d.]+s\s+<.*?止点需后
 # 未检出人声(止点落在分片边界伪静音/深静音):04 附带下一句建议落点
 _RE_NOVOICE = re.compile(
     r"第(\d+)条\s+止点\s+[\d.]+\s+前\s+[\d.]+s\s+内未检出人声.*?止点建议\s+≥\s+([\d.]+)")
+# 密集对话区自验证失败:04 给不出能过的应取,只给整行后移目标
+_RE_START_SHIFT = re.compile(
+    r"第(\d+)条\s+起点\s+[\d.]+s?\s*位于密集对话区.*?起点需后移至\s*([\d.]+)")
 MIN_TOTAL_MARGIN_S = 0.12   # 下限内缩余量:防 2 位小数舍入吃掉边界(见 search_end)
 
 
@@ -608,6 +611,13 @@ def adjust_after_report(report_text, round_no):
     start_fix, end_fix, end_delta = {}, {}, {}
     for m in _RE_EAT_ONSET.finditer(text):
         start_fix[str(int(m.group(1)))] = float(m.group(2))
+    start_shift = {}
+    for m6 in _RE_START_SHIFT.finditer(text):
+        # 04 自验证失败(密集对话区无干净起点):不再盲给应取,整行后移到 Y 之后
+        # 下一句字幕开口(patch_plan start_shift 语义),单调前进不回退
+        no6 = str(int(m6.group(1)))
+        start_shift[no6] = float(m6.group(2))
+        start_fix.pop(no6, None)
     for m in _RE_END_FIX.finditer(text):
         end_fix[str(int(m.group(1)))] = float(m.group(2))
     for m2 in _RE_SPEAK_CUT.finditer(text):
@@ -634,7 +644,6 @@ def adjust_after_report(report_text, round_no):
             start_fix[no4] = float(m4.group(2))
     # X < Y 的真冲突:取 X 仍超重叠,取 Y 仍吃句首,逐轮互相漂移不收敛
     # (真跑实测 233.39→231.56→229.83)。改为移到 Y 之后的下一句字幕开口
-    start_shift = {}
     for no4, floor in overlap_floor.items():
         x = start_fix.get(no4)
         if isinstance(x, float) and x < floor - 0.01:

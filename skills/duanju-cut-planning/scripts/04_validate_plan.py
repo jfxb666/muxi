@@ -460,7 +460,8 @@ def main():
             gi = groups.index(g)
             nxt = groups[gi + 1] if gi + 1 < len(groups) else None
             gap = r["end"] - g[1]
-            txt = seg_at(r["end"])[2] if segs else ""
+            seg_end = seg_at(r["end"])
+            txt = seg_end[2] if seg_end else ""
             ok = True
             # 句尾语音段被 2.5s 窗口截断(音乐床/长句延续到窗口边):句尾质量无法
             # 确认,降为 warn,避免「修一刀引一刀」死循环
@@ -481,8 +482,14 @@ def main():
                     warn.append("第%s条 止点 %.2f 处于连续语音/音乐床中，句尾暂无法确认（窗口截断）「%s」"
                                 % (r["no"], r["end"], txt))
                 else:
+                    # 应取加 0.02 舍入垫:plan.tsv 是 2 位小数,贴边值(语音结束+pad)
+                    # 会被舍入吃掉静音带(175.89−175.54=0.35→实测 0.345<0.35 闹鬼),
+                    # 与 MIN_TOTAL_MARGIN_S 同理;但不得越过下一句开口判定线
+                    pad_fix = g[1] + args.end_pad + 0.02
+                    if nxt and pad_fix > nxt[0] - 0.05:
+                        pad_fix = g[1] + args.end_pad
                     bad.append("第%s条 止点 %.2f 静音仅 %.2fs < %.2fs（该句语音结束 %.2f，止点应 ≥ %.2f）「%s」"
-                           % (r["no"], r["end"], gap, args.end_pad, g[1], g[1] + args.end_pad, txt))
+                           % (r["no"], r["end"], gap, args.end_pad, g[1], pad_fix, txt))
                     ok = False
             elif gap > args.max_pad:
                 warn.append("第%s条 止点 %.2f 距该句语音结束 %.2fs，留白偏长（建议 %.2f）「%s」"
@@ -507,6 +514,23 @@ def main():
                 "%.2f" % nxt[0] if nxt else "-", txt, "✓" if ok else "✗"))
 
         print("\n【起点对齐】起点须 ≤ 该句开口 +%.2fs（不吃句首），且不落在上一句人声内" % args.start_lead)
+
+        def _start_clean(c):
+            # 建议值自验证:候选起点 c 用同一套判定(跨度锚定+人声开口)预演一遍,
+            # 只给「 applied 后下一轮必过」的应取——密集对话逐句回退实测不单调收敛,
+            # 盲建议会在字幕跨度链上无限回退(451.33→450.06→448.99→…)。
+            f2, rs2 = runs_around(c, 1.8)
+            if f2 is None:
+                return False
+            cur2 = None
+            for s2 in segs:
+                if s2[0] - 0.30 <= c <= s2[1] + 0.30:
+                    cur2 = s2
+            lo2 = cur2[0] if cur2 else c - 0.30
+            for a2, b2 in rs2:
+                if b2 >= lo2 - 0.02:
+                    return c - (a2 - args.start_lead) <= 0.10
+            return True  # 无人声 → warn 路径,不算违规
         print("  %-3s %-9s %-9s %-8s %s" % ("条", "起点", "该句开口", "偏差", "开头台词 / 判定"))
         for r in rows:
             f, rs = runs_around(r["start"], 1.8)
@@ -532,8 +556,25 @@ def main():
             late = r["start"] - (onset - args.start_lead)
             ok = late <= 0.10
             if not ok:
-                bad.append("第%s条 起点 %.2f 吃句首 %.2fs（该句开口 %.2f，应取 %.2f）「%s」"
-                           % (r["no"], r["start"], late, onset, onset - args.start_lead, txt))
+                # 候选 = 窗口内各人声开口 − lead − 0.02 垫,从晚到早取第一个过自验证的
+                # (越晚内容保留越多);全不过 → 密集对话区,交 start_shift 整行后移。
+                cands = []
+                for a2, b2 in rs:
+                    c2 = round(max(a2 - args.start_lead - 0.02, 0.0), 2)
+                    if c2 < r["start"] and c2 not in cands:
+                        cands.append(c2)
+                fix_at = None
+                for c2 in sorted(cands, reverse=True)[:8]:
+                    if _start_clean(c2):
+                        fix_at = c2
+                        break
+                if fix_at is not None:
+                    bad.append("第%s条 起点 %.2f 吃句首 %.2fs（该句开口 %.2f，应取 %.2f）「%s」"
+                               % (r["no"], r["start"], late, onset, fix_at, txt))
+                else:
+                    shift_y = round((cur_s[1] if cur_s else r["start"] - 0.30) + 0.1, 2)
+                    bad.append("第%s条 起点 %.2f 位于密集对话区（回看 1.8s 无干净起点），起点需后移至 %.2f"
+                               % (r["no"], r["start"], shift_y))
             elif onset - r["start"] > 0.60:
                 warn.append("第%s条 起点 %.2f 距该句开口 %.2fs，首帧是静音「%s」"
                             % (r["no"], r["start"], onset - r["start"], txt))
