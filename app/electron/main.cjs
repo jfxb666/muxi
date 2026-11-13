@@ -24,7 +24,7 @@ const REPO_ROOT = app.isPackaged ? path.join(process.resourcesPath, 'app-root') 
 protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { stream: true, supportFetchAPI: true } }]);
 // media:// 白名单根(materialRoot/endingRoot/lastWorkDir/draftOutput + 模板库根),协议与 media-url 共用
 const collectMediaRoots = (config) => { const p = (config && config.paths) || {}; const pl = (config && config.pipeline) || {};
-  return [p.materialRoot, p.endingRoot, pl.lastWorkDir, pl.draftOutput, templateLibraryRoot(REPO_ROOT)].map((r) => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
+  return [p.materialRoot, p.endingRoot, pl.lastWorkDir, pl.draftOutput, templateLibraryRoot(REPO_ROOT), REPO_ROOT ? path.join(REPO_ROOT, 'tools', 'sample-project') : ''].map((r) => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
 };
 let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
