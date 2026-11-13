@@ -200,8 +200,28 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
     combos: list[dict] = []
 
     point_use: dict[str, int] = {}  # 每个开头已用组合数 → 旁白候选池轮换游标
+    dropped_seen: set = set()       # 已计数的多样性淘汰候选(start_id, end_id)
+    dropped_similar = 0
+
+    def _overlaps_chosen(start_ms: float, end_ms: float) -> bool:
+        """时间多样性:候选窗口与任一已选成片重叠(04 口径,分母取较短主片)
+        超过 maxOverlapPct−2%(留规划层句锚漂移余量)则拒绝,防止多条剪同一段内容。"""
+        limit = max(0.0, float(cfg.get("maxOverlapPct", 65.0)) - 2.0)
+        d_new = end_ms - start_ms
+        if d_new <= 0:
+            return True
+        for c in combos:
+            d_old = c["endMs"] - c["startMs"]
+            inter = min(c["endMs"], end_ms) - max(c["startMs"], start_ms)
+            if inter <= 0:
+                continue
+            mn = min(d_old, d_new)
+            if mn > 0 and inter / mn * 100.0 > limit:
+                return True
+        return False
 
     def take(candidates: list[dict], quota: int, bucket_name: str) -> int:
+        nonlocal dropped_similar
         taken = 0
         # 轮转取，保证「每个开头 N 条」与起点分散，不把配额全压在一个高光上
         round_no = 0
@@ -211,26 +231,37 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                 if taken >= quota:
                     break
                 pairs = _pair_for(start, ends, cfg, used_pairs)
-                if round_no < len(pairs):
-                    chosen = pairs[round_no]
-                    used_pairs.add((start["point_id"], chosen["end"]["point_id"]))
-                    use_no = point_use.get(start["point_id"], 0)
-                    point_use[start["point_id"]] = use_no + 1
-                    end = chosen["end"]
-                    combos.append({
-                        "no": len(combos) + 1,
-                        "startMs": int(round(start["start_ms"])),
-                        "endMs": int(round(end["end_ms"])),
-                        "startEpisode": start["episode"],
-                        "endEpisode": end["episode"],
-                        "openType": "highlight",
-                        "endType": "hook" if end.get("type") == "hook" else "highlight_fallback",
-                        "pointId": start["point_id"],
-                        "narration": _narration_of(start, use_no),
-                        "bucket": bucket_name,
-                    })
-                    taken += 1
-                    progressed = True
+                chosen = None
+                for idx in range(round_no, len(pairs)):
+                    cand = pairs[idx]
+                    if _overlaps_chosen(start["start_ms"], cand["end"]["end_ms"]):
+                        key = (start["point_id"], cand["end"]["point_id"])
+                        if key not in dropped_seen:
+                            dropped_seen.add(key)
+                            dropped_similar += 1
+                        continue
+                    chosen = cand
+                    break
+                if chosen is None:
+                    continue
+                used_pairs.add((start["point_id"], chosen["end"]["point_id"]))
+                use_no = point_use.get(start["point_id"], 0)
+                point_use[start["point_id"]] = use_no + 1
+                end = chosen["end"]
+                combos.append({
+                    "no": len(combos) + 1,
+                    "startMs": int(round(start["start_ms"])),
+                    "endMs": int(round(end["end_ms"])),
+                    "startEpisode": start["episode"],
+                    "endEpisode": end["episode"],
+                    "openType": "highlight",
+                    "endType": "hook" if end.get("type") == "hook" else "highlight_fallback",
+                    "pointId": start["point_id"],
+                    "narration": _narration_of(start, use_no),
+                    "bucket": bucket_name,
+                })
+                taken += 1
+                progressed = True
             round_no += 1
             if not progressed:
                 break
@@ -260,6 +291,11 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
             added = take(first_eps, extra_count, "s2")
             if added:
                 warnings.append("第一集额外组合 %d 条（S2）。" % added)
+
+    if dropped_similar:
+        warnings.append(
+            "时间多样性：丢弃 %d 条与已选成片重叠超过 %.0f%% 的候选组合，防止多条剪同一段内容。"
+            % (dropped_similar, max(0.0, float(cfg.get("maxOverlapPct", 65.0)) - 2.0)))
 
     # 规避相似：同起点连续重复时丢弃重复项
     if cfg.get("avoidSimilar") and combos:

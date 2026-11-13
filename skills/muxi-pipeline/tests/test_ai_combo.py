@@ -94,25 +94,62 @@ class ComboPlannerTest(unittest.TestCase):
         self.assertTrue(any("只有" in w for w in r["warnings"]))
 
     def test_narration_candidates_rotate_within_pool(self):
-        """T5:同一开头连出多条时,旁白按候选池轮换,不再三条同文。"""
-        cfg = dict(self.cfg)
-        cfg.update({"customQuantity": 3, "headSharePct": 100, "openPerHead": 3,
-                    "firstEpisodeExtra": 0, "avoidSimilar": False})
+        """T5:同一开头连出多条时,旁白按候选池轮换,不再三条同文。
+
+        时间多样性约束(回归#4)落地后,同一开头的多条窗口互相重叠恒为
+        100%,默认只出一条;轮换游标语义保留在 _narration_of 的 use_no 上,
+        作为该约束被放宽时的防线,此处直接单测游标循环。"""
+        hp = make_points(1)[0]
+        self.assertEqual(combo_planner._narration_of(hp, 0), "开场一")
+        self.assertEqual(combo_planner._narration_of(hp, 1), "开场二")
+        self.assertEqual(combo_planner._narration_of(hp, 2), "开场三")
+        self.assertEqual(combo_planner._narration_of(hp, 3), "开场一")
+
+    def test_same_start_yields_single_combo_by_default(self):
+        """同一开头的多条候选窗口互相重叠≈100%,默认多样性下只出一条。"""
         single_hp = make_points(1)[0]
-        # 五个止点,与起点间隔 150-190s,全部落在 120-300s 窗口内
-        # (轮换取对按过滤后列表索引,止点留足冗余保证凑满 3 条)
         hooks = []
-        for k, extra in enumerate((150000, 160000, 170000, 180000, 190000), start=1):
-            hooks.append({"point_id": "hk_t%d" % k, "episode": 2, "sub_index": 100 + k,
+        for k, extra in enumerate((150000, 160000, 170000), start=1):
+            hooks.append({"point_id": "hk_s%d" % k, "episode": 2, "sub_index": 200 + k,
                           "start_ms": single_hp["start_ms"] + extra - 20000,
                           "end_ms": single_hp["start_ms"] + extra,
                           "type": "hook", "score": 0.8, "description": "钩子%d" % k,
                           "content": "", "tag": "", "end_point_reason": "测试",
                           "hook_type": ""})
+        cfg = dict(self.cfg, customQuantity=3, headSharePct=100, openPerHead=3)
         r = combo_planner.build_combos(cfg, [single_hp] + hooks)
-        self.assertEqual(r["total"], 3)
-        narrations = [c["narration"] for c in r["combos"]]
-        self.assertEqual(narrations, ["开场一", "开场二", "开场三"])
+        self.assertEqual(r["total"], 1)
+        self.assertTrue(any("多样性" in w for w in r["warnings"]))
+
+    def test_window_diversity_rejects_overlapping_candidates(self):
+        """P0:多条成片不得剪同一段内容(回归#4:600–720s 打包 3–4 条短段)。"""
+        cfg = dict(self.cfg, customQuantity=6, headSharePct=0,
+                   headRangeEpisodes=40, openPerHead=2)
+        points = []
+        for ep, base_s in enumerate((600, 640, 680), start=1):
+            points.append({"point_id": "hp_c%d" % ep, "episode": ep,
+                           "start_ms": base_s * 1000, "end_ms": (base_s + 30) * 1000,
+                           "type": "highlight", "score": 0.9, "description": "高光%d" % ep,
+                           "content": "", "tag": "", "narration_candidates": [],
+                           "assigned_narration": ""})
+            points.append({"point_id": "hk_c%d" % ep, "episode": ep,
+                           "start_ms": (base_s + 140) * 1000,
+                           "end_ms": (base_s + 160) * 1000,
+                           "type": "hook", "score": 0.9, "description": "钩子%d" % ep,
+                           "content": "", "tag": "", "end_point_reason": "测试",
+                           "hook_type": ""})
+        r = combo_planner.build_combos(cfg, points)
+        combos = r["combos"]
+        self.assertLess(len(combos), 6)
+        for i in range(len(combos)):
+            for j in range(i + 1, len(combos)):
+                a, b = combos[i], combos[j]
+                inter = min(a["endMs"], b["endMs"]) - max(a["startMs"], b["startMs"])
+                if inter <= 0:
+                    continue
+                mn = min(a["endMs"] - a["startMs"], b["endMs"] - b["startMs"])
+                self.assertLessEqual(inter / mn * 100.0, 65.0)
+        self.assertTrue(any("多样性" in w for w in r["warnings"]))
 
     def test_empty_points_returns_actionable_warning(self):
         r = combo_planner.build_combos(self.cfg, [])
