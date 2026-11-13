@@ -55,9 +55,14 @@ def derive_crop(w, h):
     """按 1080x1920 校准等比派生字幕带:全宽、高≈13.5%、y=62.5%。
 
     (1080,1920) → "1080:260:0:1200",与历史默认逐位一致;小图自动收敛不越界。
+    横屏(w>h)素材字幕贴画面底部(实测 1920x1080 台词带 y≈82%-91%h),
+    y=62.5% 会裁到中部空带导致 OCR 全空 → 横屏改取 y=80%h,带高不变。
     """
     ch = max(1, min(int(round(h * 260 / 1920)), h))
-    cy = max(0, min(int(round(h * 1200 / 1920)), h - ch))
+    if w > h:
+        cy = max(0, min(int(round(h * 0.80)), h - ch))
+    else:
+        cy = max(0, min(int(round(h * 1200 / 1920)), h - ch))
     return "%d:%d:0:%d" % (w, ch, cy)
 
 
