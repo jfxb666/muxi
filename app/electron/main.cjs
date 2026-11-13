@@ -15,6 +15,8 @@ const { registerPipelineRoutes } = require('./lib/ipc/pipeline-routes.cjs');
 const { registerMediaProtocol } = require('./lib/ipc/media-protocol-handler.cjs');
 const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/template-routes.cjs');
 const { registerDialogRoutes } = require('./lib/ipc/dialog-routes.cjs');
+const { registerProjectLibraryRoutes } = require('./lib/ipc/project-library-routes.cjs');
+const { ProjectRegistry } = require('./lib/project-registry.cjs');
 
 const APP_NAME = '幕析';
 // userData 按 Muxi 落盘:%APPDATA%/Muxi(2026-11-08 更名幕析,配置目录全新,不迁移旧数据)
@@ -29,11 +31,19 @@ const collectMediaRoots = (config) => { const p = (config && config.paths) || {}
 };
 let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
+let registry = null; // 工程注册表(惰性初始化)
 let windowSaver = null;
 let currentSender = null; // 产线进度发往的 sender(pipeline-run 时记录)
 let lastEnvReport = null; // 启动后台体检结果:窗口还没就绪时先存着,加载完再推
 const getStore = () => (store || (store = new ConfigStore(app.getPath('userData'))));
-const workDirOf = () => getStore().get().pipeline?.lastWorkDir || path.join(app.getPath('userData'), 'pipeline', 'current');
+const getRegistry = () => (registry || (registry = new ProjectRegistry({ dir: app.getPath('userData') })));
+/** 当前工程工作目录；没有打开工程时回退旧的全局 lastWorkDir，兼容历史配置。 */
+const workDirOf = () => {
+  const reg = getRegistry();
+  const current = reg.current();
+  if (current) return reg.workDir(current.id);
+  return getStore().get().pipeline?.lastWorkDir || path.join(app.getPath('userData'), 'pipeline', 'current');
+};
 
 const createWindow = () => {
   const defaults = getStore().get().window || {};
@@ -123,6 +133,11 @@ const registerIpc = () => {
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
   registerProjectRoutes({ ...shared, resolvePythonPath });
+  registerProjectLibraryRoutes({
+    ipcMain, getStore, repoRoot: REPO_ROOT, registry: getRegistry(),
+    resolvePythonPath,
+    sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
+  });
   registerTemplateRoutes({ ipcMain, dialog, repoRoot: REPO_ROOT });
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });

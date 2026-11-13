@@ -88,6 +88,15 @@ contextBridge.exposeInMainWorld('desktop', {
     overrides === undefined ? undefined : { overrides },
   ),
   llmTest: (payload) => ipcRenderer.invoke('desktop:llm-test', payload),
+  /** 工程库（PRD F1） */
+  projectList: () => ipcRenderer.invoke('desktop:project-list'),
+  projectCurrent: () => ipcRenderer.invoke('desktop:project-current'),
+  projectCreate: (payload) => ipcRenderer.invoke('desktop:project-create', payload),
+  projectOpen: (payload) => ipcRenderer.invoke('desktop:project-open', payload),
+  projectUpdate: (payload) => ipcRenderer.invoke('desktop:project-update', payload),
+  /** 素材分析流水线：探测 → OCR → 合并台词表 */
+  analysisRun: () => ipcRenderer.invoke('desktop:analysis-run'),
+  analysisCancel: () => ipcRenderer.invoke('desktop:analysis-cancel'),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
   getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
   setLlmKey: (key) => ipcRenderer.invoke('desktop:llm-key-set', key),

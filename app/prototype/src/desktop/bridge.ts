@@ -551,6 +551,39 @@ export interface SampleFramesResult {
   frames: SampleFrame[];
 }
 
+/** 工程库条目（PRD F1） */
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  sourceDir: string;
+  stage: number;
+  canvas: { width: number; height: number } | null;
+  rightsConfirmedAt: string | null;
+  lastOpenedAt?: string;
+  updatedAt?: string;
+  workDir: string;
+}
+
+export interface ProjectListResult {
+  currentId: string | null;
+  projects: ProjectSummary[];
+}
+
+export interface ProjectCommandResult {
+  ok: boolean;
+  project: ProjectSummary | null;
+  error?: string;
+}
+
+/** 分析流水线（probe→ocr→merge）结果；aiAnalyze 在其之后跑高光识别 */
+export interface AnalysisRunResult {
+  ok: boolean;
+  canceled?: boolean;
+  reason: string;
+  points: AiPoint[];
+  workDir?: string;
+}
+
 export interface DesktopBridge {
   platform: string;
   initialConfig: DesktopConfig | null;
@@ -631,6 +664,20 @@ export interface DesktopBridge {
   setLlmKey(key: string): Promise<{ ok: boolean; masked: string; error?: string }>;
   /** 真实连接测试：拉取端点 /models 列表并核对模型名 */
   llmTest(payload?: { baseUrl?: string; modelId?: string }): Promise<LlmTestResult>;
+  /** 工程库：列出全部工程与当前选中 */
+  projectList(): Promise<ProjectListResult>;
+  /** 当前打开工程；未打开返回 null */
+  projectCurrent(): Promise<ProjectSummary | null>;
+  /** 新建工程（按素材目录哈希落独立工作目录） */
+  projectCreate(payload: { sourceDir: string; title?: string }): Promise<ProjectCommandResult>;
+  /** 打开已有工程，后续点级/产物读写作用于该工程 */
+  projectOpen(payload: { projectId: string }): Promise<ProjectCommandResult>;
+  /** 更新工程元数据（标题/阶段/画布/版权确认时间） */
+  projectUpdate(payload: { projectId: string; patch: Pick<ProjectSummary, 'title' | 'stage' | 'canvas' | 'rightsConfirmedAt'> }): Promise<ProjectCommandResult>;
+  /** 跑素材分析：探测 → OCR → 合并台词表（subs_abs.tsv） */
+  analysisRun(): Promise<AnalysisRunResult>;
+  /** 取消当前分析任务 */
+  analysisCancel(): Promise<boolean>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */
   sampleFrames(opts?: { count?: number }): Promise<SampleFramesResult>;
 }

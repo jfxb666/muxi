@@ -93,8 +93,19 @@ export function MaterialGrid() {
       return;
     }
     // 空态文案承诺:文件名自动填充为剧名
-    const name = target.split(/[\\/]/).filter(Boolean).pop() || target;
-    useOneclickStore.getState().loadProject(target, name);
+    let name = target.split(/[\\/]/).filter(Boolean).pop() || target;
+    let dir = target;
+    // 工程作用域:目录在主进程注册表落独立工作目录;同一目录重复导入复用同一工程
+    if (desktop.projectCreate) {
+      const created = await desktop.projectCreate({ sourceDir: target, title: name });
+      if (!created.ok || !created.project) {
+        setToast(created.error || '工程创建失败');
+        return;
+      }
+      dir = created.project.sourceDir;
+      name = created.project.title;
+    }
+    useOneclickStore.getState().loadProject(dir, name);
   };
 
   const chooseFolder = async () => {
@@ -153,6 +164,14 @@ export function MaterialGrid() {
     if (!desktop?.aiAnalyze || s.analyzing || !s.materialDir || s.demoId) return;
     s.setAnalyzing(true);
     try {
+      // 首启闭环:缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 高光识别
+      if (desktop.analysisRun && needsSubtitles) {
+        const analysis = await desktop.analysisRun();
+        if (!analysis.ok) {
+          setToast(analysis.reason || '素材分析失败');
+          return;
+        }
+      }
       const result = (await desktop.aiAnalyze()) as AiAnalyzeBatches;
       useOneclickStore.getState().setAnalyzeResult(result);
       // 分析完成后刷新网格,新增点数与「已分析」状态即时可见
