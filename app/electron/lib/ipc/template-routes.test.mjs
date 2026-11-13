@@ -128,6 +128,10 @@ test('template-delete:库内视频删除,库外/库内非视频拒绝', async ()
     mkdirSync(tailDir, { recursive: true });
     const video = path.join(tailDir, 'x.mp4');
     writeFileSync(video, 'x');
+    const thumbDir = path.join(tailDir, 'thumb');
+    mkdirSync(thumbDir, { recursive: true });
+    const thumb = path.join(thumbDir, 'x.png');
+    writeFileSync(thumb, 'x');
     const outside = path.join(s.repoRoot, 'outside.mp4');
     writeFileSync(outside, 'x');
 
@@ -138,6 +142,7 @@ test('template-delete:库内视频删除,库外/库内非视频拒绝', async ()
     const delVideo = await s.call('desktop:template-delete', video);
     assert.equal(delVideo.ok, true);
     assert.equal(existsSync(video), false);
+    assert.equal(existsSync(thumb), false, '删除模板应顺带清理孤儿缩略图');
 
     const junk = path.join(tailDir, 'readme.txt');
     writeFileSync(junk, 'x');

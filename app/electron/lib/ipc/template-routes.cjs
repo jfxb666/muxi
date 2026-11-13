@@ -133,6 +133,12 @@ const registerTemplateRoutes = ({ ipcMain, dialog, repoRoot, runFfmpeg = default
     } catch (error) {
       return { ok: false, error: String((error && error.message) || error) };
     }
+    // 顺带清理孤儿缩略图;失败不阻断删除本体(与导入侧 E-1304 同口径)
+    try {
+      fs.rmSync(thumbPathFor(resolved), { force: true });
+    } catch {
+      // 忽略:缩略图清理失败不影响模板删除结果
+    }
     return { ok: true };
   });
 };

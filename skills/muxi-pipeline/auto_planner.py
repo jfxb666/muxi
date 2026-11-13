@@ -742,6 +742,12 @@ def resolve_templates(spec, warnings):
     字段原逻辑;spec 未给数组时不产出池键,T4 单模板行为不变。
     """
     out = {}
+
+    def _warn_once(msg):
+        # 同一缺失文件在池里重复出现/两池同名时只报一次(评审 Minor)
+        if msg not in warnings:
+            warnings.append(msg)
+
     for key, label in (("head_template", "片头模板"), ("tail_template", "片尾模板")):
         pool_key = key + "s"
         raw_pool = spec.get(pool_key)
@@ -753,7 +759,7 @@ def resolve_templates(spec, warnings):
                 if val and os.path.isfile(val):
                     kept.append(val)
                 elif val:
-                    warnings.append(f"{label}文件不存在,已忽略: {val}")
+                    _warn_once(f"{label}文件不存在,已忽略: {val}")
         if kept:
             out[pool_key] = kept
             out[key] = kept[0]
@@ -766,7 +772,7 @@ def resolve_templates(spec, warnings):
         else:
             out[key] = ""
             if val:
-                warnings.append(f"{label}文件不存在,已忽略: {val}")
+                _warn_once(f"{label}文件不存在,已忽略: {val}")
     return out
 
 
