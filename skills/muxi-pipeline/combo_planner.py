@@ -21,6 +21,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 # CLI 直跑（没经过主进程）时的兜底默认值；正式链路以 work/project.json 为准
@@ -353,8 +354,17 @@ def main(argv=None) -> int:
 
     estimate = {k: result[k] for k in
                 ("total", "available", "head_quota", "tail_quota", "warnings", "combos")}
-    with open(work / "combo_estimate.json", "w", encoding="utf-8") as fp:
-        json.dump(estimate, fp, ensure_ascii=False, indent=2)
+    # 原子写:同目录临时文件写完后 os.replace,并发读者不会撞见半写文件
+    fd, tmp_path = tempfile.mkstemp(dir=str(work), prefix=".combo_estimate-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            json.dump(estimate, fp, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, work / "combo_estimate.json")
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
     if args.plan:
         with open(work / "combo_plan.json", "w", encoding="utf-8") as fp:
             json.dump({

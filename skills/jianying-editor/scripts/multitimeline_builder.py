@@ -30,9 +30,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import multitimeline_core as core  # noqa: E402
 
 
+def row_clips(spec, row):
+    """本行实际片段:先按行号轮换模板池(与 build_timeline 同口径),再展开。"""
+    core.apply_template_rotation(spec, row)
+    return core.build_clips(spec, row)
+
+
 def estimate_row_seconds(spec, row):
     total = 0.0
-    for clip in core.build_clips(spec, row):
+    for clip in row_clips(spec, row):
         if clip.get("whole"):
             total += core.material_duration_s(clip["path"])
         else:
@@ -54,7 +60,7 @@ def print_plan(spec, rows_expected):
     print("| # | 起始 | 结束 | 片尾 | 预计时长 | 段数 |")
     print("|---|---|---|---|---|---|")
     for row, exp in zip(spec["rows"], rows_expected):
-        n_clips = len(core.build_clips(spec, row))
+        n_clips = len(row_clips(spec, row))
         print(f"| {int(row['idx']):02d} | {row['start']['file']}+{row['start'].get('at_s', 0)}s "
               f"| {row['end']['file']}+{row['end'].get('at_s', 0)}s | {row.get('ending')} "
               f"| {exp}s / {fmt_hms(exp)} | {n_clips} |")
@@ -66,7 +72,7 @@ def print_plan(spec, rows_expected):
 def cmd_plan(spec, args):
     missing = []
     for row in spec["rows"]:
-        for clip in core.build_clips(spec, row):
+        for clip in row_clips(spec, row):
             if not os.path.exists(clip["path"]):
                 missing.append(clip["path"])
     missing = sorted(set(missing))
@@ -99,6 +105,7 @@ def cmd_build(spec, args):
         os.rename(draft_dir, bak)
         print(f"[backup] 旧草稿 -> {bak}")
 
+    # 无 expected_s 的 spec:基线用轮换后的实际模板估时,verify 同口径;有则一律尊重原值
     rows_expected = [r.get("expected_s") or estimate_row_seconds(spec, r) for r in spec["rows"]]
     for row, exp in zip(spec["rows"], rows_expected):
         row["expected_s"] = exp

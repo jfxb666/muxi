@@ -3,7 +3,8 @@
 
 覆盖:
   - auto_planner.resolve_templates:存在透传 / 缺失降级 warning / 空串不使用;
-  - multitimeline_core.build_clips:head_template 贴最前、tail_template 贴最末、缺失报错。
+  - multitimeline_core.build_clips:head_template 贴最前、tail_template 贴最末、缺失报错;
+  - multitimeline_builder.estimate_row_seconds:池轮换进预估,与 build 同口径。
 """
 import os
 import sys
@@ -14,11 +15,13 @@ from unittest import mock
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PKG = os.path.dirname(_HERE)
 _JY_SCRIPTS = os.path.normpath(os.path.join(_PKG, os.pardir, "jianying-editor", "scripts"))
+# 全套运行时早先模块经 jy_wrapper/setup_env 会把 JY_SKILL_ROOT(部署副本)插到
+# sys.path 前列,故这里必须无条件前置本仓路径,否则会 import 到过期部署版 builder。
 for _p in (_PKG, _JY_SCRIPTS, os.path.join(_JY_SCRIPTS, "vendor")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+    sys.path.insert(0, _p)
 
 import auto_planner  # noqa: E402
+import multitimeline_builder  # noqa: E402
 from core import multitimeline_core as core  # noqa: E402
 
 
@@ -172,6 +175,55 @@ class TemplateRotationTest(unittest.TestCase):
         core.apply_template_rotation(spec, {"idx": 5})
         self.assertEqual(spec["head_template"], "h0")
         self.assertEqual(spec["tail_template"], "t0")
+
+
+class EstimateRotationTest(unittest.TestCase):
+    """评审 Major:预估必须先经 apply_template_rotation,与 build 实际模板同口径。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.h1 = os.path.join(self.tmp, "h1.mp4")
+        self.h2 = os.path.join(self.tmp, "h2.mp4")
+        self.t1 = os.path.join(self.tmp, "t1.mp4")
+        self.t2 = os.path.join(self.tmp, "t2.mp4")
+        for f in (self.h1, self.h2, self.t1, self.t2,
+                  os.path.join(self.tmp, "1.mp4"), os.path.join(self.tmp, "2.mp4")):
+            _touch(f)
+        # 只打桩素材时长:模板池 5s/10s、3s/7s,池内差 > 0 才能暴露「恒用 pool[0]」
+        durs = {self.h1: 5.0, self.h2: 10.0, self.t1: 3.0, self.t2: 7.0}
+        p = mock.patch.object(core, "material_duration_s", lambda path: durs.get(path, 90.0))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _spec(self, head, tail):
+        return {
+            "source_dir": self.tmp, "ending_dir": self.tmp,
+            "source_pattern": "{n}.mp4", "ending_pattern": "{n}.mp4",
+            "head_template": head, "tail_template": tail,
+            "head_templates": [] if head else [self.h1, self.h2],
+            "tail_templates": [] if tail else [self.t1, self.t2],
+        }
+
+    def _row(self, idx):
+        return {"idx": idx, "start": {"file": 1, "at_s": 0.0},
+                "end": {"file": 2, "at_s": 10.0}, "ending": 1}
+
+    def test_estimate_matches_build_template_for_row(self):
+        """池开启时按行号轮换:idx=1 用 pool[1],与显式单值模板的参考 spec 同值。"""
+        row1 = multitimeline_builder.estimate_row_seconds(self._spec("", ""), self._row(1))
+        ref = multitimeline_builder.estimate_row_seconds(
+            self._spec(self.h2, self.t2), self._row(1))
+        old = multitimeline_builder.estimate_row_seconds(
+            self._spec(self.h1, self.t1), self._row(1))
+        self.assertEqual(row1, ref)
+        self.assertNotEqual(row1, old)
+
+    def test_estimate_two_rows_use_different_pool_entries(self):
+        """连续两行各用各的模板,池内时长差必须进入预估。"""
+        spec = self._spec("", "")
+        est1 = multitimeline_builder.estimate_row_seconds(spec, self._row(1))
+        est2 = multitimeline_builder.estimate_row_seconds(spec, self._row(2))
+        self.assertEqual(est2 - est1, 5.0 + 3.0 - 10.0 - 7.0)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -62,6 +63,21 @@ class OverrideTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out["total"], 1)
         self.assertEqual(self.cfg_path.read_text(encoding="utf-8"), self.before)
+
+    def test_estimate_write_is_atomic(self):
+        """评审 Major:combo_estimate.json 必须原子写——写失败旧文件原样保留,不留 .tmp。"""
+        code, out = self.estimate({})
+        self.assertEqual(code, 0)
+        before = (self.work / "combo_estimate.json").read_text(encoding="utf-8")
+        self.assertEqual([p.name for p in self.work.iterdir()
+                          if p.name.startswith(".combo_estimate-")], [])
+        with mock.patch.object(combo_planner.json, "dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.estimate({})
+        self.assertEqual(
+            (self.work / "combo_estimate.json").read_text(encoding="utf-8"), before)
+        self.assertEqual([p.name for p in self.work.iterdir()
+                          if p.name.startswith(".combo_estimate-")], [])
 
     def test_unknown_key_ignored_and_warned(self):
         code, out = self.estimate({"evilKey": 999})
