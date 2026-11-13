@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const { decodeMediaUrl, isAllowedMediaPath, guessContentTypeFromPath } = require('../media-protocol.cjs');
 
 /**
  * media:// 协议 handler(须在 app.ready 后调用;URL 契约见 lib/media-protocol.cjs 文件头)。
