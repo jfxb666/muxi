@@ -15,7 +15,7 @@ import {
   Film,
   Library,
 } from 'lucide-react';
-import { desktop, type DesktopTemplateFile } from '../prototype/src/desktop/bridge';
+import { desktop, type DesktopTemplateFile, type UpdateState } from '../prototype/src/desktop/bridge';
 import { confirmDialog } from '../prototype/src/core/native-dialog';
 import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
 
@@ -58,7 +58,7 @@ export function SettingsDrawer({
   onSetRoleModel = () => {},
   workbench = false,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<'key' | 'dir' | 'template' | 'ending' | 'base' | 'models' | 'roles'>(workbench ? 'key' : 'base');
+  const [activeTab, setActiveTab] = useState<'key' | 'dir' | 'template' | 'ending' | 'update' | 'base' | 'models' | 'roles'>(workbench ? 'key' : 'base');
   const [localNotice, setLocalNotice] = useState('');
   const [modelConfigs, setModelConfigs] = useState<
     { id: string; name: string; tag: string; state: 'ok' | 'idle'; statusText: string }[]
@@ -165,6 +165,18 @@ export function SettingsDrawer({
                 <Library className="w-3.5 h-3.5" />
                 4. 片尾库
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('update')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'update'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                5. 软件更新
+              </button>
             </div>
           ) : (
             <div className="flex border-b border-border-subtle bg-surface-base/50 px-base pt-micro gap-base">
@@ -213,6 +225,7 @@ export function SettingsDrawer({
             {workbench && activeTab === 'dir' && <WorkbenchDirPanel />}
             {workbench && activeTab === 'template' && <WorkbenchTemplatePanel />}
             {workbench && activeTab === 'ending' && <EndingLibraryPanel />}
+            {workbench && activeTab === 'update' && <WorkbenchUpdatePanel />}
             {!workbench && (
             <>
             {/* Partition 1: Base */}
@@ -493,6 +506,180 @@ export function SettingsDrawer({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** 工作台设置 · 软件更新面板（PRD 12.3）：检查/下载/安装 + 自动检查开关 + GitHub Token（private 仓库需要） */
+function WorkbenchUpdatePanel() {
+  const [state, setState] = useState<UpdateState | null>(null);
+  const [autoCheck, setAutoCheck] = useState(true);
+  const [tokenMasked, setTokenMasked] = useState('');
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [tokenNotice, setTokenNotice] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState<'check' | 'download' | 'install' | ''>('');
+
+  React.useEffect(() => {
+    if (!desktop) return;
+    void desktop.updateState().then(setState);
+    void desktop.updateConfigGet().then((config) => setAutoCheck(config.autoCheck));
+    void desktop.getGithubTokenMasked().then((token) => setTokenMasked(token.masked));
+    return desktop.onUpdateStatus((s) => setState(s));
+  }, []);
+
+  const runCheck = async () => {
+    if (!desktop) return;
+    setBusy('check');
+    setNotice('');
+    const result = await desktop.updateCheck();
+    setState(result.state);
+    setBusy('');
+  };
+
+  const runDownload = async () => {
+    if (!desktop) return;
+    setBusy('download');
+    setNotice('');
+    const result = await desktop.updateDownload();
+    if (result.state) setState(result.state);
+    if (!result.ok) setNotice(result.reason || '下载未完成');
+    setBusy('');
+  };
+
+  const runInstall = async () => {
+    if (!desktop) return;
+    setBusy('install');
+    setNotice('');
+    const result = await desktop.updateInstall();
+    if (!result.ok) {
+      setNotice(result.reason || '安装未启动');
+      setBusy('');
+    }
+    // ok 时主进程拉起安装器并退出，无需恢复状态
+  };
+
+  const saveToken = async () => {
+    if (!desktop) return;
+    const trimmed = tokenDraft.trim();
+    if (!trimmed) {
+      setTokenNotice('Token 是空的，没法保存。');
+      return;
+    }
+    const saved = await desktop.setGithubToken(trimmed);
+    if (saved.ok) {
+      const masked = await desktop.getGithubTokenMasked();
+      setTokenMasked(masked.masked);
+      setTokenDraft('');
+      setTokenNotice('Token 已保存（只留在这台电脑上）。');
+    } else {
+      setTokenNotice(saved.error || 'Token 没保存上，请重试。');
+    }
+  };
+
+  const toggleAutoCheck = async () => {
+    if (!desktop) return;
+    const saved = await desktop.updateConfigSet({ autoCheck: !autoCheck });
+    setAutoCheck(saved.autoCheck);
+  };
+
+  if (!desktop) {
+    return <p className="text-caption text-text-muted">未接桌面壳：自动更新需在桌面端（Electron）里使用。</p>;
+  }
+
+  const downloading = state?.state === 'downloading' || busy === 'download';
+  const ghostBtn =
+    'rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50';
+
+  return (
+    <div className="space-y-base">
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">当前版本</label>
+        <div className="flex items-center gap-tight">
+          <span className="rounded-sm border border-border-subtle bg-surface-base px-snug py-micro text-caption font-mono text-text-primary">
+            v{state?.currentVersion || '…'}
+          </span>
+          {state?.state === 'latest' && <span className="text-micro text-text-muted">已是最新</span>}
+          {state?.state === 'available' && (
+            <span className="text-micro font-medium text-brand-primary">可更新到 v{state.latestVersion}</span>
+          )}
+        </div>
+        {state?.state === 'available' && (
+          <p className="text-micro text-text-secondary mt-micro">
+            发现新版本 v{state.latestVersion}。
+            {state.releaseUrl && (
+              <>
+                {' '}详情见
+                <a href={state.releaseUrl} target="_blank" rel="noreferrer" className="mx-micro text-brand-primary underline">release 页</a>。
+              </>
+            )}
+          </p>
+        )}
+        {state?.state === 'error' && <p className="text-micro text-text-secondary mt-micro">检查失败：{state.message}</p>}
+        <div className="flex gap-tight mt-micro">
+          <button type="button" disabled={busy !== ''} onClick={() => void runCheck()} className={ghostBtn}>
+            {busy === 'check' ? '检查中…' : '检查更新'}
+          </button>
+          {state?.state === 'available' && (
+            <button type="button" disabled={busy !== ''} onClick={() => void runDownload()} className={ghostBtn}>
+              {busy === 'download' ? '下载中…' : '下载新版本'}
+            </button>
+          )}
+          {state?.state === 'downloaded' && (
+            <button
+              type="button"
+              disabled={busy !== ''}
+              onClick={() => void runInstall()}
+              className="rounded-sm bg-brand-primary px-snug py-micro text-caption font-semibold text-text-inverse hover:opacity-90 transition-opacity disabled:opacity-50"
+            >
+              {busy === 'install' ? '启动安装…' : '安装并重启'}
+            </button>
+          )}
+        </div>
+        {downloading && (
+          <div className="mt-micro">
+            <div className="h-1.5 w-full overflow-hidden rounded-full border border-border-subtle bg-surface-base">
+              <div className="h-full bg-brand-primary transition-all" style={{ width: `${state?.percent ?? 0}%` }} />
+            </div>
+            <p className="text-micro text-text-muted mt-micro">下载中 {state?.percent ?? 0}%</p>
+          </div>
+        )}
+        {state?.state === 'downloaded' && (
+          <p className="text-micro text-text-secondary mt-micro">安装包已就绪：{state.downloadedFile}</p>
+        )}
+        {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+      </div>
+
+      <div>
+        <label className="flex cursor-pointer select-none items-center gap-micro">
+          <input type="checkbox" checked={autoCheck} onChange={() => void toggleAutoCheck()} className="accent-brand-primary" />
+          <span className="text-caption text-text-secondary">启动时自动检查更新（静默，不打扰）</span>
+        </label>
+      </div>
+
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">GitHub Token（检查/下载更新用）</label>
+        <input
+          type="text"
+          readOnly
+          value={tokenMasked || '（未设置）'}
+          className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
+        />
+        <p className="text-micro text-text-muted mt-micro">仓库是私有的：检查与下载更新需要 Token；只存主进程独立加密文件，不进 config/日志。</p>
+        <div className="flex gap-tight mt-micro">
+          <input
+            type="password"
+            value={tokenDraft}
+            onChange={(e) => setTokenDraft(e.target.value)}
+            placeholder="粘贴新的 GitHub Token"
+            className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
+          />
+          <button type="button" onClick={() => void saveToken()} className={ghostBtn}>
+            保存
+          </button>
+        </div>
+        {tokenNotice && <p className="text-micro text-text-secondary mt-micro">{tokenNotice}</p>}
+      </div>
+    </div>
   );
 }
 
