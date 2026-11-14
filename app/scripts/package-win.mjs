@@ -98,6 +98,47 @@ if (!existsSync(builderCli)) {
   process.exit(1);
 }
 
+/** 从 electron 缓存 zip 解出一份完整 dist(pnpm 安装只留壳,electron.exe 在 zip 里)。 */
+function extractElectronFromCache(version) {
+  const cacheRoot = path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local'), 'electron', 'Cache');
+  if (!existsSync(cacheRoot)) return null;
+  const zipName = 'electron-v' + version + '-win32-x64.zip';
+  for (const entry of readdirSync(cacheRoot)) {
+    const zipPath = path.join(cacheRoot, entry, zipName);
+    if (!existsSync(zipPath)) continue;
+    console.log('[package-win] 从缓存解压 Electron ' + version + ': ' + zipPath);
+    rmSync(ELECTRON_DIST_CACHE, { recursive: true, force: true });
+    mkdirSync(ELECTRON_DIST_CACHE, { recursive: true });
+    // PowerShell Expand-Archive 保留 zip 内顶层目录结构(electron-v33.4.11/…),解到临时再搬一层
+    const tmpExtract = ELECTRON_DIST_CACHE + '.tmp';
+    rmSync(tmpExtract, { recursive: true, force: true });
+    mkdirSync(tmpExtract, { recursive: true });
+    const ps = spawnSync('powershell', [
+      '-NoProfile', '-Command',
+      'Expand-Archive -LiteralPath "' + zipPath + '" -DestinationPath "' + tmpExtract + '" -Force',
+    ], { stdio: 'inherit', shell: false });
+    if (ps.status !== 0) {
+      console.error('[package-win] ⚠ 缓存解压失败(退出码 ' + ps.status + ')');
+      rmSync(tmpExtract, { recursive: true, force: true });
+      return null;
+    }
+    // zip 里可能是顶层目录包着一层,把内容搬到 ELECTRON_DIST_CACHE 根
+    const inner = readdirSync(tmpExtract);
+    const sourceDir = inner.length === 1 && statSync(path.join(tmpExtract, inner[0])).isDirectory()
+      ? path.join(tmpExtract, inner[0])
+      : tmpExtract;
+    cpSync(sourceDir, ELECTRON_DIST_CACHE, { recursive: true, dereference: true });
+    rmSync(tmpExtract, { recursive: true, force: true });
+    // 默认路径会删这两项,electronDist 分支不会,所以在副本里删掉。
+    rmSync(path.join(ELECTRON_DIST_CACHE, 'resources', 'default_app.asar'), { force: true });
+    rmSync(path.join(ELECTRON_DIST_CACHE, 'version'), { force: true });
+    writeFileSync(ELECTRON_DIST_MARKER, version, 'utf8');
+    console.log('[package-win] 已解压 Electron 就绪(来自缓存 zip)');
+    return ELECTRON_DIST_CACHE;
+  }
+  return null;
+}
+
 /** 准备一份已解压的 Electron 目录喂给 electronDist,绕开 win-unpacked.tmp→rename 的 EPERM。 */
 function prepareElectronDist() {
   if (!existsSync(ELECTRON_DIST_SRC) || !existsSync(ELECTRON_PKG)) return null;
@@ -108,6 +149,10 @@ function prepareElectronDist() {
     console.log('[package-win] 复用已解压的 Electron ' + version + ':' + ELECTRON_DIST_CACHE);
     return ELECTRON_DIST_CACHE;
   }
+  // pnpm 安装的 electron 包 dist 里只有壳(LICENSES),electron.exe 在下载缓存 zip 里 —— 先试缓存
+  console.log('[package-win] node_modules 内无完整 Electron(缺 electron.exe),尝试本地缓存 zip');
+  const fromCache = extractElectronFromCache(version);
+  if (fromCache) return fromCache;
   console.log('[package-win] 复制一份已解压的 Electron ' + version + ' → ' + ELECTRON_DIST_CACHE);
   rmSync(ELECTRON_DIST_CACHE, { recursive: true, force: true });
   mkdirSync(ELECTRON_DIST_CACHE, { recursive: true });
