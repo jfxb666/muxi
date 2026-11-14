@@ -37,16 +37,19 @@ let mainWindow = null;
 let store = null; // 惰性初始化,见 getStore()
 let registry = null; // 工程注册表(惰性初始化)
 let logger = null;
-let secretStore = null;
+const secretStores = new Map(); // 密钥域缓存：llm / github 各自独立加密文件
 let windowSaver = null;
 let currentSender = null; // 产线进度发往的 sender(pipeline-run 时记录)
 let lastEnvReport = null; // 启动后台体检结果:窗口还没就绪时先存着,加载完再推
 const getStore = () => (store || (store = new ConfigStore(app.getPath('userData'))));
 const getRegistry = () => (registry || (registry = new ProjectRegistry({ dir: app.getPath('userData') })));
 const getLogger = () => (logger || (logger = new Logger({ dir: app.getPath('userData') })));
-const getSecretStore = () => (secretStore || (secretStore = new SecretStore({
-  dir: app.getPath('userData'), safeStorage,
-})));
+const getSecretStore = (name = 'llm') => {
+  if (!secretStores.has(name)) {
+    secretStores.set(name, new SecretStore({ dir: app.getPath('userData'), safeStorage, name }));
+  }
+  return secretStores.get(name);
+};
 /** 当前工程工作目录；没有打开工程时回退旧全局 lastWorkDir，兼容历史配置。 */
 const workDirOf = () => {
   const reg = getRegistry();
@@ -169,7 +172,13 @@ if (!gotLock) {
     getLogger().info('app ready', { version: app.getVersion(), packaged: app.isPackaged, encryption: getSecretStore().encryptionAvailable() });
     registerMediaProtocol({ protocol, net, getConfig: () => getStore().get(), collectMediaRoots });
     registerIpc();
-    const updateService = createUpdateService({ app, logger: getLogger(), ipcMain });
+    const updateService = createUpdateService({
+      app, logger: getLogger(), ipcMain,
+      getMainWindow: () => mainWindow,
+      getStore,
+      getGithubToken: () => getSecretStore('github').read(),
+      setGithubToken: (value) => getSecretStore('github').write(value),
+    });
     createWindow();
     void updateService.checkOnStartup();
     runStartupEnvCheck(); // 不 await:首屏先出,体检结果异步推
