@@ -24,12 +24,14 @@ class SecretStore {
    * @param {object} opts
    * @param {string} opts.dir - userData 目录
    * @param {{isEncryptionAvailable: () => boolean, encryptString: (s: string) => Buffer, decryptString: (b: Buffer) => string}} [opts.safeStorage]
+   * @param {string} [opts.name] - 密钥域：llm(默认,兼容历史文件名 llm-secrets.*) / github 等各自独立文件
    */
-  constructor({ dir, safeStorage } = {}) {
+  constructor({ dir, safeStorage, name = 'llm' } = {}) {
     if (!dir) throw new Error('SecretStore: dir 必填');
     this.dir = dir;
-    this.encFile = path.join(dir, 'llm-secrets.enc');
-    this.legacyFile = path.join(dir, 'llm-secrets.json');
+    const base = name === 'llm' ? 'llm-secrets' : `${name}-secrets`;
+    this.encFile = path.join(dir, `${base}.enc`);
+    this.legacyFile = path.join(dir, `${base}.json`);
     this.safeStorage = safeStorage || null;
   }
 
