@@ -605,6 +605,19 @@ export interface PreviewResolveResult {
   segments?: PreviewSegment[];
 }
 
+/** 自动更新状态（update-service.cjs publicState 的镜像） */
+export interface UpdateState {
+  state: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
+  message: string;
+  percent?: number;
+  busy?: string;
+  at?: number;
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseUrl: string | null;
+  downloadedFile: string | null;
+}
+
 export interface DesktopBridge {
   platform: string;
   initialConfig: DesktopConfig | null;
@@ -660,6 +673,18 @@ export interface DesktopBridge {
   showConfirm(options: { message: string; title?: string }): Promise<boolean>;
   /** 原生提示框:单"确定"按钮(替代 window.alert) */
   showAlert(options: { message: string; title?: string; detail?: string }): Promise<boolean>;
+
+  /** 自动更新（PRD 12.3）：检查/下载/安装与状态订阅 */
+  updateCheck(): Promise<{ ok: boolean; state: UpdateState }>;
+  updateDownload(): Promise<{ ok: boolean; reason?: string; file?: string; state?: UpdateState }>;
+  updateInstall(): Promise<{ ok: boolean; reason?: string }>;
+  updateState(): Promise<UpdateState>;
+  updateConfigGet(): Promise<{ autoCheck: boolean }>;
+  updateConfigSet(patch: { autoCheck: boolean }): Promise<{ ok: boolean; autoCheck: boolean }>;
+  getGithubTokenMasked(): Promise<{ masked: string }>;
+  setGithubToken(token: string): Promise<{ ok: boolean; error?: string }>;
+  onUpdateStatus(callback: (state: UpdateState) => void): () => void;
+
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;
