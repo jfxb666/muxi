@@ -84,8 +84,8 @@ if (!SKIP_RENDER) {
     process.exit(1);
   }
 } else {
-  if (!existsSync(path.join(ROOT, 'prototype', 'dist', 'import.html'))) {
-    console.error('[package-win] --skip-render 但 prototype/dist/import.html 不存在,终止');
+  if (!existsSync(path.join(ROOT, 'prototype', 'dist', 'desktop.html'))) {
+    console.error('[package-win] --skip-render 但 prototype/dist/desktop.html 不存在,终止');
     process.exit(1);
   }
   console.log('[package-win] ⚠ --skip-render:复用现有 prototype/dist');
