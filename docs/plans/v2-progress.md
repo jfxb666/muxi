@@ -4,7 +4,7 @@
 ## 状态板
 ### W1 体验止血 + 流水线骨架
 - [x] W1.1 全局 Toast 统一
-- [ ] W1.2 PipelineBanner 产线状态带
+- [x] W1.2 PipelineBanner 产线状态带
 - [ ] W1.3 项目库行式重构（E1）
 - [ ] W1.4 右栏决策面板 + 打点质量面板（E4）
 - [ ] W1.5 EmptyState 空态统一
@@ -48,3 +48,4 @@
 | 时间 | 任务 | 验证 | commit |
 |---|---|---|---|
 | 2026-11-15 | W1.1 全局 Toast 统一 | store 6 测试（3s 自动出队/上限 3/去重/tone 默认）+ 全套 196 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 对比度 10.78:1、error 红边/success 绿边/底部居中 max3 堆叠；deep-ocean 自适应深蓝底正常）；9 处自制 toast 全部并入统一通道 | 133d3f8 |
+| 2026-11-15 | W1.2 PipelineBanner 产线状态带 | selector 7 测试（空工程全 blocked/analyzing active/points done/runPhase done/失败标记/targetStage 焦点）+ 全套 203 pass；typecheck 0 err；产线 31 OK；实机走查双主题（active 6.91:1 / blocked 7.03:1）、空工程 blocked 分支、done/active 可点 disabled 正确；u-breath 呼吸点 reduced-motion 降级常亮 | b8f1baf |
