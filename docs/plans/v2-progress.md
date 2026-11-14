@@ -47,4 +47,4 @@
 ## 记录
 | 时间 | 任务 | 验证 | commit |
 |---|---|---|---|
-| 2026-11-15 | W1.1 全局 Toast 统一 | store 6 测试（3s 自动出队/上限 3/去重/tone 默认）+ 全套 196 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 对比度 10.78:1、error 红边/success 绿边/底部居中 max3 堆叠；deep-ocean 自适应深蓝底正常）；9 处自制 toast 全部并入统一通道 | （见 commit） |
+| 2026-11-15 | W1.1 全局 Toast 统一 | store 6 测试（3s 自动出队/上限 3/去重/tone 默认）+ 全套 196 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 对比度 10.78:1、error 红边/success 绿边/底部居中 max3 堆叠；deep-ocean 自适应深蓝底正常）；9 处自制 toast 全部并入统一通道 | 133d3f8 |
