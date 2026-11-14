@@ -18,7 +18,7 @@ import {
 import { fmtTime } from '../video-preview';
 
 const NAV_BTN =
-  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40';
+  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
 
 export function PointDetail() {
   const points = useOneclickStore((s) => s.points);
@@ -124,14 +124,17 @@ export function PointDetail() {
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg u-toast-in">
       {toast}
     </div>
   ) : null;
 
   if (!selected) {
     return (
-      <div className="flex flex-col gap-snug" data-testid="point-detail-empty">
+      <div
+        className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base"
+        data-testid="point-detail-empty"
+      >
         <p className="text-caption text-text-muted">
           在时间轴上选择一个打点,这里显示并编辑它的旁白与详情。
         </p>
@@ -151,7 +154,7 @@ export function PointDetail() {
             className={`rounded-sm px-micro py-[1px] text-micro font-semibold ${
               selected.type === 'highlight'
                 ? 'bg-brand-primary/15 text-brand-primary'
-                : 'bg-violet-500/15 text-violet-400'
+                : 'bg-type-hook/15 text-type-hook'
             }`}
           >
             {selected.type === 'highlight' ? '高光' : '钩子'}
@@ -215,7 +218,7 @@ export function PointDetail() {
           data-testid="cycle-narration"
           onClick={() => cycleOne(1)}
           disabled={candidates.length === 0}
-          className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           换一句
           {candidates.length === 0 ? '' : ` ${candidateIndex + 1}/${candidates.length}`}
@@ -231,7 +234,7 @@ export function PointDetail() {
         onBlur={commitDraft}
         rows={3}
         placeholder={narrMode ? '改写本句旁白(失焦提交)' : '补充描述(失焦提交)'}
-        className="w-full resize-y rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+        className="w-full resize-y rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
       />
 
       {selected.end_point_reason ? (

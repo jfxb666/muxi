@@ -65,7 +65,7 @@ export function DraftPreview({ hasEnding = false }: DraftPreviewProps): JSX.Elem
             <span
               className={
                 label.startsWith('正片')
-                  ? 'rounded-sm bg-brand-primary/10 px-micro py-micro text-micro font-medium text-brand-primary'
+                  ? 'rounded-sm border border-border-subtle bg-surface-elevated px-micro py-micro text-micro font-medium text-text-primary'
                   : 'rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary'
               }
             >

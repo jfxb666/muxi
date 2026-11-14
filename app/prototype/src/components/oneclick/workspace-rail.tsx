@@ -106,7 +106,7 @@ function ComboRows() {
                 E{combo.startEpisode}–E{combo.endEpisode}
               </span>
               <span className="shrink-0 text-micro text-text-muted u-num">
-                {((combo.endMs - combo.startMs) / 1000).toFixed(1)}s
+                {fmtMMSS((combo.endMs - combo.startMs) / 1000)}
               </span>
             </button>
           </li>

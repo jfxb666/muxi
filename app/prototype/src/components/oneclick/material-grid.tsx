@@ -200,7 +200,7 @@ export function MaterialGrid() {
   });
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg u-toast-in">
       {toast}
     </div>
   ) : null;
@@ -213,8 +213,8 @@ export function MaterialGrid() {
       >
         <div className="flex items-center justify-between gap-snug">
           <h2 className="text-h3 font-semibold text-text-primary">第一步 · 导入素材</h2>
-          <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-primary" />
+          <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro font-medium text-text-secondary">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-text-muted" />
             待导入
           </span>
         </div>
@@ -231,9 +231,9 @@ export function MaterialGrid() {
         >
           <span
             aria-hidden="true"
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-primary/10"
+            className="flex h-14 w-14 items-center justify-center rounded-full border border-border-subtle bg-surface-elevated"
           >
-            <FolderOpen className="h-7 w-7 text-brand-primary" />
+            <FolderOpen className="h-7 w-7 text-text-secondary" />
           </span>
           <div className="flex flex-col gap-micro">
             <p className="text-body-lg font-semibold text-text-primary">把素材文件夹拖到这里</p>
@@ -244,7 +244,7 @@ export function MaterialGrid() {
           <button
             type="button"
             onClick={() => void chooseFolder()}
-            className="inline-flex items-center justify-center gap-tight rounded-md bg-brand-primary px-base py-snug text-body-sm font-semibold text-text-inverse transition-opacity hover:opacity-90"
+            className="ui-btn ui-btn--primary ui-btn--lg u-press u-focus"
           >
             <FolderOpen aria-hidden="true" className="h-4 w-4" />
             选择文件夹
@@ -259,12 +259,12 @@ export function MaterialGrid() {
               if (event.key === 'Enter') void importDir(pathInput);
             }}
             placeholder="或粘贴素材目录路径,如 D:\原素材\当你抬头时\"
-            className="min-w-0 flex-1 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
           />
           <button
             type="button"
             onClick={() => void importDir(pathInput)}
-            className="rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-brand-primary hover:text-brand-primary"
+            className="rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary"
           >
             导入
           </button>
@@ -276,12 +276,12 @@ export function MaterialGrid() {
               key={demo.id}
               type="button"
               onClick={() => startDemo(demo)}
-              className="group flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-left transition-colors hover:border-brand-primary/60 hover:bg-brand-primary/5"
+              className="group flex items-center justify-between gap-snug rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-left transition-colors hover:border-border-strong hover:bg-surface-elevated"
             >
               <span className="flex items-center gap-snug">
                 <span
                   aria-hidden="true"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-raised text-micro font-semibold text-text-muted transition-colors group-hover:bg-brand-primary group-hover:text-text-inverse"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-raised text-micro font-semibold text-text-muted transition-colors group-hover:bg-surface-elevated group-hover:text-text-primary"
                 >
                   {index + 1}
                 </span>
@@ -348,7 +348,7 @@ export function MaterialGrid() {
           </p>
           <div className="grid grid-cols-2 gap-snug sm:grid-cols-3 lg:grid-cols-4">
             {rows.map((row) => {
-              // v5:封面色相条(8 色轮)+ 徽章双编码(实心=高光 / 斜纹=钩子)+ 直书文字兜底
+              // v5:封面色相条(8 色轮)+ 徽章计数(高光=琥珀 / 钩子=type-hook 语义紫)+ 直书文字兜底
               const hue = episodeHue(row.episode);
               return (
                 <div
@@ -368,7 +368,7 @@ export function MaterialGrid() {
                       s.setStage(2);
                     }
                   }}
-                  className="flex cursor-pointer flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug transition-colors hover:border-brand-primary"
+                  className="u-card-hover flex cursor-pointer flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug"
                 >
                   <span
                     aria-hidden="true"
@@ -384,13 +384,7 @@ export function MaterialGrid() {
                       <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
                         高光 {row.highlightCount}
                       </span>
-                      <span
-                        className="rounded-sm px-micro text-micro text-violet-600"
-                        style={{
-                          backgroundImage:
-                            'repeating-linear-gradient(45deg, rgba(139,92,246,0.30) 0 4px, transparent 4px 8px)',
-                        }}
-                      >
+                      <span className="rounded-sm bg-type-hook/15 px-micro text-micro text-type-hook">
                         钩子 {row.hookCount}
                       </span>
                     </div>
@@ -401,9 +395,7 @@ export function MaterialGrid() {
               );
             })}
           </div>
-          <p className="text-micro text-text-muted">
-            高光开头 · 结尾钩子 · 实心徽章=高光 / 斜纹徽章=钩子 · 点卡片进入该集打点
-          </p>
+          <p className="text-micro text-text-muted">点卡片进入该集打点；徽章计数 = 已识别的高光 / 钩子数量</p>
         </>
       )}
       {isDemo ? (
@@ -416,7 +408,7 @@ export function MaterialGrid() {
             type="button"
             onClick={() => void runAnalyze()}
             disabled={analyzing}
-            className="inline-flex items-center justify-center gap-tight rounded-md bg-brand-primary px-snug py-tight text-body-sm font-semibold text-text-inverse transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ui-btn ui-btn--primary ui-btn--md w-full u-press u-focus"
           >
             {analyzing ? (
               <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />

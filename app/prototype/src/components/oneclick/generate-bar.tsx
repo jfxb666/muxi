@@ -1,4 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
+import { Check, TriangleAlert } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { composeSelectionToSpec, stageFromProgress } from '../../utils/oneclick-compose';
@@ -149,7 +150,7 @@ export function GenerateBar(): JSX.Element {
           data-testid="generate-start"
           onClick={() => void startRun()}
           disabled={disabled}
-          className="rounded-md bg-brand-primary px-snug py-tight text-body-sm font-semibold text-text-inverse hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="ui-btn ui-btn--primary ui-btn--md w-full u-press u-focus"
         >
           合成并导出草稿
         </button>
@@ -177,8 +178,9 @@ export function GenerateBar(): JSX.Element {
             data-testid="generate-result"
             className="flex flex-col gap-micro rounded-md border border-border-subtle bg-surface-raised p-tight"
           >
-            <p className="text-caption font-medium text-status-success">
-              ✓ 已生成{runResult.timelines ? ` ${runResult.timelines}` : ''}条剪映草稿
+            <p className="flex items-center gap-micro text-caption font-medium text-status-success">
+              <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              已生成{runResult.timelines ? ` ${runResult.timelines}` : ''}条剪映草稿
             </p>
             {runResult.draftPath ? (
               <div className="flex items-center justify-between gap-micro">
@@ -189,7 +191,7 @@ export function GenerateBar(): JSX.Element {
                   onClick={() => {
                     if (desktop && runResult.draftPath) void desktop.openPath(runResult.draftPath);
                   }}
-                  className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary"
+                  className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-caption font-medium text-text-primary hover:border-border-strong hover:text-text-primary"
                 >
                   打开目录
                 </button>
@@ -198,8 +200,9 @@ export function GenerateBar(): JSX.Element {
             {warnings.length > 0 ? (
               <div className="flex flex-col gap-micro">
                 {warnings.map((warning, index) => (
-                  <p key={`${index}`} className="text-micro text-status-warning">
-                    ⚠ {warning}
+                  <p key={`ok-${index}`} className="flex items-start gap-micro text-micro text-status-warning">
+                    <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
+                    <span>{warning}</span>
                   </p>
                 ))}
               </div>
@@ -228,8 +231,9 @@ export function GenerateBar(): JSX.Element {
             {warnings.length > 0 ? (
               <div className="flex flex-col gap-micro">
                 {warnings.map((warning, index) => (
-                  <p key={`${index}`} className="text-micro text-status-warning">
-                    ⚠ {warning}
+                  <p key={`err-${index}`} className="flex items-start gap-micro text-micro text-status-warning">
+                    <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
+                    <span>{warning}</span>
                   </p>
                 ))}
               </div>
@@ -239,7 +243,7 @@ export function GenerateBar(): JSX.Element {
       ) : null}
 
       {toast ? (
-        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg u-toast-in">
           {toast}
         </div>
       ) : null}

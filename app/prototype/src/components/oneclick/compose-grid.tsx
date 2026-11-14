@@ -51,15 +51,13 @@ const SORTS: { value: ComposeSort; label: string }[] = [
 ];
 
 function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
+  // openType 恒为 'highlight',不再重复展示;只保留结尾类型差异
   return (
     <div className="flex flex-wrap gap-micro">
-      <span className="rounded-sm bg-status-warning/10 px-micro py-micro text-micro font-medium text-status-warning">
-        高光开头
-      </span>
       <span
         className={
           item.endType === 'hook'
-            ? 'rounded-sm bg-brand-primary/10 px-micro py-micro text-micro font-medium text-brand-primary'
+            ? 'rounded-sm border border-border-strong bg-surface-elevated px-micro py-micro text-micro font-medium text-text-primary'
             : 'rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary'
         }
       >
@@ -84,7 +82,7 @@ const listViewNames = (): string[] => {
 };
 
 const TOOLBTN =
-  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
+  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
 
 /** 阶段 3 勾选网格:预估组合逐条勾选 + v5 视图工具行 */
 export function ComposeGrid(): JSX.Element | null {
@@ -263,8 +261,8 @@ export function ComposeGrid(): JSX.Element | null {
     <section data-testid="compose-grid" className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
       <div className="flex items-center justify-between gap-snug">
         <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
-        <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
-          {combos.length} 条组合
+        <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro text-text-secondary">
+          <span className="u-num font-medium text-text-primary">{combos.length}</span> 条组合
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-snug">
@@ -273,7 +271,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setComposeSearch(event.target.value)}
           data-testid="compose-search"
           placeholder="搜索序号 / 分集 / 旁白"
-          className="w-44 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+          className="w-44 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
         />
         <div className="flex overflow-hidden rounded-md border border-border-subtle" role="group" aria-label="结尾类型筛选">
           {FILTERS.map((filter) => (
@@ -286,7 +284,7 @@ export function ComposeGrid(): JSX.Element | null {
               className={`px-snug py-tight text-caption font-medium transition-colors ${
                 composeFilter === filter.value
                   ? 'bg-brand-primary text-text-inverse'
-                  : 'bg-surface-raised text-text-secondary hover:text-brand-primary'
+                  : 'bg-surface-raised text-text-secondary hover:text-text-primary'
               }`}
             >
               {filter.label}
@@ -298,7 +296,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setComposeSort(event.target.value as ComposeSort)}
           data-testid="compose-sort"
           aria-label="排序方式"
-          className="rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
+          className="rounded-md border border-border-control bg-surface-raised px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
         >
           {SORTS.map((sort) => (
             <option key={sort.value} value={sort.value}>
@@ -344,7 +342,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setViewNameInput(event.target.value)}
           data-testid="compose-view-name"
           placeholder="视图名称"
-          className="w-28 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+          className="w-28 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
         />
         <button type="button" data-testid="compose-view-save" onClick={saveView} disabled={!viewNameInput.trim()} className={TOOLBTN}>
           存视图
@@ -355,7 +353,7 @@ export function ComposeGrid(): JSX.Element | null {
             className="flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-caption text-text-secondary"
             data-testid={`compose-view-chip-${name}`}
           >
-            <button type="button" onClick={() => applyView(name)} className="font-medium hover:text-brand-primary">
+            <button type="button" onClick={() => applyView(name)} className="font-medium hover:text-text-primary">
               {name}
             </button>
             <button

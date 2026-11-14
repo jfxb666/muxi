@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { namingPreviews } from '../../utils/oneclick-compose';
@@ -80,7 +81,6 @@ export function ExportPanel(): JSX.Element {
         <p className="text-micro text-text-muted">
           明文草稿落本地草稿库,打开剪映继续精剪;不经过任何云服务器,零额度消耗。
         </p>
-        <p className="text-micro text-text-muted">{MP4_ANSWER}</p>
       </div>
 
       <div className="flex flex-col gap-micro">
@@ -96,7 +96,7 @@ export function ExportPanel(): JSX.Element {
             data-testid="export-open-draft-dir"
             onClick={openDraftDir}
             disabled={!draftOutput || !desktop}
-            className="shrink-0 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
             打开目录
           </button>
@@ -115,7 +115,7 @@ export function ExportPanel(): JSX.Element {
           maxLength={EXPORT_NAME_MAX}
           placeholder={projectName || '未命名作品'}
           onChange={(event) => setExportName(event.target.value)}
-          className="min-w-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
+          className="min-w-0 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
         />
         <div className="flex flex-wrap items-center gap-micro">
           {NAMING_TOKENS.map((token) => (
@@ -124,7 +124,7 @@ export function ExportPanel(): JSX.Element {
               type="button"
               data-testid={`naming-token-${token}`}
               onClick={() => setExportName(clampExportName(`${exportName}{${token}}`))}
-              className="rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary hover:border-brand-primary hover:text-brand-primary"
+              className="rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary hover:border-border-strong hover:text-text-primary"
             >
               {token}
             </button>
@@ -154,8 +154,9 @@ export function ExportPanel(): JSX.Element {
           ))}
         </div>
         {!nameDedupe && duplicate ? (
-          <p className="text-micro text-status-warning">
-            ⚠ 未开启自动去重,样例同名,实际出片可能相互覆盖。
+          <p className="flex items-start gap-micro text-micro text-status-warning">
+            <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
+            <span>未开启自动去重,样例同名,实际出片可能相互覆盖。</span>
           </p>
         ) : null}
       </div>
@@ -176,8 +177,9 @@ export function ExportPanel(): JSX.Element {
         <div data-testid="export-warnings" className="flex flex-col gap-micro">
           <span className="text-caption text-text-secondary">警告</span>
           {estimate.warnings.map((warning, index) => (
-            <p key={`${index}`} className="text-micro text-status-warning">
-              ⚠ {warning}
+            <p key={`${index}`} className="flex items-start gap-micro text-micro text-status-warning">
+              <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
+              <span>{warning}</span>
             </p>
           ))}
         </div>

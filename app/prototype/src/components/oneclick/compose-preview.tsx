@@ -5,12 +5,12 @@
  * - 原片不可读时给出明确原因，不放占位图冒充预览。
  */
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Play, Square } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 
 const TOOLBTN =
-  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50';
 
 interface Clip {
   url: string;
@@ -184,7 +184,7 @@ export function ComposePreview() {
       ) : null}
       <div className="flex flex-wrap items-center gap-tight">
         <button type="button" className={TOOLBTN} onClick={() => void resolve('full')} disabled={loading || !target}>
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
           播完整条
         </button>
         <button type="button" className={TOOLBTN} onClick={() => void resolve('head5')} disabled={loading || !target}>
@@ -194,7 +194,6 @@ export function ComposePreview() {
           只看结尾 5 秒
         </button>
         <button type="button" className={TOOLBTN} onClick={() => setPlaying(false)} disabled={!playing}>
-          <Square className="h-4 w-4" />
           停止
         </button>
       </div>

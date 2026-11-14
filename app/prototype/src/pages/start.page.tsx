@@ -1,68 +1,88 @@
 /**
  * 项目库（PRD 5.5）：唯一的主入口。
- * - 卡片来自主进程 ProjectRegistry 的真实工程列表，不再用 localStorage 造项目；
- * - 新建 = 选素材目录 → projectCreate（目录哈希落独立工作目录）→ 进工作台阶段 1；
- * - 打开 = projectOpen（切主进程当前工程）→ 回填工作台标识 → 回到上次阶段。
+ * - 一部剧一个工程，列表一行一条：这部剧是什么 / 到哪一步 / 能不能进去；
+ * - 封面退回成静态缩略块，不再逐卡解码首帧（避免 N 次 IPC 与 N 个视频解码器）；
+ * - 新建 = 选素材目录 → projectCreate；打开 = projectOpen 成功后才写状态（见 openProjectToWorkspace）。
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { FolderOpen, Loader2, Plus, RefreshCw } from 'lucide-react';
-import { SettingsDrawer } from '@components/settings-drawer';
+import { ChevronRight, FolderOpen, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
-import { DesktopTopbar } from '../components/desktop-topbar';
 
 const STAGE_LABEL: Record<number, string> = { 1: '素材', 2: '打点', 3: '成片' };
+const STAGE_TONE: Record<number, string> = {
+  1: 'text-text-secondary',
+  2: 'text-brand-primary',
+  3: 'text-status-success',
+};
 
-/** 项目封面缓存：同一目录只解析一次首集，避免卡片重复拉 IPC */
+const canvasText = (project: ProjectSummary) =>
+  project.canvas ? `${project.canvas.width}×${project.canvas.height}` : '画布未探测';
+
+const openedText = (project: ProjectSummary) =>
+  project.lastOpenedAt ? `上次打开 ${project.lastOpenedAt.slice(0, 10)}` : '还没打开过';
+
+/**
+ * 封面取图：每个素材目录只解析一次（缓存 '' 表示取不到）。
+ * 串行执行 —— 以前是每张卡并发 listEpisodes + mediaUrl，十部剧就是十几次 IPC 同时打主进程。
+ */
 const coverCache = new Map<string, string>();
+let coverChain: Promise<unknown> = Promise.resolve();
+const enqueueCover = (task: () => Promise<void>) => {
+  coverChain = coverChain.then(task).catch(() => undefined);
+  return coverChain;
+};
 
-function ProjectCover({ project }: { project: ProjectSummary }) {
-  const [url, setUrl] = useState('');
-  const [failed, setFailed] = useState(false);
+function ProjectThumb({ project }: { project: ProjectSummary }) {
+  const cached = coverCache.get(project.sourceDir) ?? '';
+  const [url, setUrl] = useState(cached);
+  const [ready, setReady] = useState(false);
+  const monogram = project.title.trim().slice(0, 1) || '幕';
 
   useEffect(() => {
     let alive = true;
-    const key = project.sourceDir;
-    if (coverCache.has(key)) {
-      setUrl(coverCache.get(key) || '');
+    if (coverCache.has(project.sourceDir)) {
+      const hit = coverCache.get(project.sourceDir) || '';
+      if (hit) setUrl(hit);
       return () => {
         alive = false;
       };
     }
-    void (async () => {
+    void enqueueCover(async () => {
+      if (coverCache.has(project.sourceDir)) {
+        const hit = coverCache.get(project.sourceDir) || '';
+        if (alive && hit) setUrl(hit);
+        return;
+      }
+      let resolved = '';
       try {
         const api = desktop;
-        if (!api) {
-          if (alive) setFailed(true);
-          return;
+        const listed = await api?.listEpisodes?.(project.sourceDir);
+        if (listed?.ok && listed.episodes.length > 0) {
+          const media = await api?.mediaUrl(listed.episodes[0].path);
+          if (media?.ok && media.url) resolved = media.url;
         }
-        const listed = await api.listEpisodes?.(project.sourceDir);
-        if (!alive || !listed?.ok || listed.episodes.length === 0) {
-          if (alive) setFailed(true);
-          return;
-        }
-        const media = await api.mediaUrl(listed.episodes[0].path);
-        if (!alive) return;
-        if (!media.ok || !media.url) {
-          setFailed(true);
-          return;
-        }
-        coverCache.set(key, media.url);
-        setUrl(media.url);
       } catch {
-        if (alive) setFailed(true);
+        resolved = '';
       }
-    })();
+      coverCache.set(project.sourceDir, resolved);
+      if (alive && resolved) setUrl(resolved);
+    });
     return () => {
       alive = false;
     };
   }, [project.sourceDir]);
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-elevated">
+    <span
+      aria-hidden="true"
+      className="relative flex h-[54px] w-[96px] shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border-subtle bg-[radial-gradient(circle_at_30%_20%,hsl(20_10%_24%),hsl(20_10%_12%))] text-body-lg font-semibold text-text-secondary"
+    >
+      {/* 字标先占位，首帧解出来后淡入盖住；取不到图也不会留下破图 */}
+      <span className={ready ? 'opacity-0' : 'opacity-100'}>{monogram}</span>
       {url ? (
         <video
           src={url}
@@ -72,32 +92,46 @@ function ProjectCover({ project }: { project: ProjectSummary }) {
           onLoadedMetadata={(event) => {
             event.currentTarget.currentTime = 0.2;
           }}
-          className="h-full w-full object-cover"
+          onSeeked={() => setReady(true)}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
+            ready ? 'opacity-100' : 'opacity-0'
+          }`}
         />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_30%_20%,hsl(20_10%_24%),hsl(20_10%_12%))]">
-          <span className="text-h1 font-semibold tracking-tight text-text-muted/70 u-num">
-            {failed ? '—' : project.canvas ? `${project.canvas.width}×${project.canvas.height}` : 'MUXI'}
-          </span>
-        </div>
-      )}
-      <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
-      <span className="absolute left-snug top-snug rounded-full border border-white/15 bg-black/45 px-snug py-micro text-micro font-medium text-white/90">
-        {STAGE_LABEL[project.stage] || '素材'}
-      </span>
-    </div>
+      ) : null}
+    </span>
   );
 }
 
-const openProjectToWorkspace = async (project: ProjectSummary) => {
+const openProjectToWorkspace = async (
+  project: ProjectSummary
+): Promise<{ ok: boolean; error?: string }> => {
   const opened = await desktop?.projectOpen({ projectId: project.id });
+  // 打开失败必须停在这里：以前吞掉结果继续写状态，工作台显示的是"上一次的工程"
+  if (opened && !opened.ok) {
+    return { ok: false, error: opened.error || '打开工程失败' };
+  }
   const target = opened?.project ?? project;
   const store = useOneclickStore.getState();
-  store.loadProject(target.sourceDir, target.title);
-  const stage = (Math.min(3, Math.max(1, Number(target.stage) || 1)) as OneclickStage);
-  store.setStage(stage);
+  // 只应用一次：先进工作台，再由页面按 store 状态渲染，避免外壳与页面各推一次来回跳阶段
   navigateTo('oneclick');
+  store.loadProject(target.sourceDir, target.title);
+  const stage = Math.min(3, Math.max(1, Number(target.stage) || 1)) as OneclickStage;
+  store.setStage(stage);
+  return { ok: true };
 };
+
+function SkeletonRow() {
+  return (
+    <div className="flex items-center gap-base px-base py-snug" aria-hidden="true">
+      <div className="ui-skeleton h-10 w-[72px] shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-tight">
+        <div className="ui-skeleton h-4 w-40" />
+        <div className="ui-skeleton h-3 w-56" />
+      </div>
+      <div className="ui-skeleton h-3 w-12" />
+    </div>
+  );
+}
 
 export default function StartPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -105,7 +139,6 @@ export default function StartPage() {
   const [busy, setBusy] = useState<'create' | 'refresh' | ''>('');
   const [toast, setToast] = useState('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const openOnboarding = useOnboardingStore((s) => s.open);
 
   const refresh = useCallback(async () => {
@@ -151,43 +184,56 @@ export default function StartPage() {
         setToast(created.error || '创建工程失败');
         return;
       }
-      await openProjectToWorkspace(created.project);
+      const opened = await openProjectToWorkspace(created.project);
+      if (!opened.ok) setToast(opened.error || '打开工程失败');
     } finally {
       setBusy('');
     }
   };
 
   const resume = async (project: ProjectSummary) => {
-    await openProjectToWorkspace(project);
+    const opened = await openProjectToWorkspace(project);
+    if (!opened.ok) setToast(opened.error || '打开工程失败');
+  };
+
+  const openSample = async () => {
+    if (!appInfo?.sampleDir) return;
+    const created = await desktop?.projectCreate({ sourceDir: appInfo.sampleDir, title: '示例工程' });
+    if (!created?.ok || !created.project) {
+      setToast(created?.error || '打开示例工程失败');
+      return;
+    }
+    const opened = await openProjectToWorkspace(created.project);
+    if (!opened.ok) setToast(opened.error || '打开示例工程失败');
   };
 
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
-      <DesktopTopbar current="start" onOpenSettings={() => setSettingsOpen(true)} />
+      {/* 顶栏与设置抽屉由外壳 desktop/index.tsx 统一挂载，页面内不再重复挂 */}
       <main className="layout-safe flex flex-col gap-loose px-base py-loose">
         <div className="flex flex-wrap items-end justify-between gap-base">
-          <div className="flex flex-col gap-micro">
-            <p className="text-caption font-medium tracking-wide text-brand-primary">MUXI · 短剧切片工作台</p>
+          <div className="flex flex-col gap-tight">
             <h1 className="text-title font-semibold text-text-primary">项目库</h1>
             <p className="max-w-[62ch] text-body-sm text-text-secondary">
-              一部剧一个工程。素材、打点、参数、草稿全部留在本机，切剧不会串数据。
+              一部剧一个工程。素材、打点、参数、草稿都留在本机，切剧不会串数据。
             </p>
           </div>
-          <div className="flex items-center gap-snug">
+          <div className="flex items-center gap-tight">
             <button
               type="button"
               onClick={() => void refresh()}
               disabled={busy === 'refresh'}
-              className="inline-flex items-center gap-tight rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm text-text-secondary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50"
+              className="inline-flex items-center gap-tight rounded-md px-snug py-tight text-body-sm text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50 u-focus"
+              title="重新读取本机工程列表"
             >
-              {busy === 'refresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              刷新
+              <RefreshCw className={`h-4 w-4 ${busy === 'refresh' ? 'animate-spin' : ''}`} />
+              {busy === 'refresh' ? '读取中' : '刷新'}
             </button>
             <button
               type="button"
               onClick={() => void createProject()}
               disabled={busy === 'create'}
-              className="inline-flex items-center gap-tight rounded-md bg-brand-primary px-base py-tight text-body-sm font-semibold text-text-inverse transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="ui-btn ui-btn--secondary ui-btn--md u-press u-focus"
             >
               {busy === 'create' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               新建项目
@@ -196,103 +242,109 @@ export default function StartPage() {
         </div>
 
         {loading ? (
-          <div className="rounded-lg border border-border-subtle bg-surface-raised p-loose text-caption text-text-muted">
-            正在读取本机工程…
-          </div>
+          <section
+            className="flex flex-col divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface-raised"
+            aria-label="正在读取工程"
+          >
+            <SkeletonRow />
+            <SkeletonRow />
+            <SkeletonRow />
+          </section>
         ) : projects.length === 0 ? (
-          <section className="flex max-w-[720px] flex-col items-start gap-snug rounded-lg border border-border-subtle bg-surface-raised p-loose">
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-primary/10">
-              <FolderOpen className="h-6 w-6 text-brand-primary" />
-            </span>
-            <h2 className="text-h3 font-semibold text-text-primary">还没有工程</h2>
-            <p className="text-body-sm leading-relaxed text-text-secondary">
-              新建后会得到一个独立工作目录；同一部剧再次打开会复用同一个工程，不会重复占空间。
-            </p>
-            <button
-              type="button"
-              onClick={() => void createProject()}
-              className="mt-tight inline-flex items-center gap-tight rounded-md bg-brand-primary px-base py-tight text-body-sm font-semibold text-text-inverse hover:opacity-90"
+          <section
+            className="flex min-h-[calc(100vh-240px)] flex-col items-center justify-center gap-snug py-section-y text-center"
+            aria-label="空工程库"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-14 w-14 items-center justify-center rounded-lg border border-border-subtle bg-surface-elevated"
             >
-              <Plus className="h-4 w-4" />
-              选择素材目录，新建工程
-            </button>
-            {appInfo?.sampleReady && appInfo.sampleDir ? (
+              <FolderOpen className="h-6 w-6 text-text-secondary" />
+            </span>
+            <h2 className="mt-tight text-title-section font-semibold text-text-primary">还没有工程</h2>
+            <p className="max-w-[44ch] text-body-sm leading-relaxed text-text-secondary">
+              选一个整季素材目录就能开工。新建后会得到一个独立工作目录；同一部剧再次打开会复用同一个工程，不会重复占空间。
+            </p>
+            <div className="mt-snug flex flex-wrap items-center justify-center gap-base">
               <button
                 type="button"
-                onClick={() =>
-                  void (async () => {
-                    const created = await desktop?.projectCreate({
-                      sourceDir: appInfo.sampleDir as string,
-                      title: '示例工程',
-                    });
-                    if (created?.ok && created.project) await openProjectToWorkspace(created.project);
-                  })()
-                }
-                className="text-caption font-medium text-brand-primary underline-offset-2 hover:underline"
+                onClick={() => void createProject()}
+                className="ui-btn ui-btn--primary ui-btn--lg u-press u-focus"
               >
-                或先打开示例工程试一遍 →
+                <Plus className="h-4 w-4" />
+                选择素材目录
               </button>
-            ) : null}
-          </section>
-        ) : (
-          <section className="grid gap-base sm:grid-cols-2 xl:grid-cols-3" aria-label="工程列表">
-            {projects.map((project) => (
-              <article
-                key={project.id}
-                className="group flex flex-col overflow-hidden rounded-lg border border-border-subtle bg-surface-raised transition-colors hover:border-brand-primary/60"
-              >
-                <div className="p-snug pb-0">
-                  <ProjectCover project={project} />
-                </div>
-                <div className="flex flex-1 flex-col gap-snug p-base">
-                <div className="flex items-start justify-between gap-snug">
-                  <div className="flex min-w-0 flex-col gap-micro">
-                    <h2 className="truncate text-h3 font-semibold text-text-primary" title={project.title}>
-                      {project.title}
-                    </h2>
-                    <p className="truncate text-caption text-text-muted" title={project.sourceDir}>
-                      {project.sourceDir}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-snug text-micro text-text-muted">
-                  <span className="u-num">
-                    {project.canvas ? `${project.canvas.width}×${project.canvas.height}` : '未探测画布'}
-                  </span>
-                  <span className="u-num">
-                    {project.lastOpenedAt ? `上次打开 ${project.lastOpenedAt.slice(0, 10)}` : ''}
-                  </span>
-                </div>
+              {appInfo?.sampleReady && appInfo.sampleDir ? (
                 <button
                   type="button"
-                  onClick={() => void resume(project)}
-                  className="mt-auto inline-flex items-center justify-center rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors group-hover:border-brand-primary group-hover:text-brand-primary"
+                  onClick={() => void openSample()}
+                  className="text-body-sm font-medium text-text-secondary underline-offset-4 hover:text-text-primary hover:underline u-focus"
                 >
-                  打开工程
+                  或先打开示例工程试一遍
                 </button>
-                </div>
-              </article>
-            ))}
+              ) : null}
+            </div>
+          </section>
+        ) : (
+          <section
+            className="flex flex-col divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface-raised"
+            aria-label="工程列表"
+          >
+            {projects.map((project) => {
+              const stage = Math.min(3, Math.max(1, Number(project.stage) || 1));
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => void resume(project)}
+                  title={`${project.title}\n${project.sourceDir}`}
+                  className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-base px-base py-snug text-left transition-colors hover:bg-surface-base focus-visible:bg-surface-base focus-visible:outline-none u-focus"
+                >
+                  <ProjectThumb project={project} />
+                  <span className="flex min-w-0 flex-col gap-micro">
+                    <span className="truncate text-h3 font-semibold text-text-primary">{project.title}</span>
+                    <span className="flex flex-wrap items-center gap-tight text-body-sm text-text-secondary">
+                      <span className="u-num">{canvasText(project)}</span>
+                      <span aria-hidden="true" className="text-text-muted">
+                        ·
+                      </span>
+                      <span className="u-num">{openedText(project)}</span>
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-snug">
+                    <span className={`text-body-sm font-medium ${STAGE_TONE[stage]}`}>
+                      {STAGE_LABEL[stage]}
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 text-text-muted transition-colors group-hover:text-text-primary"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+              );
+            })}
           </section>
         )}
 
-        <p className="text-caption text-text-muted">
-          设置、片尾库、模板库已收进工作台右侧抽屉；旧版单页入口不再出现在主路径。
+        <p className="text-body-sm text-text-muted">
+          设置、片尾库、模板库已收进工作台右侧抽屉。
           <button
             type="button"
             onClick={openOnboarding}
-            className="ml-tight font-medium text-brand-primary underline-offset-2 hover:underline"
+            className="ml-tight font-medium text-text-muted underline-offset-2 hover:text-text-primary hover:underline u-focus"
           >
             重新看一遍引导
           </button>
         </p>
       </main>
       {toast ? (
-        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+        <div
+          role="status"
+          className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm text-text-primary shadow-lg u-toast-in"
+        >
           {toast}
         </div>
       ) : null}
-      <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

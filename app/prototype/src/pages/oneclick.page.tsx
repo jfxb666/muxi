@@ -5,8 +5,8 @@
  * (内含实时预估条与 AI 识别配置模态,Task 5)、阶段 3 勾选网格 compose-grid 与
  * 常驻导出区 export-panel(内含草稿结构预览)+ 生成条 generate-bar(Task 6)。
  */
-import { useEffect, useState } from 'react';
-import { Download, FolderOpen, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, FolderOpen, Sparkles, X } from 'lucide-react';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
@@ -51,6 +51,15 @@ export default function OneclickPage() {
     const unsubscribe = desktop?.onProgress?.((event) => applyProgress(event as never));
     return () => unsubscribe?.();
   }, [applyProgress]);
+
+  // 帮助弹层焦点管理(ui-design-brain:焦点圈定+归还焦点):打开即聚焦关闭钮,Tab 锁在弹层内,关闭归还触发处焦点
+  const helpPanelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!helpOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    helpPanelRef.current?.querySelector<HTMLElement>('[data-help-close]')?.focus();
+    return () => previous?.focus?.();
+  }, [helpOpen]);
 
   // v5 全局快捷键:捕获层先于视频播放器等子组件处理;输入框聚焦时让位,弹层打开时只认 Esc
   useEffect(() => {
@@ -144,17 +153,43 @@ export default function OneclickPage() {
       <TaskCenter isOpen={tasksOpen} onClose={() => setTasksOpen(false)} />
       {helpOpen ? (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-base"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-base u-overlay-in"
           data-testid="shortcut-help"
           onClick={() => setHelpOpen(false)}
         >
           <div
+            ref={helpPanelRef}
             role="dialog"
             aria-modal="true"
             aria-label="快捷键帮助"
-            className="w-full max-w-md rounded-lg border border-border-subtle bg-surface-raised p-base shadow-lg"
+            className="relative w-full max-w-md rounded-lg border border-border-subtle bg-surface-raised p-base shadow-lg u-modal-in"
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key !== 'Tab') return;
+              const focusables = helpPanelRef.current?.querySelectorAll<HTMLElement>(
+                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+              );
+              if (!focusables || focusables.length === 0) return;
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              }
+            }}
           >
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              aria-label="关闭帮助"
+              data-help-close
+              className="absolute right-snug top-snug flex h-7 w-7 items-center justify-center rounded-sm border border-border-subtle bg-surface-base text-text-muted transition-colors hover:border-border-strong hover:text-text-primary u-focus"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
             <h3 className="text-title-sm font-semibold text-text-primary">快捷键</h3>
             <ul className="mt-snug flex flex-col gap-tight text-body-sm text-text-secondary">
               {HELP_ROWS.map(([keys, desc]) => (
@@ -195,7 +230,7 @@ function WorkflowGuideCard() {
           >
             <span
               aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-brand-primary/10 text-brand-primary"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-surface-elevated text-text-secondary"
             >
               <Icon className="h-4 w-4" />
             </span>

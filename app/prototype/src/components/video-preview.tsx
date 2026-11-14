@@ -328,7 +328,7 @@ export function VideoPreview({
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center gap-tight text-center px-base bg-gradient-to-br from-surface-elevated/40 to-black">
             <p className="text-body text-text-secondary">{emptyHint ?? '未接入片源'}</p>
-            <p className="text-micro text-text-muted font-mono">
+            <p className="text-micro text-text-muted">
               {isDesktop
                 ? '片源由桌面端 media:// 提供 · 当前片源未就绪或已被白名单拒绝'
                 : '浏览器直开无桌面桥,需在桌面应用内预览'}
@@ -392,7 +392,7 @@ export function VideoPreview({
             <button
               type="button"
               onClick={() => stepFrame(-1)}
-              className="p-micro rounded text-text-secondary hover:text-brand-primary transition-colors"
+              className="p-micro rounded text-text-secondary hover:text-text-primary transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -410,7 +410,7 @@ export function VideoPreview({
             <button
               type="button"
               onClick={() => stepFrame(1)}
-              className="p-micro rounded text-text-secondary hover:text-brand-primary transition-colors"
+              className="p-micro rounded text-text-secondary hover:text-text-primary transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -429,7 +429,7 @@ export function VideoPreview({
                   setMuted(next);
                   if (video) video.muted = next;
                 }}
-                className="p-micro rounded hover:text-brand-primary transition-colors"
+                className="p-micro rounded hover:text-text-primary transition-colors"
                 aria-label={muted ? '取消静音' : '静音'}
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -447,7 +447,7 @@ export function VideoPreview({
                 setMuted(next === 0);
                 if (videoRef.current) videoRef.current.volume = next;
               }}
-              className="w-16 accent-[color:var(--color-brand-primary)]"
+              className="w-16"
               aria-label="音量"
             />
             <Tooltip content="倍速 0.5× / 1× / 1.5× / 2×">
@@ -469,7 +469,7 @@ export function VideoPreview({
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="p-micro rounded hover:text-brand-primary transition-colors"
+                className="p-micro rounded hover:text-text-primary transition-colors"
                 aria-label="全屏"
               >
                 {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}

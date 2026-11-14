@@ -150,6 +150,16 @@ body {
   outline: none;
 }
 
+/* 原生控件主题化：range/checkbox/radio 的 accent 走品牌琥珀。
+   注意 --color-* 变量是 HSL 三元组，必须包 hsl() 才是合法 color 值 */
+@layer base {
+  input[type='range'],
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: hsl(var(--color-brand-primary));
+  }
+}
+
 /* ---------------------------------------------------------------
    动效：只保留四档时长 + 一条标准缓动
    hover/press 80ms · 淡入位移 120ms · 面板/抽屉 200ms · 数字与扫过 240ms
@@ -277,8 +287,13 @@ body {
   /* 大按钮：开始页主行动点等关键 CTA 用，视觉分量与页面标题匹配 */
   .ui-btn--lg { height: 44px; padding: 0 var(--space-6); font-size: var(--text-body); border-radius: var(--r-md); }
 
-  .ui-btn--primary { background: hsl(var(--color-brand-primary)); color: hsl(var(--color-text-inverse)); }
-  .ui-btn--primary:hover:not(:disabled) { background: hsl(var(--color-brand-primary) / 0.88); }
+  .ui-btn--primary {
+    background: hsl(var(--color-brand-primary));
+    color: hsl(var(--color-text-inverse));
+    /* 顶边 1px 内高光：琥珀实底的轻微物理感（有偏移的 inset，非光晕） */
+    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.18);
+  }
+  .ui-btn--primary:hover:not(:disabled) { background: hsl(var(--color-brand-primary-hover)); }
 
   .ui-btn--secondary {
     background: hsl(var(--color-surface-elevated));
@@ -309,6 +324,15 @@ body {
     cursor: not-allowed;
     pointer-events: none;
   }
+  /* 主按钮禁用/忙碌换中性底：暗底上琥珀降透明 = 浑浊棕，改用表面色 + muted 字保持对比 */
+  .ui-btn--primary:disabled,
+  .ui-btn--primary[aria-busy='true'] {
+    background: hsl(var(--color-surface-elevated));
+    border-color: hsl(var(--color-border-subtle));
+    color: hsl(var(--color-text-muted));
+    opacity: 1;
+    box-shadow: none;
+  }
   .ui-btn[aria-busy='true']::before {
     content: '';
     width: 12px;
@@ -325,7 +349,7 @@ body {
     width: 100%;
     padding: 0 var(--space-3);
     border-radius: var(--radius-field);
-    border: var(--stroke-w) solid hsl(var(--color-border-subtle));
+    border: var(--stroke-w) solid hsl(var(--color-border-control));
     background: hsl(var(--color-surface-base));
     color: hsl(var(--color-text-primary));
     font-size: var(--text-caption);

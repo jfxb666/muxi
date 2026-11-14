@@ -48,7 +48,7 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 const NAV_BTN =
-  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40';
+  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
 
 export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: boolean } = {}) {
   const materialDir = useOneclickStore((s) => s.materialDir);
@@ -60,6 +60,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const selectedPointId = useOneclickStore((s) => s.selectedPointId);
   const previewHue = useOneclickStore((s) => s.previewHue);
   const setPreviewHue = useOneclickStore((s) => s.setPreviewHue);
+  const tags = useOneclickStore((s) => s.tags);
   const shortcutCmd = useOneclickStore((s) => s.shortcutCmd);
 
   const [episodes, setEpisodes] = React.useState<TrackEpisode[]>([]);
@@ -405,7 +406,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           event.stopPropagation();
           removePoint(point.point_id);
         }}
-        className={`absolute bottom-1 top-1 cursor-grab rounded-sm ${point.type === 'highlight' ? 'bg-brand-primary' : 'bg-violet-500'} ${selectedNow ? 'ring-2 ring-focus-ring' : 'opacity-90'} ${isActive ? 'cursor-grabbing' : ''}`}
+        className={`absolute bottom-1 top-1 cursor-grab rounded-sm ${point.type === 'highlight' ? 'bg-brand-primary' : 'bg-type-hook'} ${selectedNow ? 'ring-2 ring-focus-ring' : 'opacity-90'} ${isActive ? 'cursor-grabbing' : ''}`}
         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
       >
         <span
@@ -428,8 +429,15 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
     seekTo,
   }: VideoPreviewState & { seekTo: (sec: number) => void }) => {
     seekRef.current = seekTo;
-    const total = Math.max(1, Math.round(duration * 1000));
     const visible = points.filter((p) => p.episode === activeEpisode);
+    // 视频元数据未就绪时(duration=0)退回本集已知时长,避免 total=1 产生百万%宽度的标记
+    const episodeDurationSec =
+      tags?.episodes.find((episodeTag) => episodeTag.episode === activeEpisode)?.durationSec ?? null;
+    const fallbackMs =
+      episodeDurationSec && episodeDurationSec > 0
+        ? episodeDurationSec * 1000
+        : Math.max(visible.reduce((maxEnd, p) => Math.max(maxEnd, p.end_ms), 0), 60_000);
+    const total = Math.max(1, Math.round(duration > 0 ? duration * 1000 : fallbackMs));
     const playPct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
     return (
       <div className="flex flex-col gap-micro" data-testid="marker-timeline">
@@ -544,7 +552,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
               onClick={() => useOneclickStore.getState().setMarkType('hook')}
               className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium transition-colors ${
                 markType === 'hook'
-                  ? 'bg-violet-500 text-white'
+                  ? 'bg-type-hook text-text-inverse'
                   : 'bg-surface-base text-text-secondary hover:text-text-primary'
               }`}
             >

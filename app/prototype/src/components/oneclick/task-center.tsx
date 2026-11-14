@@ -41,12 +41,12 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex justify-end bg-black/30" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex justify-end bg-black/30 u-overlay-in" onClick={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-label="任务中心"
-        className="flex h-full w-[420px] flex-col gap-base border-l border-border-subtle bg-surface-raised p-base shadow-lg"
+        className="flex h-full w-[420px] flex-col gap-base border-l border-border-subtle bg-surface-raised p-base shadow-lg u-drawer-in"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-snug">
@@ -67,7 +67,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                     {STATUS_LABEL[task.status]}
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(task.percent)}>
                   <div className="h-full bg-brand-primary transition-all" style={{ width: `${task.percent}%` }} />
                 </div>
                 <div className="flex items-center justify-between gap-snug text-micro text-text-muted">
@@ -87,7 +87,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                     <button
                       type="button"
                       onClick={() => void retry(task)}
-                      className="inline-flex items-center gap-micro rounded-sm border border-border-subtle px-snug py-micro text-caption text-text-secondary hover:border-brand-primary hover:text-brand-primary"
+                      className="inline-flex items-center gap-micro rounded-sm border border-border-subtle px-snug py-micro text-caption text-text-secondary hover:border-border-strong hover:text-text-primary"
                     >
                       <RotateCcw className="h-3 w-3" /> {task.kind === 'analysis' ? '重试' : '去生成'}
                     </button>
@@ -109,7 +109,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         <button
           type="button"
           onClick={clearFinished}
-          className="self-start rounded-md border border-border-subtle px-snug py-tight text-caption text-text-secondary hover:border-brand-primary hover:text-brand-primary"
+          className="self-start rounded-md border border-border-subtle px-snug py-tight text-caption text-text-secondary hover:border-border-strong hover:text-text-primary"
         >
           清空已完成
         </button>
