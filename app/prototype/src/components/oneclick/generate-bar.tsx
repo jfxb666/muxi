@@ -125,7 +125,7 @@ export function GenerateBar(): JSX.Element {
   const errorPlain = runResult?.error ? splitErrorCode(runResult.error) : null;
 
   return (
-    <div data-testid="generate-bar" className="flex flex-col gap-tight rounded-md border border-border-subtle bg-surface-raised p-base">
+    <div data-testid="generate-bar" className="flex flex-col gap-tight u-glass rounded-xl p-base">
       {busy ? (
         <>
           <PipelineProgress
@@ -139,7 +139,7 @@ export function GenerateBar(): JSX.Element {
             type="button"
             data-testid="generate-cancel"
             onClick={cancelRun}
-            className="rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary hover:border-status-error hover:text-status-error"
+            className="rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-status-error hover:text-status-error"
           >
             取消生成
           </button>
@@ -176,7 +176,7 @@ export function GenerateBar(): JSX.Element {
         runResult.ok ? (
           <div
             data-testid="generate-result"
-            className="flex flex-col gap-micro rounded-md border border-border-subtle bg-surface-raised p-tight"
+            className="flex flex-col gap-micro rounded-md border border-status-success/30 bg-status-success/10 p-tight"
           >
             <p className="flex items-center gap-micro text-caption font-medium text-status-success">
               <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -191,11 +191,17 @@ export function GenerateBar(): JSX.Element {
                   onClick={() => {
                     if (desktop && runResult.draftPath) void desktop.openPath(runResult.draftPath);
                   }}
-                  className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-caption font-medium text-text-primary hover:border-border-strong hover:text-text-primary"
+                  className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-caption font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary"
                 >
                   打开目录
                 </button>
               </div>
+            ) : null}
+            {(runResult.mp4Files?.length ?? 0) > 0 ? (
+              <p className="flex items-center gap-micro text-caption text-text-primary">
+                <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                MP4 直出:{runResult.mp4Files!.length} 个 MP4 已落盘
+              </p>
             ) : null}
             {warnings.length > 0 ? (
               <div className="flex flex-col gap-micro">
@@ -243,7 +249,7 @@ export function GenerateBar(): JSX.Element {
       ) : null}
 
       {toast ? (
-        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg u-toast-in">
+        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)] u-toast-in">
           {toast}
         </div>
       ) : null}

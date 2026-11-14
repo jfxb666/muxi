@@ -13,7 +13,9 @@ import type {
   DesktopPipelineResult,
   MaterialTagsResult,
 } from '../desktop/bridge';
+import { desktop } from '../desktop/bridge';
 import type { OneclickRunStage } from '../utils/oneclick-compose';
+import { createPointSync, pointEditGuardMessage, type PointSync } from '../utils/oneclick-points';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
@@ -76,6 +78,8 @@ interface OneclickProjectState {
   composeOrder: number[];
   /** v5:组合网格撤销栈(上限 20) */
   composeUndo: ComposeUndoEntry[];
+  /** 打点撤销栈(上限 20):add/update/remove 每次成功都留一步 */
+  pointUndo: PointUndoEntry[];
   /** v5:模拟播放进行中(×20 帧走完自动清) */
   composePlaying: boolean;
   composePlayIndex: number;
@@ -101,8 +105,14 @@ export type ComposeUndoEntry =
   | { kind: 'order'; prev: number[] }
   | { kind: 'selection'; prev: number[] };
 
+/** 打点撤销条目类型由纯函数层导出(本文件 re-export 保持旧引用可用) */
+export type { PointUndoEntry } from '../utils/oneclick-points';
+import type { PointUndoEntry } from '../utils/oneclick-points';
+
 /** 撤销栈上限(移除所选与拖拽排序共用,溢出丢最旧) */
 const COMPOSE_UNDO_LIMIT = 20;
+/** 打点撤销栈上限 */
+const POINT_UNDO_LIMIT = 20;
 
 const INITIAL_PROJECT_STATE: OneclickProjectState = {
   stage: 1,
@@ -134,6 +144,7 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   composeSort: 'default',
   composeOrder: [],
   composeUndo: [],
+  pointUndo: [],
   composePlaying: false,
   composePlayIndex: 0,
   helpOpen: false,
@@ -146,6 +157,19 @@ const INITIAL_IDENTITY = {
   projectName: '',
   materialDir: '',
 } as const;
+
+/**
+ * 撤销操作的用户提示：借 zustand 的 set 无法在 action 外发 toast，
+ * 复用 helpOpen 之外单开一个轻量通道——直接写 window 自定义事件，
+ * 由 OneClickPage 统一转成浮动提示（与 muxi:toast 既有机制一致）。
+ */
+const pushUndoToast = (message: string) => {
+  try {
+    window.dispatchEvent(new CustomEvent('muxi:undo-toast', { detail: message }));
+  } catch {
+    // 非浏览器环境忽略
+  }
+};
 
 export interface OneclickStoreState extends OneclickProjectState {
   projectName: string;
@@ -200,6 +224,10 @@ export interface OneclickStoreState extends OneclickProjectState {
   pushComposeUndo: (entry: ComposeUndoEntry) => void;
   /** v5:弹出栈顶恢复(移除所选 → 恢复勾选;拖拽排序 → 恢复顺序) */
   undoCompose: () => void;
+  /** 打点撤销栈入栈(上限 20,溢出丢最旧) */
+  pushPointUndo: (entry: PointUndoEntry) => void;
+  /** 撤销最近一次打点改动(删除→恢复原点;新增→再删除;修改→回写原值);走点级 IPC 乐观提交 */
+  undoPointEdit: () => void;
   setComposePlaying: (composePlaying: boolean) => void;
   setComposePlayIndex: (composePlayIndex: number) => void;
   setHelpOpen: (helpOpen: boolean) => void;
@@ -209,7 +237,7 @@ export interface OneclickStoreState extends OneclickProjectState {
   emitShortcutCmd: (kind: ShortcutCmdKind) => void;
 }
 
-export const useOneclickStore = create<OneclickStoreState>((set) => ({
+export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
   ...INITIAL_PROJECT_STATE,
   ...INITIAL_IDENTITY,
   setStage: (stage) => set({ stage }),
@@ -271,6 +299,58 @@ export const useOneclickStore = create<OneclickStoreState>((set) => ({
         ? { composeOrder: top.prev, composeUndo }
         : { selection: top.prev, composeUndo };
     }),
+  pushPointUndo: (entry) =>
+    set((state) => ({
+      pointUndo:
+        state.pointUndo.length < POINT_UNDO_LIMIT
+          ? [...state.pointUndo, entry]
+          : [...state.pointUndo.slice(1), entry],
+    })),
+  undoPointEdit: () => {
+    const state = get();
+    // P10:撤销同样过生成锁——演示数据/识别或合成进行中不许写穿
+    const blocked = pointEditGuardMessage(state);
+    if (blocked) {
+      set({ helpOpen: false });
+      pushUndoToast(blocked);
+      return;
+    }
+    const top = state.pointUndo[state.pointUndo.length - 1];
+    if (!top) {
+      pushUndoToast('没有可撤销的打点操作');
+      return;
+    }
+    if (!desktop?.aiPointsUpsert || !desktop.aiPointsDelete) {
+      pushUndoToast('桌面端不可用,撤销需在应用内操作');
+      return;
+    }
+    const sync: PointSync = createPointSync(desktop, {
+      getPoints: () => get().points,
+      setPoints: (points) => set({ points }),
+      toast: (message) => pushUndoToast(message),
+    });
+    // 先出栈再执行:撤销期间的失败回滚由 sync 自己负责,不重复入栈
+    set((prev) => ({ pointUndo: prev.pointUndo.slice(0, -1) }));
+    void (async () => {
+      if (top.kind === 'delete') {
+        // 恢复被删的点(整点 upsert,保留原 point_id 与编号)
+        const result = await desktop.aiPointsUpsert!(top.prev);
+        if (result.ok && result.points) set({ points: result.points });
+        else pushUndoToast(result.error ? `撤销失败:${result.error}` : '撤销失败,请刷新后重试');
+        return;
+      }
+      if (!top.prev) {
+        // 撤销一次新增 → 再删掉这个点
+        const result = await desktop.aiPointsDelete!(top.pointId);
+        if (result.ok && result.points) set({ points: result.points });
+        else pushUndoToast(result.error ? `撤销失败:${result.error}` : '撤销失败,请刷新后重试');
+        return;
+      }
+      // 撤销一次修改 → 回写改动前的值(乐观提交,失败回滚 + toast)
+      const ok = await sync.update(top.pointId, top.prev);
+      if (ok) pushUndoToast('已撤销上次打点修改');
+    })();
+  },
   setComposePlaying: (composePlaying) => set({ composePlaying }),
   setComposePlayIndex: (composePlayIndex) => set({ composePlayIndex }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),

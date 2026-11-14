@@ -41,7 +41,7 @@ export function StylePresetCards({ api }: { api: ProjectConfigApi }) {
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
       {toast}
     </div>
   ) : null;
@@ -63,7 +63,7 @@ export function StylePresetCards({ api }: { api: ProjectConfigApi }) {
                 data-testid={`style-preset-${p.id}`}
                 disabled={api.busy}
                 onClick={() => void applyAspectPatch(applyPreset(p), `风格预设·${p.name}`)}
-                className={`flex flex-col gap-micro rounded-md border px-snug py-tight text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`flex flex-col gap-micro rounded-md border px-snug py-tight text-left u-t-hover disabled:cursor-not-allowed disabled:opacity-50 ${
                   active
                     ? 'border-brand-primary bg-brand-primary/5'
                     : 'border-border-subtle bg-surface-base hover:border-brand-primary'

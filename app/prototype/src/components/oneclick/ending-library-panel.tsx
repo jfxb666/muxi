@@ -153,7 +153,7 @@ export function EndingLibraryPanel() {
   const warnCount = assigned.filter((item) => item.warn).length;
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
       {toast}
     </div>
   ) : null;
@@ -170,7 +170,7 @@ export function EndingLibraryPanel() {
           data-testid="ending-import"
           disabled={importing !== ''}
           onClick={() => void importFromDirectory()}
-          className="flex shrink-0 items-center gap-micro rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption font-medium text-text-primary transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-60"
+          className="flex shrink-0 items-center gap-micro rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption font-medium text-text-primary u-t-hover hover:border-brand-primary hover:text-brand-primary disabled:opacity-60"
         >
           {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />}
           {importing || '从目录导入'}
@@ -200,7 +200,7 @@ export function EndingLibraryPanel() {
                 type="button"
                 data-testid="ending-remove"
                 onClick={() => removeSlot(slot)}
-                className="shrink-0 rounded p-micro text-text-muted transition-colors hover:text-status-error"
+                className="shrink-0 rounded p-micro text-text-muted u-t-hover hover:text-status-error"
                 title="移除"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -221,7 +221,7 @@ export function EndingLibraryPanel() {
                 min={1}
                 value={segmentCount}
                 onChange={(event) => setSegmentCount(Math.max(1, Math.floor(Number(event.target.value) || 1)))}
-                className="w-16 rounded-sm border border-border-subtle bg-surface-raised px-micro py-micro text-caption text-text-primary focus:border-brand-primary focus:outline-none"
+                className="w-16 rounded-sm border border-border-subtle bg-surface-raised px-micro py-micro text-caption text-text-primary focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
               />
             </label>
           </div>

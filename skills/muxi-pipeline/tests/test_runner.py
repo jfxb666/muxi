@@ -55,10 +55,11 @@ class FakeRunner:
 
     def __init__(self, behavior=None, draft_name="测试草稿"):
         self.calls = []  # [(argv, env)]
+        self.on_event_calls = []  # [(script, payload)] —— on_event 透传的 PROGRESS
         self._behavior = behavior or default_behavior
         self.draft_name = draft_name
 
-    def __call__(self, argv, env=None):
+    def __call__(self, argv, env=None, on_event=None):
         self.calls.append((list(argv), dict(env or {})))
         script = os.path.basename(argv[1]) if len(argv) > 1 else ""
         sub = argv[2] if (script == "multitimeline_builder.py" and len(argv) > 2) else ""
@@ -69,6 +70,16 @@ class FakeRunner:
             draft_dir = Path(argv[i + 1]) / self.draft_name
             draft_dir.mkdir(parents=True, exist_ok=True)
             (draft_dir / "draft_content.json").write_text("{}", encoding="utf-8")
+        if on_event is not None:
+            for line in (out or "").splitlines():
+                if line.startswith("PROGRESS "):
+                    try:
+                        payload = json.loads(line[len("PROGRESS "):])
+                    except ValueError:
+                        continue
+                    if isinstance(payload, dict):
+                        self.on_event_calls.append((script, payload))
+                        on_event(payload)
         return code, out, err
 
     def calls_of(self, script):
@@ -218,7 +229,9 @@ class TestProgress(RunStepsTestBase):
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
         last = self.events[-1]
+        # renderMp4 缺省关 → render 步直接跳过,收尾仍是 snapshot done 100
         self.assertEqual((last["task"], last["phase"], last["percent"]), ("snapshot", "done", 100))
+        self.assertNotIn("render", [t for t, _ in self.task_phases()])
         for e in self.events:
             self.assertEqual(set(e.keys()), {"task", "phase", "percent", "current", "total", "file"})
 
@@ -471,10 +484,10 @@ class TestTemplateStep(RunStepsTestBase):
         return behavior
 
     def test_weights_sum_100_and_monotonic_with_template(self):
-        """权重表:verify 匀出后总和仍 100,_BASE 沿步骤顺序单调不减。"""
+        """权重表:verify 匀出后总和仍 100,_BASE 沿步骤顺序单调不减(render 在 snapshot 后)。"""
         self.assertEqual(sum(rp.WEIGHTS.values()), 100)
         ordered = ["probe", "ocr", "merge", "plan", "validate", "draft",
-                   "verify", "template", "snapshot", "legacy"]
+                   "verify", "template", "snapshot", "render", "legacy"]
         self.assertEqual(sorted(rp.WEIGHTS), sorted(ordered))
         bases = [rp._BASE[t] for t in ordered]
         self.assertEqual(bases, sorted(bases))
@@ -524,12 +537,12 @@ class TestTemplateStep(RunStepsTestBase):
                             for w in result["warnings"]),
                         result["warnings"])
         phases = self.task_phases()
-        # 该用例未开 legacySplit → 无 legacy 起止事件
+        # 该用例未开 legacySplit / renderMp4 → 无 legacy、render 起止事件
         order = ["probe", "ocr", "merge", "plan", "validate", "draft",
                  "verify", "template", "snapshot"]
         self.assertEqual([t for t, p in phases if p == "start"], order)
         tpl = [(e["phase"], e["percent"]) for e in self.events if e["task"] == "template"]
-        self.assertEqual(tpl, [("start", 94), ("run", 95), ("run", 96), ("done", 96)])
+        self.assertEqual(tpl, [("start", 86), ("run", 87), ("run", 88), ("done", 88)])
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
         self.assertEqual(self.events[-1]["percent"], 100)
@@ -610,6 +623,116 @@ class TestTemplateStep(RunStepsTestBase):
         self.assertNotIn("template", [t for t, _ in self.task_phases()])
         self.assertEqual([t for t, p in self.task_phases() if p == "start"],
                          ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "snapshot"])
+
+
+# ---------------------------------------------------------------- MP4 直出(render 步)
+
+class TestRenderStep(RunStepsTestBase):
+    """本轮新功能:renderMp4=true → snapshot 后插 render 步,render_mp4.py 出 MP4;
+    缺省关 / ffmpeg 缺失 / 渲染失败均不阻断草稿交付(result.ok 恒真,warnings 如实)。"""
+
+    @staticmethod
+    def render_behavior(*, code=0, files=("测试草稿-1", "测试草稿-2", "测试草稿-3"),
+                        progress=True):
+        """render_mp4.py 替身:按 --report 落盘报告,stdout 吐 PROGRESS 行。"""
+        def behavior(script, argv, n):
+            if script == "render_mp4.py":
+                rep_path = Path(argv[argv.index("--report") + 1])
+                mp4 = []
+                if code == 0:
+                    out_dir = Path(argv[argv.index("--out") + 1])
+                    draft = argv[argv.index("--draft-name") + 1]
+                    for name in files:
+                        target = out_dir / ("%s.mp4" % name if name.startswith(draft)
+                                            else "%s-%s.mp4" % (draft, name))
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(b"mp4")
+                        mp4.append(str(target))
+                    lines = ""
+                    if progress:
+                        for i in range(1, len(mp4) + 1):
+                            lines += 'PROGRESS {"current": %d, "total": %d}\n' % (i, len(mp4))
+                    rep = {"ok": True, "error": "", "mp4Files": mp4,
+                           "note": "M1 不烧字幕:MP4 为无字幕干净画面"}
+                else:
+                    lines = ""
+                    rep = {"ok": False, "error": "第 2 条渲染失败: 分段 1 转码失败 (exit 1): boom",
+                           "mp4Files": []}
+                rep_path.parent.mkdir(parents=True, exist_ok=True)
+                rep_path.write_text(json.dumps(rep, ensure_ascii=False), encoding="utf-8")
+                return code, lines, "" if code == 0 else "ffmpeg boom"
+            return default_behavior(script, argv, n)
+        return behavior
+
+    def test_render_disabled_by_default(self):
+        """缺省 renderMp4=false → 零 render 调用、无 render 事件、result.mp4Files 为空。"""
+        spec = make_spec(self.root)
+        runner, result = self.run_ok(spec)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(runner.calls_of("render_mp4.py"), [])
+        self.assertNotIn("render", [t for t, _ in self.task_phases()])
+        self.assertEqual(result["mp4Files"], [])
+
+    def test_render_inserted_after_snapshot_with_argv(self):
+        """renderMp4=true → render_mp4.py 在 snapshot 后调用,argv 齐全;result 带 mp4Files。"""
+        spec = make_spec(self.root, renderMp4=True, mp4OutDir=str(self.root / "mp4out"))
+        runner, result = self.run_ok(spec, behavior=self.render_behavior())
+        self.assertTrue(result["ok"], result)
+        seq = [os.path.basename(c[0][1]) for c in runner.calls]
+        self.assertIn("render_mp4.py", seq)
+        self.assertGreater(seq.index("render_mp4.py"), seq.index("multitimeline_builder.py"))
+        argv = runner.argvs_of("render_mp4.py")[0]
+        self.assertEqual(argv[argv.index("--plan") + 1],
+                         os.path.join(spec["workDir"], "plan.tsv"))
+        self.assertEqual(argv[argv.index("--offsets") + 1],
+                         os.path.join(spec["workDir"], "offsets.json"))
+        self.assertEqual(argv[argv.index("--src") + 1], spec["materialDir"])
+        self.assertEqual(argv[argv.index("--out") + 1], str(self.root / "mp4out"))
+        self.assertEqual(argv[argv.index("--draft-name") + 1], spec["draftName"])
+        self.assertEqual(argv[argv.index("--ffmpeg") + 1], spec["ffmpegPath"])
+        self.assertEqual(argv[argv.index("--report") + 1],
+                         os.path.join(spec["workDir"], "render_report.json"))
+        self.assertEqual(len(result["mp4Files"]), 3)
+        self.assertTrue(all(p.endswith(".mp4") for p in result["mp4Files"]))
+        # 进度透传:render run 事件带 current/total,percent 单调
+        runs = [e for e in self.events if e["task"] == "render" and e["phase"] == "run"]
+        self.assertEqual([(e["current"], e["total"]) for e in runs],
+                         [(1, 3), (2, 3), (3, 3)])
+        percents = [e["percent"] for e in self.events]
+        self.assertEqual(percents, sorted(percents))
+        self.assertEqual(self.events[-1]["percent"], 100)
+        self.assertTrue(any("MP4 直出:已渲染 3 个 MP4" in w for w in result["warnings"]))
+
+    def test_render_out_dir_defaults_to_draft_sibling_mp4(self):
+        """mp4OutDir 空 → 回落草稿库上级目录的 mp4/。"""
+        spec = make_spec(self.root, renderMp4=True)
+        expected = str(Path(spec["draftOutputDir"]).parent / "mp4")
+        runner, result = self.run_ok(spec, behavior=self.render_behavior())
+        self.assertTrue(result["ok"], result)
+        argv = runner.argvs_of("render_mp4.py")[0]
+        self.assertEqual(argv[argv.index("--out") + 1], expected)
+
+    def test_render_skipped_when_ffmpeg_missing(self):
+        """renderMp4=true 但 ffmpegPath 空 → 跳过渲染 + 警告,草稿照常交付。
+        (ffmpegPath 是必填字段,这里模拟主进程探测不到时的空串兜底。)"""
+        spec = make_spec(self.root, renderMp4=True)
+        runner = FakeRunner()
+        # 单个句点路径:REQUIRED 校验(strip 后非空)能过,渲染分支 strip 后判空 → 跳过
+        spec["ffmpegPath"] = "."
+        result = rp.run_steps(spec, runner, self.emit, plan_builder=fake_plan_builder)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(runner.calls_of("render_mp4.py"), [])
+        self.assertEqual(result["mp4Files"], [])
+        self.assertTrue(any("未配置 ffmpeg" in w for w in result["warnings"]))
+
+    def test_render_failure_degrades_to_warning(self):
+        """渲染 exit 1 → result.ok 仍真,警告带失败详情,不阻断草稿。"""
+        spec = make_spec(self.root, renderMp4=True, mp4OutDir=str(self.root / "mp4out"))
+        runner, result = self.run_ok(spec, behavior=self.render_behavior(code=1))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["mp4Files"], [])
+        self.assertTrue(any("MP4 渲染未完成" in w and "分段 1 转码失败" in w
+                            for w in result["warnings"]), result["warnings"])
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@
  * P1-1 生成锁:识别或合成进行中时,勾选/拖拽/移除/挑片/播放全部停用。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { JSX } from 'react';
 import type { ComboItem } from '../../desktop/bridge';
 import {
@@ -82,7 +83,7 @@ const listViewNames = (): string[] => {
 };
 
 const TOOLBTN =
-  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
+  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
 
 /** 阶段 3 勾选网格:预估组合逐条勾选 + v5 视图工具行 */
 export function ComposeGrid(): JSX.Element | null {
@@ -258,7 +259,7 @@ export function ComposeGrid(): JSX.Element | null {
   const playingNo = composePlaying ? (selection[0] ?? null) : null;
 
   return (
-    <section data-testid="compose-grid" className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base">
+    <section data-testid="compose-grid" className="flex flex-col gap-snug u-glass rounded-xl p-base">
       <div className="flex items-center justify-between gap-snug">
         <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
         <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro text-text-secondary">
@@ -271,7 +272,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setComposeSearch(event.target.value)}
           data-testid="compose-search"
           placeholder="搜索序号 / 分集 / 旁白"
-          className="w-44 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+          className="w-44 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
         />
         <div className="flex overflow-hidden rounded-md border border-border-subtle" role="group" aria-label="结尾类型筛选">
           {FILTERS.map((filter) => (
@@ -281,7 +282,7 @@ export function ComposeGrid(): JSX.Element | null {
               data-testid={`compose-filter-${filter.value}`}
               aria-pressed={composeFilter === filter.value}
               onClick={() => setComposeFilter(filter.value)}
-              className={`px-snug py-tight text-caption font-medium transition-colors ${
+              className={`px-snug py-tight text-caption font-medium u-t-hover ${
                 composeFilter === filter.value
                   ? 'bg-brand-primary text-text-inverse'
                   : 'bg-surface-raised text-text-secondary hover:text-text-primary'
@@ -296,7 +297,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setComposeSort(event.target.value as ComposeSort)}
           data-testid="compose-sort"
           aria-label="排序方式"
-          className="rounded-md border border-border-control bg-surface-raised px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
+          className="rounded-md border border-border-control bg-surface-raised px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
         >
           {SORTS.map((sort) => (
             <option key={sort.value} value={sort.value}>
@@ -342,7 +343,7 @@ export function ComposeGrid(): JSX.Element | null {
           onChange={(event) => setViewNameInput(event.target.value)}
           data-testid="compose-view-name"
           placeholder="视图名称"
-          className="w-28 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+          className="w-28 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
         />
         <button type="button" data-testid="compose-view-save" onClick={saveView} disabled={!viewNameInput.trim()} className={TOOLBTN}>
           存视图
@@ -409,14 +410,17 @@ export function ComposeGrid(): JSX.Element | null {
                   if (dragNoRef.current !== null) event.preventDefault();
                 }}
                 onDrop={() => onCardDrop(item.no)}
-                className={`flex cursor-grab flex-col gap-micro rounded-md border p-tight text-left transition-colors ${
+                className={`flex cursor-grab flex-col gap-micro rounded-md border p-tight text-left u-t-hover ${
                   picked
                     ? 'border-brand-primary bg-brand-primary/5'
                     : 'border-border-subtle bg-surface-raised hover:border-border-strong'
                 } ${playingNo === item.no ? 'ring-2 ring-focus-ring' : ''}`}
               >
                 <span className="flex items-center justify-between gap-micro">
-                  <span className="text-caption font-medium text-text-primary u-num">
+                  <span className="flex items-center gap-micro text-caption font-medium text-text-primary u-num">
+                    {picked ? (
+                      <Check aria-hidden="true" className="h-3.5 w-3.5 text-brand-primary" />
+                    ) : null}
                     #{item.no} · {episodeLabel(item)}
                   </span>
                   <span className="text-micro text-text-muted u-num">

@@ -13,6 +13,28 @@ try {
   initialConfig = null;
 }
 
+/**
+ * 主题恢复必须先于首帧（评审 P2）：React 挂载后再设 data-theme 会先画一帧默认主题。
+ * 这里有同步的 initialConfig，立刻写入 documentElement；极端情况下 DOM 未就绪则挂 DOMContentLoaded。
+ */
+const applyInitialTheme = () => {
+  const theme = initialConfig?.state?.settings?.theme;
+  if (typeof theme !== 'string' || theme.length === 0) return;
+  const root = document.documentElement;
+  if (root) {
+    root.setAttribute('data-theme', theme);
+  } else {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.setAttribute('data-theme', theme);
+    }, { once: true });
+  }
+};
+try {
+  applyInitialTheme();
+} catch {
+  // 主题恢复失败不阻塞启动，保持默认主题
+}
+
 contextBridge.exposeInMainWorld('desktop', {
   platform: process.platform,
   initialConfig,
@@ -115,6 +137,8 @@ contextBridge.exposeInMainWorld('desktop', {
   previewResolve: (payload) => ipcRenderer.invoke('desktop:preview-resolve', payload),
   diagnosticsExport: () => ipcRenderer.invoke('desktop:diagnostics-export'),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
+  /** 本机硬件规格(批量并发自动建议):{cpuCores,totalMemGB,freeMemGB,suggested} */
+  systemSpecs: () => ipcRenderer.invoke('desktop:system-specs'),
   getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
   setLlmKey: (key) => ipcRenderer.invoke('desktop:llm-key-set', key),
 

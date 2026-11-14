@@ -125,7 +125,7 @@ export function TemplateOverlay({
       className={
         hideFrame
           ? `absolute inset-0 w-full h-full overflow-hidden ${className}`
-          : `relative w-full overflow-hidden bg-[hsl(20_10%_12%)] ${
+          : `relative w-full overflow-hidden bg-surface-raised ${
               orientation === 'landscape' ? 'aspect-video' : 'aspect-[9/16]'
             } ${className}`
       }
@@ -138,7 +138,7 @@ export function TemplateOverlay({
             <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-black/30" />
           </>
         ) : (
-          <div className="absolute inset-0 bg-[hsl(20_10%_14%)] flex flex-col items-center justify-center gap-micro text-center px-base">
+          <div className="absolute inset-0 bg-surface-base flex flex-col items-center justify-center gap-micro text-center px-base">
             <ImageOff className="w-5 h-5 text-text-muted" />
             <span className="text-caption text-text-secondary">暂无画面底图</span>
             <span className="text-micro text-text-muted leading-relaxed">

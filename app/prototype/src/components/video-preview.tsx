@@ -314,7 +314,7 @@ export function VideoPreview({
               <button
                 type="button"
                 onClick={togglePlay}
-                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white hover:bg-black/70 transition-colors"
+                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-black/55 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white hover:bg-black/70 u-t-hover"
                 aria-label="播放"
               >
                 <Play className="w-6 h-6" />
@@ -392,7 +392,7 @@ export function VideoPreview({
             <button
               type="button"
               onClick={() => stepFrame(-1)}
-              className="p-micro rounded text-text-secondary hover:text-text-primary transition-colors"
+              className="p-micro rounded text-text-secondary hover:text-text-primary u-t-hover"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -410,7 +410,7 @@ export function VideoPreview({
             <button
               type="button"
               onClick={() => stepFrame(1)}
-              className="p-micro rounded text-text-secondary hover:text-text-primary transition-colors"
+              className="p-micro rounded text-text-secondary hover:text-text-primary u-t-hover"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -429,7 +429,7 @@ export function VideoPreview({
                   setMuted(next);
                   if (video) video.muted = next;
                 }}
-                className="p-micro rounded hover:text-text-primary transition-colors"
+                className="p-micro rounded hover:text-text-primary u-t-hover"
                 aria-label={muted ? '取消静音' : '静音'}
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -469,7 +469,7 @@ export function VideoPreview({
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="p-micro rounded hover:text-text-primary transition-colors"
+                className="p-micro rounded hover:text-text-primary u-t-hover"
                 aria-label="全屏"
               >
                 {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}

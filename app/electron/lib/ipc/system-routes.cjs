@@ -64,6 +64,24 @@ const registerSystemRoutes = ({
       (error) => ({ ok: false, error: String((error && error.message) || error) }),
     );
   });
+
+  // 本机硬件规格(评审 P9:落 system-routes,这里已注入 app/os 依赖):
+  // 每条产线约 4-6GB(ffmpeg 转码 + OCR 分片 + Python),自动建议 = 核数÷2 与 内存÷6GB 取小,封顶 4。
+  ipcMain.handle('desktop:system-specs', () => {
+    const os = require('node:os');
+    const cpuCores = os.cpus().length;
+    const totalMemGB = os.totalmem() / 2 ** 30;
+    const freeMemGB = os.freemem() / 2 ** 30;
+    const byCores = Math.floor(cpuCores / 2);
+    const byMem = Math.floor(totalMemGB / 6);
+    const suggested = Math.max(1, Math.min(4, Math.min(byCores, byMem)));
+    return {
+      cpuCores,
+      totalMemGB: Math.round(totalMemGB * 10) / 10,
+      freeMemGB: Math.round(freeMemGB * 10) / 10,
+      suggested,
+    };
+  });
 };
 
 module.exports = { registerSystemRoutes, PAGE_TITLES };

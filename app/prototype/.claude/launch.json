@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "prototype-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--config.verify-deps-before-run=false", "run", "tsx", "node_modules/@rspack/cli/bin/rspack", "serve"],
+      "port": 3000
+    }
+  ]
+}

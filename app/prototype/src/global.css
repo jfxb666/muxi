@@ -16,10 +16,10 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* ---- 圆角阶梯：控件 8 / 卡片 12 / 弹层 16（圆形单独用 full） ---- */
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
+  /* ---- 圆角阶梯：控件 10 / 卡片 16 / 弹层 20（圆形单独用 full） ---- */
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 20px;
   --radius-control: var(--r-sm);
   --radius-chip: var(--r-sm);
   --radius-field: var(--r-sm);
@@ -49,6 +49,22 @@ body {
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* 氛围底：左上主色辉光 + 右下 type-hook 微光，随主题换色（渐变无法走 utility，
+     属 AGENTS.md 允许的 var(--color-*) 例外区，已集中在本文件并注释） */
+  background-image:
+    radial-gradient(1100px 520px at 12% -8%, hsl(var(--color-brand-primary) / 0.07), transparent 60%),
+    radial-gradient(900px 480px at 96% 108%, hsl(var(--color-type-hook) / 0.06), transparent 62%);
+  background-attachment: fixed;
+}
+
+/* ---- Impeccable「browser surfaces」:选区/光标也是设计的一部分 ---- */
+::selection {
+  background-color: hsl(var(--color-brand-primary) / 0.32);
+  color: hsl(var(--color-text-primary));
+}
+input,
+textarea {
+  caret-color: hsl(var(--color-brand-primary));
 }
 
 .layout-safe {
@@ -178,8 +194,8 @@ body {
 .u-t-hover { transition-property: background-color, border-color, color, opacity, box-shadow; transition-duration: var(--dur-hover); transition-timing-function: linear; }
 .u-t-fade { transition-property: opacity, transform; transition-duration: var(--dur-fade); transition-timing-function: var(--ease-standard); }
 .u-t-panel { transition-property: opacity, transform; transition-duration: var(--dur-panel); transition-timing-function: var(--ease-standard); }
-.u-card-hover { transition: border-color var(--dur-hover) linear, background-color var(--dur-hover) linear; }
-.u-card-hover:hover { border-color: hsl(var(--color-brand-primary) / 0.55); background-color: hsl(var(--color-surface-elevated)); }
+.u-card-hover { transition: border-color var(--dur-hover) linear, background-color var(--dur-hover) linear, transform var(--dur-hover) linear; }
+.u-card-hover:hover { border-color: hsl(var(--color-border-strong)); background-color: hsl(var(--color-surface-elevated)); transform: translateY(-1px); }
 .u-press { transition: transform var(--dur-hover) linear; }
 .u-press:active:not(:disabled) { transform: scale(0.985); }
 .u-press-soft:active:not(:disabled) { transform: scale(0.993); }
@@ -222,6 +238,19 @@ body {
 .u-toast-in { animation: u-enter-rise var(--dur-panel) var(--ease-standard) both; }
 .u-toast-out { animation: u-exit-fade var(--dur-fade) var(--ease-exit) both; }
 
+/* ---- 首屏进场：.u-stagger 容器的直接子元素按 60ms 阶梯揭示（全站唯一允许的 delay 编排） ---- */
+@keyframes u-stagger-item { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.u-stagger > * { animation: u-stagger-item 240ms var(--ease-out-soft) both; }
+.u-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.u-stagger > *:nth-child(2) { animation-delay: 60ms; }
+.u-stagger > *:nth-child(3) { animation-delay: 120ms; }
+.u-stagger > *:nth-child(4) { animation-delay: 180ms; }
+.u-stagger > *:nth-child(5) { animation-delay: 240ms; }
+.u-stagger > *:nth-child(6) { animation-delay: 300ms; }
+.u-stagger > *:nth-child(7) { animation-delay: 360ms; }
+.u-stagger > *:nth-child(8) { animation-delay: 420ms; }
+.u-stagger > *:nth-child(n + 9) { animation-delay: 480ms; }
+
 /* ---- 反馈：一次性，最高 240ms（全站反馈 ≤250ms），不再有 glow / zoom / 闪烁 ---- */
 @keyframes u-flash-once { 0% { background-color: hsl(var(--color-brand-primary) / 0.22); } 100% { background-color: hsl(var(--color-brand-primary) / 0); } }
 .u-flash-once { animation: u-flash-once var(--dur-panel) var(--ease-out-soft) 1 both; }
@@ -252,7 +281,8 @@ body {
   .u-page-in, .u-rise-in, .u-slide-in-left, .u-expand-in, .u-stagger-in, .u-row-in,
   .u-modal-in, .u-scale-in, .u-lock-in, .u-drawer-in, .u-drawer-out, .u-overlay-in, .u-overlay-out,
   .u-panel-out, .u-toast-in, .u-toast-out, .u-pulse-once, .u-glow-once, .u-flash-once,
-  .u-check-pop, .u-sweep-x, .u-dash-once, .u-amber-fade, .u-warn-flash {
+  .u-check-pop, .u-sweep-x, .u-dash-once, .u-amber-fade, .u-warn-flash,
+  .u-stagger > * {
     animation: u-enter-fade var(--dur-fade) linear both;
   }
 }
@@ -288,12 +318,31 @@ body {
   .ui-btn--lg { height: 44px; padding: 0 var(--space-6); font-size: var(--text-body); border-radius: var(--r-md); }
 
   .ui-btn--primary {
-    background: hsl(var(--color-brand-primary));
+    /* 渐变双 stop 约定（评审 P4）：亮 stop 用 brand-primary-hover、深 stop 用 brand-primary，
+       换主题时两个 token 一起换，渐变不会退化成纯色 */
+    background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
     color: hsl(var(--color-text-inverse));
-    /* 顶边 1px 内高光：琥珀实底的轻微物理感（有偏移的 inset，非光晕） */
-    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.18);
+    /* 顶边 1px 内高光 + 底边压暗 + 品牌色外光晕：主 CTA 是页面上最亮的一块 */
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.32),
+      inset 0 -1px 0 hsl(0 0% 0% / 0.28),
+      0 4px 14px -4px hsl(var(--color-brand-primary) / 0.45);
   }
-  .ui-btn--primary:hover:not(:disabled) { background: hsl(var(--color-brand-primary-hover)); }
+  .ui-btn--primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
+    filter: brightness(1.07) saturate(1.04);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.36),
+      inset 0 -1px 0 hsl(0 0% 0% / 0.28),
+      0 6px 20px -4px hsl(var(--color-brand-primary) / 0.55);
+  }
+  .ui-btn--primary:active:not(:disabled) {
+    filter: none;
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.14),
+      inset 0 2px 4px hsl(0 0% 0% / 0.32),
+      0 2px 8px -4px hsl(var(--color-brand-primary) / 0.4);
+  }
 
   .ui-btn--secondary {
     background: hsl(var(--color-surface-elevated));
@@ -333,6 +382,11 @@ body {
     opacity: 1;
     box-shadow: none;
   }
+  /* 次级按钮 hover 回到中性强调（不再借用品牌色，保住琥珀配额） */
+  .ui-btn--secondary:hover:not(:disabled) {
+    border-color: hsl(var(--color-border-strong));
+    background: hsl(var(--color-surface-elevated));
+  }
   .ui-btn[aria-busy='true']::before {
     content: '';
     width: 12px;
@@ -362,6 +416,7 @@ body {
     outline: none;
     border-color: hsl(var(--color-brand-primary) / 0.7);
     background: hsl(var(--color-surface-raised));
+    box-shadow: 0 0 0 3px hsl(var(--color-brand-primary) / 0.14);
   }
   .ui-field:disabled { opacity: 0.5; cursor: not-allowed; }
   textarea.ui-field { height: auto; padding: var(--space-2) var(--space-3); line-height: 1.5; }
@@ -371,6 +426,7 @@ body {
     background: hsl(var(--color-surface-raised));
     border: var(--stroke-w) solid hsl(var(--color-border-subtle));
     border-radius: var(--radius-card);
+    box-shadow: 0 1px 2px 0 hsl(0 0% 0% / 0.28), inset 0 1px 0 hsl(0 0% 100% / 0.03);
   }
   .ui-panel {
     background: hsl(var(--color-surface-elevated));
@@ -419,6 +475,7 @@ body {
   }
   .ui-table tbody tr { transition: background-color var(--dur-hover) linear; }
   .ui-table tbody tr:hover { background: hsl(var(--color-surface-elevated) / 0.6); }
+  .ui-table tbody tr:last-child td { border-bottom: 0; }
 
   /* 空态 / 骨架 / 报错：三套固定语言 */
   .ui-empty {
@@ -433,6 +490,9 @@ body {
     color: hsl(var(--color-text-muted));
     font-size: var(--text-caption);
     text-align: center;
+    background:
+      radial-gradient(ellipse 60% 50% at 50% 0%, hsl(var(--color-brand-primary) / 0.04), transparent),
+      hsl(var(--color-surface-raised) / 0.4);
   }
   .ui-skeleton {
     border-radius: var(--radius-control);
@@ -471,11 +531,13 @@ body {
     color: hsl(var(--color-text-secondary));
     transition: background-color var(--dur-hover) linear, color var(--dur-hover) linear;
   }
-  .ui-segment > button:hover:not([aria-pressed='true']) { color: hsl(var(--color-text-primary)); }
+  .ui-segment > button:hover:not([aria-pressed='true']):not(:disabled) { color: hsl(var(--color-text-primary)); }
   .ui-segment > button[aria-pressed='true'] {
     background: hsl(var(--color-brand-primary));
     color: hsl(var(--color-text-inverse));
+    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.2);
   }
+  .ui-segment > button:disabled { opacity: 0.42; cursor: not-allowed; }
 
   /* 开关：轨道 36×20，滑块 16，位移用 transition 可打断，不做回弹 */
   .ui-switch {
@@ -491,7 +553,7 @@ body {
     transition: background-color var(--dur-hover) linear, border-color var(--dur-hover) linear;
   }
   .ui-switch[aria-checked='true'] {
-    background: hsl(var(--color-brand-primary) / 0.9);
+    background: hsl(var(--color-brand-primary));
     border-color: hsl(var(--color-brand-primary));
   }
   .ui-switch::after {
@@ -614,3 +676,121 @@ body {
   .ui-table tbody tr { transition-duration: 120ms; }
 }
 
+
+/* ---------------------------------------------------------------
+   v3 大改层：氛围光 · 玻璃面板 · 渐变标题 · 主按钮光泽
+   琥珀仍是唯一主色：所有彩色都从这里或 type-hook 语义紫出发
+   --------------------------------------------------------------- */
+
+/* 玻璃拟态面板：用于页面级大卡片（项目库列表 / 工作台主面板） */
+.u-glass {
+  background:
+    linear-gradient(180deg, hsl(0 0% 100% / 0.045), hsl(0 0% 100% / 0.015)),
+    hsl(var(--color-surface-raised) / 0.82);
+  border: 1px solid hsl(0 0% 100% / 0.09);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 1px 0 0 hsl(0 0% 100% / 0.06) inset,
+    0 12px 32px -16px hsl(0 0% 0% / 0.55);
+}
+
+/* 渐变大标题：项目库/工作台页面标题专属（琥珀 → 暖白，低调不花哨） */
+.u-title-gradient {
+  background: linear-gradient(100deg, hsl(var(--color-brand-primary)) 0%, hsl(var(--color-text-primary) / 0.82) 55%, hsl(var(--color-text-primary)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 空态巨型徽章：琥珀光环 + 内嵌高光 */
+.u-hero-badge {
+  background:
+    radial-gradient(circle at 30% 25%, hsl(var(--color-brand-primary) / 0.22), transparent 55%),
+    hsl(var(--color-surface-elevated));
+  border: 1px solid hsl(var(--color-brand-primary) / 0.35);
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.1),
+    0 8px 28px -10px hsl(var(--color-brand-primary) / 0.35);
+}
+
+/* 工程列表行 hover：琥珀左侧光条 + 抬升 */
+.u-project-row { position: relative; transition: background-color var(--dur-hover) linear; }
+.u-project-row::after {
+  content: '';
+  position: absolute;
+  left: 0; top: 12%; bottom: 12%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-type-hook)));
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition: opacity var(--dur-hover) linear, transform var(--dur-hover) var(--ease-standard);
+}
+.u-project-row:hover { background-color: hsl(var(--color-surface-elevated) / 0.7); }
+.u-project-row:hover::after { opacity: 1; transform: scaleY(1); }
+
+/* 阶段进度轨（顶栏）：轨道 + 可点胶囊 */
+.u-stage-rail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: hsl(var(--color-surface-base) / 0.85);
+  border: 1px solid hsl(var(--color-border-subtle));
+  box-shadow: inset 0 1px 2px hsl(0 0% 0% / 0.3);
+}
+.u-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: hsl(var(--color-text-secondary));
+  border: 1px solid transparent;
+  transition: background-color var(--dur-hover) linear, color var(--dur-hover) linear, border-color var(--dur-hover) linear;
+}
+.u-stage-pill:hover:not(:disabled):not([aria-current='step']) {
+  color: hsl(var(--color-text-primary));
+  background: hsl(var(--color-surface-elevated));
+}
+.u-stage-pill[aria-current='step'] {
+  color: hsl(var(--color-text-inverse));
+  background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.4),
+    0 2px 10px -2px hsl(var(--color-brand-primary) / 0.5);
+}
+.u-stage-pill:disabled { color: hsl(var(--color-text-muted)); opacity: 0.45; cursor: not-allowed; }
+
+/* 头像式品牌块：带渐变与光晕 */
+.u-logo-gem {
+  background: linear-gradient(145deg, hsl(var(--color-brand-primary-hover)) 0%, hsl(var(--color-brand-primary)) 100%);
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.45),
+    inset 0 -2px 4px hsl(0 0% 0% / 0.35),
+    0 4px 12px -3px hsl(var(--color-brand-primary) / 0.45);
+}
+
+/* 封面缩略块：琥珀扫描光带 */
+.u-thumb-sheen { position: relative; overflow: hidden; }
+.u-thumb-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 42%, hsl(var(--color-brand-primary) / 0.18) 50%, transparent 58%);
+  transform: translateX(-120%);
+  transition: transform 0s;
+  pointer-events: none;
+}
+.group:hover .u-thumb-sheen::after { transform: translateX(120%); transition: transform 480ms var(--ease-out-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .u-thumb-sheen::after { transition: none; }
+  .u-project-row::after { transition: opacity 120ms linear; transform: none; }
+}

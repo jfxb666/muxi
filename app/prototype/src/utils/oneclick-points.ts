@@ -6,6 +6,12 @@
  */
 import type { AiPoint, AiPointsDeleteResult, AiPointsUpsertResult } from '../desktop/bridge';
 
+/** 打点撤销条目:upsert 记改动前的点(新增时 prev=null),delete 记被删的点。
+ *  类型住在纯函数层(本文件),store 引用之——避免 store↔points 循环 import */
+export type PointUndoEntry =
+  | { kind: 'upsert'; pointId: string; prev: AiPoint | null }
+  | { kind: 'delete'; pointId: string; prev: AiPoint };
+
 /** 手动加点的默认 span(v6 原型:高光 4s / 钩子 3s) */
 export const DEFAULT_MANUAL_SPAN_MS: Record<AiPoint['type'], number> = {
   highlight: 4_000,
@@ -77,11 +83,13 @@ export interface PointSyncClient {
   aiPointsDelete(pointId: string): Promise<AiPointsDeleteResult>;
 }
 
-/** 乐观同步的宿主端口:store 点列表 + 用户提示 */
+/** 乐观同步的宿主端口:store 点列表 + 用户提示;pushUndo 可选(测试/mock 可不传) */
 export interface PointSyncPort {
   getPoints(): AiPoint[];
   setPoints(points: AiPoint[]): void;
   toast(message: string): void;
+  /** 改动成功后入撤销栈;不传则不留撤销步 */
+  pushUndo?(entry: PointUndoEntry): void;
 }
 
 export interface PointSync {
@@ -99,9 +107,11 @@ const errorText = (error: unknown): string =>
 /**
  * 创建点级乐观同步器:所有改动只经 aiPointsUpsert / aiPointsDelete,
  * 任何 IPC 失败都回滚到改动前快照并 toast;调用序列永不出现整份覆盖接口。
+ * 成功的 add/update/remove 都向 port.pushUndo 留一步撤销(失败回滚不入栈)。
  */
 export function createPointSync(client: PointSyncClient, port: PointSyncPort): PointSync {
   let tempSeq = 0;
+  const pushUndo = port.pushUndo;
 
   const rollback = (snapshot: AiPoint[], action: string, error: unknown): false => {
     port.setPoints(snapshot);
@@ -123,7 +133,9 @@ export function createPointSync(client: PointSyncClient, port: PointSyncPort): P
           return null;
         }
         if (result.points) port.setPoints(result.points);
-        return result.pointId ?? input.point_id ?? tempId;
+        const effectiveId = result.pointId ?? input.point_id ?? tempId;
+        pushUndo?.({ kind: 'upsert', pointId: effectiveId, prev: null });
+        return effectiveId;
       } catch (error) {
         rollback(snapshot, '保存打点', error);
         return null;
@@ -142,6 +154,7 @@ export function createPointSync(client: PointSyncClient, port: PointSyncPort): P
         const result = await client.aiPointsUpsert(body);
         if (!result.ok) return rollback(snapshot, '保存打点', result.error ?? '未知错误');
         if (result.points) port.setPoints(result.points);
+        pushUndo?.({ kind: 'upsert', pointId, prev: original });
         return true;
       } catch (error) {
         return rollback(snapshot, '保存打点', error);
@@ -149,11 +162,13 @@ export function createPointSync(client: PointSyncClient, port: PointSyncPort): P
     },
     async remove(pointId) {
       const snapshot = port.getPoints();
+      const removed = snapshot.find((p) => p.point_id === pointId) ?? null;
       port.setPoints(applyPointRemove(snapshot, pointId));
       try {
         const result = await client.aiPointsDelete(pointId);
         if (!result.ok) return rollback(snapshot, '删除打点', result.error ?? '未知错误');
         if (result.points) port.setPoints(result.points);
+        if (removed) pushUndo?.({ kind: 'delete', pointId, prev: removed });
         return true;
       } catch (error) {
         return rollback(snapshot, '删除打点', error);

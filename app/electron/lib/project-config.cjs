@@ -97,6 +97,11 @@ const PARAM_SCHEMA = [
     slider: true, target: 'minTotal', hint: '拉拽条 0–10 分钟；常用 2–8 分钟' },
   { key: 'maxTotal', group: '成片', label: '最长时长', type: 'number', default: 300, min: 0, max: 600, step: 10, unit: '秒',
     slider: true, target: 'maxTotal', hint: '拉拽条 0–10 分钟；常用 2–8 分钟' },
+  // MP4 直出(本轮新功能):默认只出剪映草稿;开 MP4 后 ffmpeg 本地渲染,草稿照常交付
+  { key: 'renderMp4', group: '成片', label: 'MP4 直出', type: 'boolean', default: false,
+    target: 'renderMp4', hint: '开启后除剪映草稿外,本地 ffmpeg 逐条渲染 MP4(无字幕干净画面);渲染失败不影响草稿' },
+  { key: 'mp4OutDir', group: '成片', label: 'MP4 输出目录', type: 'string', default: '',
+    target: 'mp4OutDir', hint: '留空 = 草稿库同级 mp4/ 目录' },
 
   // ---- 视觉增强（默认全关；开启会偏离草稿结构铁律）----
   { key: 'videoSpeed', group: '视觉增强', label: '轻随机变速', type: 'enum', default: 'none',

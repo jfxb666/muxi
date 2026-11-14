@@ -46,7 +46,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         role="dialog"
         aria-modal="true"
         aria-label="任务中心"
-        className="flex h-full w-[420px] flex-col gap-base border-l border-border-subtle bg-surface-raised p-base shadow-lg u-drawer-in"
+        className="flex h-full w-[420px] flex-col gap-base border-l border-border-subtle bg-surface-raised p-base shadow-[var(--shadow-overlay)] u-drawer-in"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-snug">

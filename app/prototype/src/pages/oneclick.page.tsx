@@ -32,7 +32,7 @@ const HELP_ROWS: [string, string][] = [
   ['H', '在播放头添加高光点'],
   ['K', '在播放头添加钩子点'],
   ['Delete / Backspace', '删除选中的点'],
-  ['Ctrl+Z', '撤销上一次排序或移除'],
+  ['Ctrl+Z', '撤销上一次打点改动 / 排序或移除'],
   ['?', '打开/关闭本帮助'],
   ['Esc', '关闭最上层的弹层'],
 ];
@@ -110,8 +110,8 @@ export default function OneclickPage() {
         event.preventDefault();
         event.stopPropagation();
         if (s.stage === 2) {
-          // 阶段 2 撤销最近删除的打点；阶段 3 撤销勾选/排序
-          window.dispatchEvent(new Event('muxi:undo-point'));
+          // 阶段 2 撤销最近一次打点改动（store 撤销栈，含新增/修改/删除）
+          useOneclickStore.getState().undoPointEdit();
         } else {
           useOneclickStore.getState().undoCompose();
         }
@@ -162,7 +162,7 @@ export default function OneclickPage() {
             role="dialog"
             aria-modal="true"
             aria-label="快捷键帮助"
-            className="relative w-full max-w-md rounded-lg border border-border-subtle bg-surface-raised p-base shadow-lg u-modal-in"
+            className="relative w-full max-w-md rounded-lg border border-border-subtle bg-surface-raised p-base shadow-[var(--shadow-overlay)] u-modal-in"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(event) => {
               if (event.key !== 'Tab') return;

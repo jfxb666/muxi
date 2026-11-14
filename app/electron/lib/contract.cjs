@@ -84,6 +84,14 @@ const validateSpec = (spec) => {
     errors.push('spec.legacySplit 必须是布尔');
   }
 
+  // MP4 直出(本轮新功能):renderMp4 可选布尔;mp4OutDir 可选字符串(空 = 草稿库同级 mp4/)
+  if (!isMissing(spec.renderMp4) && typeof spec.renderMp4 !== 'boolean') {
+    errors.push('spec.renderMp4 必须是布尔');
+  }
+  if (!isMissing(spec.mp4OutDir) && typeof spec.mp4OutDir !== 'string') {
+    errors.push('spec.mp4OutDir 必须是字符串');
+  }
+
   // projectConfig 可选(U1 参数中心随运行下发):给了必须是普通对象,坏值不进产线 spec.json
   if (!isMissing(spec.projectConfig) &&
       (typeof spec.projectConfig !== 'object' || Array.isArray(spec.projectConfig))) {

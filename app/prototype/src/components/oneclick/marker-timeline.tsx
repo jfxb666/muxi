@@ -48,7 +48,7 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 const NAV_BTN =
-  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
+  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
 
 export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: boolean } = {}) {
   const materialDir = useOneclickStore((s) => s.materialDir);
@@ -68,7 +68,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const [preview, setPreview] = React.useState<{ id: string; startMs: number; endMs: number } | null>(null);
   const [dragging, setDragging] = React.useState(false);
   const [toast, setToast] = React.useState('');
-  const [undoPoint, setUndoPoint] = React.useState<AiPoint | null>(null);
+  const pointUndo = useOneclickStore((s) => s.pointUndo);
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const dragRef = React.useRef<DragState | null>(null);
@@ -78,7 +78,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const seekRef = React.useRef<((sec: number) => void) | null>(null);
   const urlCacheRef = React.useRef(new Map<string, string>());
 
-  // 点级乐观同步器:port 直连 store,toast 走本组件
+  // 点级乐观同步器:port 直连 store,toast 走本组件;成功改动进 store 撤销栈(单一事实源)
   const sync = React.useMemo<PointSync | null>(() => {
     const bridge = desktop;
     if (!bridge?.aiPointsUpsert || !bridge.aiPointsDelete) return null;
@@ -86,6 +86,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
       getPoints: () => useOneclickStore.getState().points,
       setPoints: (next) => useOneclickStore.getState().setPoints(next),
       toast: setToast,
+      pushUndo: (entry) => useOneclickStore.getState().pushPointUndo(entry),
     });
   }, []);
 
@@ -254,45 +255,15 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const removePoint = (pointId: string) => {
     const syncNow = guardPointEdit();
     if (!syncNow) return;
-    // 删除前留一份原始点：成功后进撤销位，5 秒内 Ctrl+Z / Toast 按钮可恢复
-    const removed = useOneclickStore.getState().points.find((p) => p.point_id === pointId) || null;
     void (async () => {
       const ok = await syncNow.remove(pointId);
       if (!ok) return;
       if (useOneclickStore.getState().selectedPointId === pointId) {
         useOneclickStore.getState().setSelectedPoint('');
       }
-      if (removed) {
-        setUndoPoint(removed);
-        setToast('已删除 1 个打点');
-      }
+      setToast('已删除 1 个打点');
     })();
   };
-
-  /** 撤销删除：把原点原样 UPSERT 回去（point_id 不变，时间/类型/旁白全保留） */
-  const undoRemove = () => {
-    const point = undoPoint;
-    const bridge = desktop;
-    if (!point || !bridge?.aiPointsUpsert) return;
-    void (async () => {
-      const result = await bridge.aiPointsUpsert(point);
-      if (result.ok) {
-        useOneclickStore.getState().setPoints(result.points);
-        useOneclickStore.getState().setSelectedPoint(point.point_id);
-        setUndoPoint(null);
-        setToast('已恢复');
-      } else {
-        setToast(result.error || '恢复失败');
-      }
-    })();
-  };
-
-  // 阶段 2 的 Ctrl+Z：页面捕获层转发到本组件，恢复最近删除的点
-  React.useEffect(() => {
-    const handler = () => undoRemove();
-    window.addEventListener('muxi:undo-point', handler);
-    return () => window.removeEventListener('muxi:undo-point', handler);
-  });
 
   // v5 快捷键命令消费:页面捕获层 emit → 这里执行(H/K 在播放头加点,Del 删选中点)
   React.useEffect(() => {
@@ -406,7 +377,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           event.stopPropagation();
           removePoint(point.point_id);
         }}
-        className={`absolute bottom-1 top-1 cursor-grab rounded-sm ${point.type === 'highlight' ? 'bg-brand-primary' : 'bg-type-hook'} ${selectedNow ? 'ring-2 ring-focus-ring' : 'opacity-90'} ${isActive ? 'cursor-grabbing' : ''}`}
+        className={`absolute bottom-1 top-1 cursor-grab rounded-sm border ${point.type === 'highlight' ? 'border-black/25 bg-brand-primary' : 'border-black/25 bg-type-hook'} ${selectedNow ? 'ring-2 ring-focus-ring ring-offset-1 ring-offset-surface-base' : 'opacity-90'} ${isActive ? 'cursor-grabbing' : ''} ${point.type === 'highlight' ? 'shadow-[inset_0_1px_0_hsl(0_0%_100%/0.3)]' : ''}`}
         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
       >
         <span
@@ -449,11 +420,17 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           ref={trackRef}
           data-testid="marker-track"
           onPointerDown={onTrackPointerDown}
-          className="relative h-9 cursor-crosshair select-none rounded-sm border border-border-subtle bg-surface-base"
+          className="relative h-9 cursor-crosshair select-none rounded-sm border border-border-subtle bg-surface-base shadow-[inset_0_1px_2px_hsl(0_0%_0%/0.35)]"
         >
+          {/* 秒刻度：每 10% 一根细线，读得出行进位置 */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex">
+            {Array.from({ length: 9 }, (_, i) => (
+              <span key={i} className="h-full w-px bg-border-subtle/40" style={{ marginLeft: 'calc(10% - 1px)' }} />
+            ))}
+          </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 top-0 w-px bg-text-muted"
+            className="pointer-events-none absolute bottom-0 top-0 z-[1] w-0.5 bg-text-primary shadow-[0_0_6px_hsl(0_0%_100%/0.4)]"
             style={{ left: `${playPct}%` }}
           />
           {visible.map((point) => renderMarker(point, total))}
@@ -468,13 +445,13 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 flex -translate-x-1/2 items-center gap-snug rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 flex -translate-x-1/2 items-center gap-snug rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
       <span>{toast}</span>
-      {undoPoint ? (
+      {pointUndo.length > 0 ? (
         <button
           type="button"
-          onClick={undoRemove}
-          className="rounded-sm px-micro py-micro font-medium text-brand-primary transition-colors hover:bg-brand-primary/10"
+          onClick={() => useOneclickStore.getState().undoPointEdit()}
+          className="rounded-sm px-micro py-micro font-medium text-brand-primary u-t-hover hover:bg-brand-primary/10"
         >
           撤销
         </button>
@@ -495,7 +472,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
 
   return (
     <section
-      className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base"
+      className="flex flex-col gap-base u-glass rounded-xl p-base"
       data-testid="marker-timeline-root"
     >
       <div className="flex items-center justify-between gap-snug">
@@ -530,6 +507,16 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           </button>
         </div>
         <div className="flex items-center gap-snug">
+          <button
+            type="button"
+            data-testid="marker-undo"
+            disabled={pointUndo.length === 0 || Boolean(pointEditGuardMessage(useOneclickStore.getState()))}
+            onClick={() => useOneclickStore.getState().undoPointEdit()}
+            title={pointUndo.length > 0 ? '撤销最近一次打点改动(Ctrl+Z)' : '没有可撤销的打点操作'}
+            className="rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-secondary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            撤销
+          </button>
           <div
             className="flex items-center overflow-hidden rounded-md border border-border-subtle"
             role="group"
@@ -538,7 +525,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
             <button
               type="button"
               onClick={() => useOneclickStore.getState().setMarkType('highlight')}
-              className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium transition-colors ${
+              className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium u-t-hover ${
                 markType === 'highlight'
                   ? 'bg-brand-primary text-text-inverse'
                   : 'bg-surface-base text-text-secondary hover:text-text-primary'
@@ -550,7 +537,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
             <button
               type="button"
               onClick={() => useOneclickStore.getState().setMarkType('hook')}
-              className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium transition-colors ${
+              className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium u-t-hover ${
                 markType === 'hook'
                   ? 'bg-type-hook text-text-inverse'
                   : 'bg-surface-base text-text-secondary hover:text-text-primary'

@@ -3,6 +3,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, s
 const fs = require('node:fs');
 const path = require('node:path');
 const { ConfigStore } = require('./lib/config.cjs');
+const { createTaskQueue } = require('./lib/task-queue.cjs');
 const { createWindowSaver } = require('./lib/window-state.cjs');
 const { detectFfmpeg } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
@@ -60,10 +61,13 @@ const workDirOf = () => {
 
 const createWindow = () => {
   const defaults = getStore().get().window || {};
+  // 窗口底色跟主题走（评审 P5）：海洋主题开窗瞬间不再闪暖色
+  const theme = getStore().get().state?.settings?.theme;
+  const windowBackground = theme === 'deep-ocean' ? '#0e101b' : '#1c1917';
   mainWindow = new BrowserWindow({
     width: Number(defaults.width) || 1440, height: Number(defaults.height) || 900,
     minWidth: 1024, minHeight: 720, center: true, show: false,
-    title: APP_NAME, backgroundColor: '#1c1917', autoHideMenuBar: true,
+    title: APP_NAME, backgroundColor: windowBackground, autoHideMenuBar: true,
     icon: path.resolve(__dirname, '../build/icon.ico'),
     webPreferences: { preload: path.resolve(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
@@ -126,6 +130,21 @@ const registerIpc = () => {
   const currentPythonPath = () => resolvePythonPath({
     configPythonPath: getStore().get().pipeline?.pythonPath, repoRoot: REPO_ROOT,
   });
+  // 批量任务队列(P8 单例):产线生成与素材分析共用;并发度读 config.queue
+  const systemSpecs = () => {
+    const os = require('node:os');
+    const cpuCores = os.cpus().length;
+    const totalMemGB = os.totalmem() / 2 ** 30;
+    const suggested = Math.max(1, Math.min(4, Math.min(Math.floor(cpuCores / 2), Math.floor(totalMemGB / 6))));
+    return { cpuCores, totalMemGB, suggested };
+  };
+  const taskQueue = createTaskQueue({
+    getConcurrency: () => {
+      const queue = getStore().get().queue || {};
+      if (queue.concurrencyMode === 'manual') return Number(queue.manualConcurrency) || 1;
+      return systemSpecs().suggested;
+    },
+  });
   const pipelineService = createPipelineService({
     pythonPath: currentPythonPath(),
     getPythonPath: currentPythonPath,
@@ -152,12 +171,13 @@ const registerIpc = () => {
   registerProjectLibraryRoutes({
     ipcMain, getStore, repoRoot: REPO_ROOT, registry: getRegistry(),
     resolvePythonPath,
+    taskQueue,
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
   });
   registerTemplateRoutes({ ipcMain, dialog, repoRoot: REPO_ROOT });
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });
-  registerPipelineRoutes({ ...shared, pipelineService,
+  registerPipelineRoutes({ ...shared, pipelineService, taskQueue,
     readLlmKey: () => shared.readSecret(),
     setCurrentSender: (sender) => { currentSender = sender; } });
 };

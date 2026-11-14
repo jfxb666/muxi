@@ -65,7 +65,7 @@ export function SectionCard({
     <section
       className={
         tone === 'raised'
-          ? 'bg-surface-raised border border-border-subtle rounded-md p-comfortable flex flex-col gap-snug'
+          ? 'u-glass rounded-xl p-comfortable flex flex-col gap-snug'
           : 'bg-surface-base border border-border-subtle rounded-md p-comfortable flex flex-col gap-snug'
       }
     >

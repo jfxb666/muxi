@@ -14,7 +14,9 @@ import {
   FolderOpen,
   Film,
   Library,
+  Palette,
 } from 'lucide-react';
+import { useSettingsStore, type ThemeName } from '../prototype/src/stores/settings.store';
 import { desktop, type DesktopTemplateFile, type UpdateState } from '../prototype/src/desktop/bridge';
 import { confirmDialog } from '../prototype/src/core/native-dialog';
 import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
@@ -58,7 +60,7 @@ export function SettingsDrawer({
   onSetRoleModel = () => {},
   workbench = false,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<'key' | 'dir' | 'template' | 'ending' | 'update' | 'base' | 'models' | 'roles'>(workbench ? 'key' : 'base');
+  const [activeTab, setActiveTab] = useState<'appearance' | 'key' | 'dir' | 'template' | 'ending' | 'update' | 'base' | 'models' | 'roles'>(workbench ? 'appearance' : 'base');
   const [localNotice, setLocalNotice] = useState('');
   const [modelConfigs, setModelConfigs] = useState<
     { id: string; name: string; tag: string; state: 'ok' | 'idle'; statusText: string }[]
@@ -82,10 +84,10 @@ export function SettingsDrawer({
         {/* Content 即抽屉本体：焦点圈定、Esc、遮罩点击关闭全部由 Radix 承担 */}
         <Dialog.Content
           aria-describedby={undefined}
-          className="ui-dlg-panel u-drawer-in fixed right-0 top-0 z-50 h-full w-[480px] max-w-[94vw] bg-surface-raised border-l border-border-subtle shadow-2xl flex flex-col justify-between overflow-hidden"
+          className="ui-dlg-panel u-modal-in fixed left-1/2 top-1/2 z-50 h-[min(88vh,760px)] w-[min(94vw,880px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border-subtle bg-surface-raised shadow-[var(--shadow-overlay)] flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-base py-tight border-b border-border-subtle bg-surface-base">
+          <div className="shrink-0 flex items-center justify-between px-base py-tight border-b border-border-subtle bg-surface-base">
             <div className="flex items-center gap-tight">
               <Dialog.Title asChild>
                 <span className="font-semibold text-body-lg text-text-primary">设置</span>
@@ -117,6 +119,18 @@ export function SettingsDrawer({
           {/* Sub-navigation tabs */}
           {workbench ? (
             <div className="flex border-b border-border-subtle bg-surface-base/50 px-base pt-micro gap-base">
+              <button
+                type="button"
+                onClick={() => setActiveTab('appearance')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'appearance'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                0. 外观
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('key')}
@@ -220,7 +234,8 @@ export function SettingsDrawer({
           )}
 
           {/* Content body */}
-          <div className="flex-1 overflow-y-auto p-base space-y-comfortable text-body">
+          <div className="flex-1 min-h-0 overflow-y-auto p-base space-y-comfortable text-body">
+            {workbench && activeTab === 'appearance' && <AppearancePanel />}
             {workbench && activeTab === 'key' && <WorkbenchKeyPanel />}
             {workbench && activeTab === 'dir' && <WorkbenchDirPanel />}
             {workbench && activeTab === 'template' && <WorkbenchTemplatePanel />}
@@ -493,7 +508,7 @@ export function SettingsDrawer({
           </div>
 
           {/* Footer */}
-          <div className="p-base border-t border-border-subtle bg-surface-base flex justify-end gap-snug">
+          <div className="shrink-0 p-base border-t border-border-subtle bg-surface-base flex justify-end gap-snug">
             <Dialog.Close asChild>
               <button
                 type="button"
@@ -506,6 +521,169 @@ export function SettingsDrawer({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/**
+ * 工作台设置 · 外观面板：主题切换（经典琥珀 / 深海蓝鲸）。
+ * 主题即时生效：documentElement[data-theme] + settings store 落盘（preload 启动时已按持久化值恢复）。
+ */
+const THEME_META: { name: ThemeName; title: string; desc: string; swatches: [string, string][] }[] = [
+  {
+    name: 'classic-amber',
+    title: '经典琥珀',
+    desc: '默认 · 暖夜底琥珀主色',
+    swatches: [
+      ['--color-surface-base', '底色'],
+      ['--color-brand-primary', '主色'],
+      ['--color-type-hook', '钩子'],
+      ['--color-status-success', '成功'],
+    ],
+  },
+  {
+    name: 'deep-ocean',
+    title: '深海蓝鲸',
+    desc: 'DeepSeek 蓝 · 深渊蓝夜底',
+    swatches: [
+      ['--color-surface-base', '底色'],
+      ['--color-brand-primary', '主色'],
+      ['--color-type-hook', '钩子'],
+      ['--color-status-success', '成功'],
+    ],
+  },
+];
+
+function AppearancePanel() {
+  const theme = useSettingsStore((s) => s.theme);
+  const setTheme = useSettingsStore((s) => s.setTheme);
+
+  const pickTheme = (next: ThemeName) => {
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+  };
+
+  return (
+    <div className="space-y-base" data-testid="appearance-panel">
+      <div>
+        <label className="block text-caption text-text-secondary mb-micro">主题</label>
+        <div className="grid grid-cols-2 gap-base">
+          {THEME_META.map((item) => {
+            const active = theme === item.name;
+            return (
+              <button
+                key={item.name}
+                type="button"
+                data-testid={`theme-card-${item.name}`}
+                aria-pressed={active}
+                onClick={() => pickTheme(item.name)}
+                className={`flex flex-col gap-micro rounded-md border p-snug text-left transition-colors ${
+                  active
+                    ? 'border-brand-primary bg-brand-primary/10'
+                    : 'border-border-subtle bg-surface-base hover:border-border-strong'
+                }`}
+              >
+                <span className="flex items-center justify-between gap-tight">
+                  <span className={`text-caption font-semibold ${active ? 'text-brand-primary' : 'text-text-primary'}`}>
+                    {item.title}
+                  </span>
+                  {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-brand-primary" />}
+                </span>
+                <span className="text-micro text-text-muted">{item.desc}</span>
+                <span className="flex gap-micro pt-micro" aria-hidden="true">
+                  {item.swatches.map(([varName, label]) => (
+                    <span
+                      key={varName}
+                      title={label}
+                      className="h-5 w-5 rounded-full border border-white/10 shadow-[inset_0_1px_0_hsl(0_0%_100%/0.2)]"
+                      style={{ backgroundColor: `hsl(var(${varName}))` }}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-micro text-text-muted mt-micro">切换立即生效并记住；下次启动直接进入所选主题。</p>
+      </div>
+      <ConcurrencyCard />
+    </div>
+  );
+}
+
+/**
+ * 批量并发卡：本机规格 + 自动建议值 + 手动 1-4。
+ * 自动/手动只影响主进程队列的同时运行条数；数据来自 desktop:system-specs 实测，不伪造。
+ */
+function ConcurrencyCard() {
+  const [specs, setSpecs] = useState<{ cpuCores: number; totalMemGB: number; suggested: number } | null>(null);
+  const [mode, setMode] = useState<'auto' | 'manual'>('auto');
+  const [manual, setManual] = useState(1);
+  const [notice, setNotice] = useState('');
+
+  React.useEffect(() => {
+    if (!desktop) return;
+    void desktop.systemSpecs?.().then((value) => {
+      if (!value) return;
+      setSpecs({ cpuCores: value.cpuCores, totalMemGB: value.totalMemGB, suggested: value.suggested });
+    });
+    void desktop.getConfig?.().then((config) => {
+      const queue = config?.queue as { concurrencyMode?: 'auto' | 'manual'; manualConcurrency?: number } | undefined;
+      if (queue?.concurrencyMode === 'manual' || queue?.concurrencyMode === 'auto') {
+        setMode(queue.concurrencyMode);
+        if (typeof queue.manualConcurrency === 'number') setManual(queue.manualConcurrency);
+      }
+    });
+  }, []);
+
+  const persist = (nextMode: 'auto' | 'manual', nextManual: number) => {
+    setMode(nextMode);
+    setManual(nextManual);
+    setNotice('');
+    void desktop?.setConfig?.({
+      queue: { concurrencyMode: nextMode, manualConcurrency: nextManual },
+    })?.then(() => setNotice('已保存。')).catch(() => setNotice('没保存上，请重试。'));
+  };
+
+  const effective = mode === 'auto' ? specs?.suggested ?? 1 : manual;
+
+  return (
+    <div className="rounded-md border border-border-subtle bg-surface-base p-snug flex flex-col gap-micro" data-testid="concurrency-card">
+      <span className="text-caption font-semibold text-text-primary">批量并发</span>
+      <p className="text-micro text-text-muted leading-relaxed">
+        {specs
+          ? `本机 ${specs.cpuCores} 核 / ${specs.totalMemGB} GB 内存，自动建议同时跑 ${specs.suggested} 条（核数÷2 与 内存÷6GB 取小，封顶 4）。`
+          : '正在读取本机规格…（浏览器预览不可用，桌面端显示实测值）'}
+      </p>
+      <div className="ui-segment self-start">
+        <button type="button" aria-pressed={mode === 'auto'} onClick={() => persist('auto', manual)}>
+          自动最优
+        </button>
+        <button type="button" aria-pressed={mode === 'manual'} onClick={() => persist('manual', manual)}>
+          手动
+        </button>
+      </div>
+      {mode === 'manual' ? (
+        <label className="flex items-center gap-tight text-caption text-text-secondary">
+          同时运行条数
+          <input
+            type="number"
+            min={1}
+            max={4}
+            value={manual}
+            onChange={(event) => {
+              const next = Math.max(1, Math.min(4, Number(event.target.value) || 1));
+              setManual(next);
+            }}
+            onBlur={() => persist('manual', manual)}
+            className="w-16 rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption text-text-primary focus:outline-none"
+          />
+          <span className="text-micro text-text-muted">1–4 条</span>
+        </label>
+      ) : (
+        <p className="text-micro text-text-secondary">当前按自动模式同时跑 {effective} 条。</p>
+      )}
+      {notice && <p className="text-micro text-text-secondary">{notice}</p>}
+    </div>
   );
 }
 

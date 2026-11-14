@@ -11,6 +11,12 @@ import { confirmDialog } from '../core/native-dialog';
 
 /** 设置页三层：新手只放「选预设 + 三个目录」，常用放会改结果的东西，高级是全部技术参数 */
 export type SettingsLayer = 'novice' | 'daily' | 'expert';
+
+/** 可选主题：与 theme.json meta.themes 对齐 */
+export type ThemeName = 'classic-amber' | 'deep-ocean';
+export const THEME_NAMES: ThemeName[] = ['classic-amber', 'deep-ocean'];
+const isThemeName = (value: unknown): value is ThemeName =>
+  typeof value === 'string' && (THEME_NAMES as string[]).includes(value);
 export type EndingsAllocation = 'auto' | 'manual';
 /** 模板卡分两类：片头 / 片尾 */
 export type TemplateKind = 'head' | 'tail';
@@ -19,6 +25,10 @@ export type TemplateBusy = '' | `${TemplateKind}-import` | `${TemplateKind}-dele
 
 export interface SettingsPageState {
   layer: SettingsLayer;
+
+  /** 主题：deep-ocean = 深海蓝鲸（DeepSeek 蓝），classic-amber = 经典琥珀（默认） */
+  theme: ThemeName;
+  setTheme: (theme: ThemeName) => void;
 
   materialPath: string;
   endingPath: string;
@@ -78,6 +88,7 @@ export interface SettingsPageState {
 
 interface PersistedSettings {
   layer?: SettingsLayer;
+  theme?: ThemeName;
   materialPath?: string;
   endingPath?: string;
   outputDir?: string;
@@ -123,6 +134,10 @@ const pushTemplateConfig = (kind: TemplateKind, value: string) => {
 
 export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   layer: persistedSettings.layer ?? 'novice',
+
+  theme: isThemeName(persistedSettings.theme) ? persistedSettings.theme : 'classic-amber',
+  setTheme: (theme) => set({ theme }),
+
 
   materialPath: persistedSettings.materialPath || desktopPaths?.materialRoot || '',
   endingPath: persistedSettings.endingPath || desktopPaths?.endingRoot || '',
@@ -428,6 +443,7 @@ if (desktop?.onProgress) {
 useSettingsStore.subscribe((state) => {
   writePersistedState('settings', {
     layer: state.layer,
+    theme: state.theme,
     materialPath: state.materialPath,
     endingPath: state.endingPath,
     outputDir: state.outputDir,

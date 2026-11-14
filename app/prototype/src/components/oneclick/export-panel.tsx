@@ -7,10 +7,10 @@ import { namingPreviews } from '../../utils/oneclick-compose';
 import { clampExportName, EXPORT_NAME_MAX } from '../../utils/oneclick-clamp';
 import { PathText } from '../ui/path-text';
 import { DraftPreview } from './draft-preview';
+import { useProjectConfig } from '../settings/project-config';
 
-/** MP4 直出固定答疑(本轮铁律:不启用) */
-const MP4_ANSWER =
-  'MP4 直出答疑:本地 ffmpeg 渲染即可,不需要云服务器,成本是本地渲染时间;云渲染才需服务器与服务方额度。本轮按铁律不启用。';
+/** 导出方式三选:剪映草稿(默认)/ MP4 直出 / 两者都要;写入工程配置 renderMp4 */
+type ExportMode = 'draft' | 'mp4' | 'both';
 
 const NAMING_TOKENS = ['序号', '日期', '时分秒', '素材名称', '漫剧名'] as const;
 
@@ -27,7 +27,12 @@ export function ExportPanel(): JSX.Element {
   const nameDedupe = useOneclickStore((s) => s.nameDedupe);
   const setNameDedupe = useOneclickStore((s) => s.setNameDedupe);
   const usedDraftNames = useOneclickStore((s) => s.usedDraftNames);
+  const setParamOverrides = useOneclickStore((s) => s.setParamOverrides);
+  const api = useProjectConfig();
   const [draftOutput, setDraftOutput] = useState('');
+  // 导出方式:工程配置 renderMp4 是唯一事实源;未保存的改动先进 paramOverrides 喂预估
+  const renderMp4 = api.data?.config?.renderMp4 === true;
+  const [exportMode, setExportMode] = useState<ExportMode>(renderMp4 ? 'mp4' : 'draft');
 
   useEffect(() => {
     if (!desktop?.getConfig) return;
@@ -59,8 +64,16 @@ export function ExportPanel(): JSX.Element {
     void desktop.openPath(draftOutput);
   };
 
+  /** 导出方式切换:草稿恒出;选 MP4/两者都要 → renderMp4=true,立即落盘工程配置 */
+  const pickExportMode = (mode: ExportMode) => {
+    setExportMode(mode);
+    const renderMp4Next = mode !== 'draft';
+    setParamOverrides({ renderMp4: renderMp4Next });
+    void api.commit({ renderMp4: renderMp4Next }, '导出方式');
+  };
+
   return (
-    <section data-testid="export-panel" className="flex flex-col gap-base rounded-md border border-border-subtle bg-surface-raised p-base">
+    <section data-testid="export-panel" className="flex flex-col gap-base u-glass rounded-xl p-base">
       <div className="flex items-center justify-between gap-micro">
         <h3 className="text-body-lg font-semibold text-text-primary">导出</h3>
         <span className="rounded-sm bg-status-success/10 px-micro py-micro text-micro font-medium text-status-success">
@@ -71,15 +84,37 @@ export function ExportPanel(): JSX.Element {
       <div className="flex flex-col gap-micro">
         <span className="text-caption text-text-secondary">导出方式</span>
         <div className="ui-segment" role="group" aria-label="导出方式">
-          <button type="button" aria-pressed="true">
+          <button
+            type="button"
+            data-testid="export-mode-draft"
+            aria-pressed={exportMode === 'draft'}
+            onClick={() => pickExportMode('draft')}
+          >
             剪映草稿
           </button>
-          <button type="button" data-testid="export-mode-mp4" disabled title={MP4_ANSWER}>
-            MP4 直出 · 未启用
+          <button
+            type="button"
+            data-testid="export-mode-mp4"
+            aria-pressed={exportMode === 'mp4'}
+            onClick={() => pickExportMode('mp4')}
+          >
+            MP4 直出
+          </button>
+          <button
+            type="button"
+            data-testid="export-mode-both"
+            aria-pressed={exportMode === 'both'}
+            onClick={() => pickExportMode('both')}
+          >
+            两者都要
           </button>
         </div>
         <p className="text-micro text-text-muted">
-          明文草稿落本地草稿库,打开剪映继续精剪;不经过任何云服务器,零额度消耗。
+          {exportMode === 'draft'
+            ? '明文草稿落本地草稿库,打开剪映继续精剪;不经过任何云服务器,零额度消耗。'
+            : exportMode === 'mp4'
+              ? '本地 ffmpeg 逐条渲染 MP4(无字幕干净画面);渲染失败不影响草稿,零额度消耗。'
+              : '草稿 + MP4 双产出:草稿进剪映精剪,MP4 直接分发;全部本地完成。'}
         </p>
       </div>
 
@@ -96,7 +131,7 @@ export function ExportPanel(): JSX.Element {
             data-testid="export-open-draft-dir"
             onClick={openDraftDir}
             disabled={!draftOutput || !desktop}
-            className="shrink-0 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="shrink-0 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
             打开目录
           </button>
@@ -115,7 +150,7 @@ export function ExportPanel(): JSX.Element {
           maxLength={EXPORT_NAME_MAX}
           placeholder={projectName || '未命名作品'}
           onChange={(event) => setExportName(event.target.value)}
-          className="min-w-0 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:outline-none"
+          className="min-w-0 rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
         />
         <div className="flex flex-wrap items-center gap-micro">
           {NAMING_TOKENS.map((token) => (

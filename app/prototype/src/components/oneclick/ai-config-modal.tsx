@@ -5,7 +5,7 @@
  * 识别语言与「清理记忆」当前主进程无对应键/IPC,如实标「未启用」,不造假开关。
  */
 import { useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Check, Circle, Loader2, X } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { analyzeHintText, gridRowsFromTags, type AiAnalyzeBatches } from '../../utils/oneclick-material';
@@ -75,13 +75,24 @@ export function AiConfigModal({ api }: { api: ProjectConfigApi }) {
         type="button"
         aria-pressed={selected}
         onClick={() => void api.commit({ llmEnabled: card.value }, '识别方式')}
-        className={`flex flex-col gap-micro rounded-md border p-snug text-left ${
-          selected ? 'border-border-strong bg-surface-base' : 'border-border-subtle bg-surface-base opacity-80'
+        className={`flex flex-col gap-micro rounded-md border p-snug text-left u-t-hover ${
+          selected
+            ? 'border-border-strong bg-surface-base shadow-[inset_0_1px_0_hsl(0_0%_100%/0.04)]'
+            : 'border-border-subtle bg-surface-base opacity-80 hover:border-border-strong hover:opacity-100'
         }`}
       >
         <span className="flex items-center gap-snug">
-          <span className="text-caption font-semibold text-text-primary">{selected ? '◉' : '○'} {card.label}</span>
-          <span className="text-micro text-text-muted">[{card.badge}]</span>
+          <span className="flex items-center gap-micro text-caption font-semibold text-text-primary">
+            {selected ? (
+              <Check aria-hidden="true" className="h-3.5 w-3.5 text-brand-primary" />
+            ) : (
+              <Circle aria-hidden="true" className="h-3.5 w-3.5 text-text-muted" />
+            )}
+            {card.label}
+          </span>
+          <span className="rounded-sm border border-border-subtle bg-surface-raised px-micro text-micro font-medium text-text-secondary">
+            {card.badge}
+          </span>
         </span>
         <span className="text-micro text-text-secondary leading-relaxed">{card.desc}</span>
       </button>
@@ -101,7 +112,7 @@ export function AiConfigModal({ api }: { api: ProjectConfigApi }) {
       onClick={() => setAiModalOpen(false)}
     >
       <div
-        className="relative flex max-h-[88vh] w-[640px] max-w-[94vw] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-raised shadow-xl"
+        className="relative flex max-h-[88vh] w-[640px] max-w-[94vw] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-raised shadow-[var(--shadow-overlay)]"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex shrink-0 items-center justify-between gap-base border-b border-border-subtle px-base py-snug">
@@ -190,7 +201,7 @@ export function AiConfigModal({ api }: { api: ProjectConfigApi }) {
           </button>
           <button
             type="button"
-            className="ui-btn"
+            className="ui-btn ui-btn--primary"
             disabled={analyzing || Boolean(demoId)}
             title={demoId ? '演示数据不参与真实分析' : undefined}
             onClick={() => void runAnalyze()}

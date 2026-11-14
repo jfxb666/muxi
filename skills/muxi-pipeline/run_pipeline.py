@@ -60,19 +60,23 @@ DEFAULTS = {
     "head_template": "",  # T4 片头模板视频(整段贴每条时间线最前);空=不使用
     "tail_template": "",  # T4 片尾模板视频(整段贴每条时间线最末);空=不使用
     "video_speed": "none",  # T6 轻随机变速:none=关;random=每条时间线 0.99~1.03 随机,只作用正文切段
+    "renderMp4": False,  # MP4 直出(本轮新功能):false=只出剪映草稿;true=snapshot 后追加 ffmpeg 渲染
+    "mp4OutDir": "",  # MP4 输出目录;空 = 由 run_steps 回落到草稿目录同级 mp4/
 }
 OCR_FPS = "2"
 MAX_VALIDATE_ROUNDS = 13
 STDERR_TAIL_LINES = 200
 
-# 全管线累计进度权重(总和 100)。T20 新增 template 步:权重从 verify 匀出
-# (verify 3→1、template 2,其余不变)——保证无模板/有模板两条路径终值都恰为 100 且单调不减。
-WEIGHTS = {"probe": 5, "ocr": 44, "merge": 5, "plan": 10,
-           "validate": 15, "draft": 14, "verify": 1, "template": 2, "snapshot": 1,
-           "legacy": 3}
+# 全管线累计进度权重(总和 100)。T20 新增 template 步、本轮新增 render 步(MP4 直出):
+# 权重从大步匀出(ocr 44→40、validate 15→13、draft 14→12),render 得 8——
+# 保证无模板/有模板、不开/开 MP4 各路径终值都恰为 100 且单调不减。
+WEIGHTS = {"probe": 5, "ocr": 40, "merge": 5, "plan": 10,
+           "validate": 13, "draft": 12, "verify": 1, "template": 2, "snapshot": 1,
+           "render": 8, "legacy": 3}
 _BASE = {}
 _acc = 0
-for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template", "snapshot", "legacy"]:
+for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template",
+           "snapshot", "render", "legacy"]:
     _BASE[_t] = _acc
     _acc += WEIGHTS[_t]
 
@@ -574,7 +578,47 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         snap.mkdir(exist_ok=True)
         shutil.copytree(draft_src, snap / spec["draftName"])
         shutil.copy2(work / "plan.tsv", snap / "plan.tsv")
-        emit(_payload("snapshot", "done", 100))
+        # render 开启时后面还有 render 步,进度让位给 render;关闭时这里就是终点,直接到 100
+        emit(_payload("snapshot", "done", _BASE["render"] if spec.get("renderMp4") else 100))
+
+        # ---- render(MP4 直出,本轮新功能;失败/缺 ffmpeg 一律降级为警告,不阻断草稿交付)----
+        mp4_files = []
+        if spec.get("renderMp4"):
+            ffmpeg_exe = str(spec.get("ffmpegPath") or "").strip()
+            if ffmpeg_exe in (".", "./", ".\\"):  # 占位路径视为未配置
+                ffmpeg_exe = ""
+            if not ffmpeg_exe:
+                warnings.append("MP4 直出已开启但未配置 ffmpeg,已跳过渲染(草稿不受影响)")
+                emit(_payload("render", "done", 100))
+            else:
+                emit(_payload("render", "start", _BASE["render"]))
+                mp4_out = str(spec.get("mp4OutDir") or "").strip() or \
+                    str(draft_out.parent / "mp4")
+                render_argv = [py, str(_MUXI_SCRIPTS / "render_mp4.py"),
+                               "--plan", str(work / "plan.tsv"),
+                               "--offsets", str(work / "offsets.json"),
+                               "--src", material_dir,
+                               "--out", mp4_out,
+                               "--draft-name", str(spec["draftName"]),
+                               "--ffmpeg", ffmpeg_exe,
+                               "--report", str(work / "render_report.json")]
+
+                def render_on_event(p):
+                    cur = int(p.get("current") or 0)
+                    tot = max(int(p.get("total") or 0), 1)
+                    percent = _BASE["render"] + max(1, (WEIGHTS["render"] - 1) * cur // tot)
+                    emit(_payload("render", "run", percent, current=cur, total=tot))
+
+                code, out, err = runner(render_argv, dict(env_base), on_event=render_on_event)
+                render_report = read_json_dict(work / "render_report.json") or {}
+                if code != 0:
+                    detail = str(render_report.get("error") or "").strip() or tail_lines(err, 40)
+                    warnings.append("MP4 渲染未完成(exit %d),草稿已正常产出: %s" % (code, detail))
+                else:
+                    mp4_files = [str(p) for p in (render_report.get("mp4Files") or [])]
+                    warnings.append("MP4 直出:已渲染 %d 个 MP4(无字幕干净画面,字幕轨在草稿内)"
+                                    % len(mp4_files))
+                emit(_payload("render", "done", 100))
 
         # ---- result(min/maxSeconds 从 plan.tsv 实算)----
         rows = read_plan_rows(work / "plan.tsv")
@@ -589,6 +633,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                   "minSeconds": round(min(durations), 2),
                   "maxSeconds": round(max(durations), 2),
                   "maxOverlapPct": spec["maxOverlapPct"],
+                  "mp4Files": mp4_files,
                   "warnings": warnings}
         write_result(result_path.parent, result)
         return result
@@ -599,10 +644,20 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
 
 # ---------------------------------------------------------------- CLI
 
-def real_runner(argv, env=None):
-    """真实现命令执行器:子进程输出以 utf-8 文本捕获(Windows 编码坑兜底)。"""
+def real_runner(argv, env=None, on_event=None):
+    """真实现命令执行器:子进程输出以 utf-8 文本捕获(Windows 编码坑兜底)。
+    on_event 非空时逐行解析子进程 stdout 的 PROGRESS JSON 并回调(渲染步进度透传用)。"""
     p = subprocess.run(argv, env=env, capture_output=True,
                        encoding="utf-8", errors="replace")
+    if on_event is not None:
+        for line in (p.stdout or "").splitlines():
+            if line.startswith("PROGRESS "):
+                try:
+                    payload = json.loads(line[len("PROGRESS "):])
+                except ValueError:
+                    continue
+                if isinstance(payload, dict):
+                    on_event(payload)
     return p.returncode, p.stdout or "", p.stderr or ""
 
 

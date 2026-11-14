@@ -7,7 +7,7 @@ import { useOneclickStore } from '../../stores/oneclick.store';
 import { fmtMMSS } from '../../utils/cut-mapping';
 
 const ROW =
-  'group flex w-full items-center gap-snug rounded-md px-snug py-tight text-left transition-colors u-focus hover:bg-surface-elevated';
+  'group flex w-full items-center gap-snug rounded-md px-snug py-tight text-left u-t-hover u-focus hover:bg-surface-elevated';
 
 function EpisodeRows({ withCounts }: { withCounts: boolean }) {
   const tags = useOneclickStore((s) => s.tags);
@@ -136,11 +136,11 @@ export function WorkspaceRail() {
 
   return (
     <>
-      <div className="flex flex-col gap-micro rounded-md border border-border-subtle bg-surface-raised p-snug">
+      <div className="u-glass flex flex-col gap-micro rounded-xl p-snug">
         <span className="text-caption font-semibold text-text-primary">工程结构</span>
         <span className="text-micro text-text-muted u-num">{stats}</span>
       </div>
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-snug">
+      <div className="u-glass rounded-xl p-snug">
         {stage === 1 ? <EpisodeRows withCounts={false} /> : null}
         {stage === 2 ? <EpisodeRows withCounts /> : null}
         {stage === 3 ? <ComboRows /> : null}

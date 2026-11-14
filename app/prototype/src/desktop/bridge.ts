@@ -32,6 +32,8 @@ export interface DesktopConfig {
   /** 多模板池(U5d):head/tail 模板路径数组,顺序即配比,产线按出片序轮换;单值字段读 pool[0] */
   headTemplates?: string[];
   tailTemplates?: string[];
+  /** 批量并发配置(P8):auto=按本机规格算最优,manual=用手动并发数 */
+  queue?: { concurrencyMode?: 'auto' | 'manual'; manualConcurrency?: number };
   settings: Record<string, unknown>;
   state: Record<string, unknown>;
 }
@@ -85,6 +87,8 @@ export interface DirectoryCheckResult {
 export interface PickResult {
   canceled: boolean;
   path: string;
+  /** multiSelections 时主进程返回的全部选中目录；单选场景与 [path] 等价 */
+  paths?: string[];
 }
 
 export interface TaskProgressEvent {
@@ -141,6 +145,8 @@ export interface DesktopPipelineResult {
   minSeconds?: number;
   maxSeconds?: number;
   maxOverlapPct?: number;
+  /** MP4 直出产物(本轮新功能):成功时为每条成片一个 MP4 绝对路径;未开启/跳过为空数组 */
+  mp4Files?: string[];
   failedStep?: string;
   warnings?: string[];
   stderrTail?: string;
@@ -625,7 +631,7 @@ export interface DesktopBridge {
   setConfig(patch: Record<string, unknown>): Promise<DesktopConfig>;
   loadState(key: string): Promise<unknown>;
   saveState(key: string, value: unknown): Promise<boolean>;
-  pickDirectory(options?: { title?: string; defaultPath?: string }): Promise<PickResult>;
+  pickDirectory(options?: { title?: string; defaultPath?: string; multiSelections?: boolean }): Promise<PickResult>;
   pickFile(options?: {
     title?: string;
     defaultPath?: string;
@@ -730,6 +736,16 @@ export interface DesktopBridge {
   diagnosticsExport(): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */
   sampleFrames(opts?: { count?: number }): Promise<SampleFramesResult>;
+  /** 本机硬件规格（批量并发自动建议用）；浏览器预览返回 null */
+  systemSpecs?(): Promise<SystemSpecs | null>;
+}
+
+/** desktop:system-specs 返回：自动建议 = clamp(min(核数÷2, 内存GB÷6), 1, 4) */
+export interface SystemSpecs {
+  cpuCores: number;
+  totalMemGB: number;
+  freeMemGB: number;
+  suggested: number;
 }
 
 declare global {

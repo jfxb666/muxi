@@ -47,11 +47,11 @@ export function OneclickTopbar({
             type="button"
             onClick={() => navigateTo('start')}
             title="返回项目库"
-            className="flex shrink-0 items-center gap-tight rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-primary"
+            className="flex shrink-0 items-center gap-tight rounded-sm px-snug py-micro text-caption text-text-muted u-t-hover u-focus hover:bg-surface-raised hover:text-text-primary"
           >
             <span
               aria-hidden="true"
-              className="flex h-6 w-6 items-center justify-center rounded-sm bg-brand-primary text-caption font-bold text-text-inverse"
+              className="u-logo-gem flex h-6 w-6 items-center justify-center rounded-md text-caption font-bold text-text-inverse"
             >
               幕
             </span>
@@ -62,42 +62,41 @@ export function OneclickTopbar({
           </span>
         </div>
 
-        <nav aria-label="工作台阶段" className="flex min-w-0 items-center gap-micro">
-          {STAGE_STEPS.map(({ stage: target, label }) => {
+        <nav aria-label="工作台阶段" className="u-stage-rail min-w-0">
+          {STAGE_STEPS.map(({ stage: target, label }, index) => {
             const active = target === stage;
             const unlocked = stageUnlocked(target);
             const count = countOf(target);
             return (
-              <button
-                key={target}
-                type="button"
-                disabled={!unlocked}
-                onClick={() => setStage(target)}
-                aria-current={active ? 'step' : undefined}
-                className={
-                  'flex items-center gap-tight rounded-full border px-snug py-micro text-caption transition-colors u-focus ' +
-                  (active
-                    ? 'border-brand-primary/70 bg-brand-primary/15 font-medium text-brand-primary'
-                    : unlocked
-                      ? 'border-border-subtle text-text-secondary hover:bg-surface-raised hover:text-text-primary'
-                      : 'border-border-subtle/60 text-text-muted opacity-50')
-                }
-              >
-                <span
-                  className={
-                    'flex h-4 w-4 items-center justify-center rounded-full text-micro ' +
-                    (active
-                      ? 'bg-brand-primary text-text-inverse'
-                      : 'border border-border-subtle bg-surface-elevated text-text-muted')
-                  }
-                >
-                  {target}
-                </span>
-                {label}
-                {count !== null ? (
-                  <span className="u-num text-micro text-text-muted">{count}</span>
+              <span key={target} className="flex min-w-0 items-center">
+                {index > 0 ? (
+                  <span aria-hidden="true" className="mx-1 text-text-muted/50">
+                    ·
+                  </span>
                 ) : null}
-              </button>
+                <button
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => setStage(target)}
+                  aria-current={active ? 'step' : undefined}
+                  className="u-stage-pill u-focus"
+                >
+                  <span
+                    className={
+                      'flex h-4 w-4 items-center justify-center rounded-full text-micro font-bold ' +
+                      (active
+                        ? 'bg-black/25 text-text-inverse'
+                        : 'border border-border-subtle bg-surface-elevated text-text-muted')
+                    }
+                  >
+                    {target}
+                  </span>
+                  {label}
+                  {count !== null ? (
+                    <span className="u-num text-micro opacity-70">{count}</span>
+                  ) : null}
+                </button>
+              </span>
             );
           })}
         </nav>
@@ -105,7 +104,7 @@ export function OneclickTopbar({
         <div className="flex shrink-0 items-center gap-snug">
           {projectName ? (
             <span className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption text-text-secondary">
-              可生成 <b className="text-text-primary">{estimateBadgeTotal(estimate)}</b> 条
+              可生成 <b className="u-num text-text-primary">{estimateBadgeTotal(estimate)}</b> 条
             </span>
           ) : null}
           <button
@@ -113,7 +112,7 @@ export function OneclickTopbar({
             onClick={onOpenTasks}
             disabled={!onOpenTasks}
             title="任务中心"
-            className="relative flex items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary disabled:opacity-40"
+            className="relative flex items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted u-t-hover u-focus hover:bg-surface-raised hover:text-text-secondary disabled:opacity-40"
           >
             任务
             {runningTasks > 0 ? (
@@ -125,7 +124,7 @@ export function OneclickTopbar({
             onClick={onOpenSettings}
             aria-label="设置"
             title="设置"
-            className="flex items-center rounded-sm px-snug py-micro text-caption text-text-muted transition-colors u-focus hover:bg-surface-raised hover:text-text-secondary"
+            className="flex items-center rounded-sm px-snug py-micro text-caption text-text-muted u-t-hover u-focus hover:bg-surface-raised hover:text-text-secondary"
           >
             <Settings aria-hidden="true" className="h-4 w-4" />
           </button>

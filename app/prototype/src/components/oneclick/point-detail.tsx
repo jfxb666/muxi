@@ -5,7 +5,7 @@
  * - textarea:有候选改 assigned_narration,无候选改 description(失焦提交)
  * - 本集内 ‹ › 遍历、删除打点;全部经 createPointSync 乐观提交(失败回滚 + toast)
  */
-import { Trash2 } from 'lucide-react';
+import { Trash2, Undo2 } from 'lucide-react';
 import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
@@ -18,11 +18,12 @@ import {
 import { fmtTime } from '../video-preview';
 
 const NAV_BTN =
-  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
+  'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
 
 export function PointDetail() {
   const points = useOneclickStore((s) => s.points);
   const selectedPointId = useOneclickStore((s) => s.selectedPointId);
+  const pointUndo = useOneclickStore((s) => s.pointUndo);
   const [toast, setToast] = React.useState('');
   const [draft, setDraft] = React.useState('');
 
@@ -33,6 +34,7 @@ export function PointDetail() {
       getPoints: () => useOneclickStore.getState().points,
       setPoints: (next) => useOneclickStore.getState().setPoints(next),
       toast: setToast,
+      pushUndo: (entry) => useOneclickStore.getState().pushPointUndo(entry),
     });
   }, []);
 
@@ -124,7 +126,7 @@ export function PointDetail() {
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg u-toast-in">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)] u-toast-in">
       {toast}
     </div>
   ) : null;
@@ -132,7 +134,7 @@ export function PointDetail() {
   if (!selected) {
     return (
       <div
-        className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base"
+        className="flex flex-col gap-snug u-glass rounded-xl p-base"
         data-testid="point-detail-empty"
       >
         <p className="text-caption text-text-muted">
@@ -145,7 +147,7 @@ export function PointDetail() {
 
   return (
     <div
-      className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base"
+      className="flex flex-col gap-snug u-glass rounded-xl p-base"
       data-testid="point-detail"
     >
       <div className="flex items-center justify-between gap-snug">
@@ -162,22 +164,34 @@ export function PointDetail() {
           <span className="text-body-sm font-medium text-text-primary">
             第 {selected.episode} 集
           </span>
-          <span className="font-mono text-micro text-text-muted">
+          <span className="font-mono text-micro text-text-muted u-num">
             {fmtTime(selected.start_ms / 1000)} – {fmtTime(selected.end_ms / 1000)}
           </span>
           <span className="rounded-sm bg-surface-base px-micro text-micro text-text-muted">
             {selected.source === 'manual' ? '手动' : 'AI'}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={removeSelected}
-          aria-label="删除该打点"
-          title="删除该打点(右键时间轴上的点同效)"
-          className="rounded-sm border border-border-subtle bg-surface-base p-micro text-text-muted transition-colors hover:border-status-error hover:text-status-error"
-        >
-          <Trash2 aria-hidden="true" className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-micro">
+          <button
+            type="button"
+            data-testid="point-detail-undo"
+            onClick={() => useOneclickStore.getState().undoPointEdit()}
+            disabled={pointUndo.length === 0 || Boolean(pointEditGuardMessage(useOneclickStore.getState()))}
+            title={pointUndo.length > 0 ? '撤销最近一次打点改动(Ctrl+Z)' : '没有可撤销的打点操作'}
+            className="rounded-sm border border-border-subtle bg-surface-base p-micro text-text-muted u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Undo2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={removeSelected}
+            aria-label="删除该打点"
+            title="删除该打点(右键时间轴上的点同效)"
+            className="rounded-sm border border-border-subtle bg-surface-base p-micro text-text-muted u-t-hover hover:border-status-error hover:text-status-error"
+          >
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {siblings.length > 1 ? (
@@ -218,7 +232,7 @@ export function PointDetail() {
           data-testid="cycle-narration"
           onClick={() => cycleOne(1)}
           disabled={candidates.length === 0}
-          className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           换一句
           {candidates.length === 0 ? '' : ` ${candidateIndex + 1}/${candidates.length}`}
@@ -234,7 +248,7 @@ export function PointDetail() {
         onBlur={commitDraft}
         rows={3}
         placeholder={narrMode ? '改写本句旁白(失焦提交)' : '补充描述(失焦提交)'}
-        className="w-full resize-y rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none"
+        className="w-full resize-y rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
       />
 
       {selected.end_point_reason ? (

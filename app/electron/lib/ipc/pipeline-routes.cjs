@@ -22,6 +22,7 @@ const IPC_SPEC_FIELDS = [
   'timelineCount', 'minTotal', 'maxTotal', 'orientation',
   'templateVideo', 'head_template', 'tail_template', 'video_speed', 'legacySplit',
   'head_templates', 'tail_templates',
+  'renderMp4', 'mp4OutDir',
 ];
 
 const pickSpecFields = (payload) => {

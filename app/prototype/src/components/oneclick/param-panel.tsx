@@ -71,7 +71,7 @@ function VisualEnhancementCard({ api }: { api: ProjectConfigApi }) {
   };
 
   const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-caption text-text-primary shadow-lg">
+    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
       {toast}
     </div>
   ) : null;
@@ -209,7 +209,7 @@ export function ParamPanel() {
                   type="button"
                   onClick={() => setOpenGroups((prev) => ({ ...prev, [group.title]: !open }))}
                   aria-expanded={open}
-                  className="flex items-center justify-between gap-snug rounded-sm py-micro text-left transition-colors u-focus hover:text-text-primary"
+                  className="flex items-center justify-between gap-snug rounded-sm py-micro text-left u-t-hover u-focus hover:text-text-primary"
                 >
                   <span className="flex items-center gap-micro">
                     <ChevronDown

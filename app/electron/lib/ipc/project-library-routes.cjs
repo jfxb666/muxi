@@ -35,9 +35,14 @@ const toSummary = (entry, registry) => (entry ? {
 } : null);
 
 const registerProjectLibraryRoutes = ({
-  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress,
+  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue,
 }) => {
   const analysisController = { current: null };
+  /** 批量队列(P8):注入了共享队列就按 kind='analysis' 排队,与产线生成共享并发度 */
+  const enqueueAnalysis = (runFn) => {
+    if (taskQueue) return taskQueue.enqueue('analysis', runFn);
+    return runFn(new AbortController().signal);
+  };
 
   const currentSourceDir = () => {
     const current = registry.current();
@@ -112,63 +117,73 @@ const registerProjectLibraryRoutes = ({
       task: 'analysis', phase, percent, current: extra.current, total: extra.total, file: extra.file,
     });
 
+    // 三阶段子流程：队列拿到并发位后才真正开跑（批量导入时多部剧在这里排队）
+    const runStages = async (signal) => {
+      try {
+        emit('start', 0);
+        // 1) 探测：offsets.json
+        const probe = await runStage({
+          scriptName: '01_timeline.py',
+          args: ['--dir', sourceDir, '--work', workDir],
+          signal,
+          stageLabel: 'probe',
+          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'probing', ...p }),
+        });
+        if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
+        if (probe.code !== 0) {
+          return { ok: false, reason: `素材探测失败（exit ${probe.code}）：${String(probe.err || '').slice(0, 200)}`, points: [] };
+        }
+        emit('run', 50, { total: 1 });
+
+        // 2) OCR：整目录单进程分片由 02 脚本内部处理；抽帧 2fps
+        const ocr = await runStage({
+          scriptName: '02_ocr_dir.py',
+          args: ['--dir', sourceDir, '--work', workDir, '--fps', '2'],
+          signal,
+          stageLabel: 'ocr',
+          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
+        });
+        if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
+        if (ocr.code !== 0) {
+          return { ok: false, reason: `字幕识别失败（exit ${ocr.code}）：${String(ocr.err || '').slice(0, 200)}`, points: [] };
+        }
+        emit('run', 85, { total: 1 });
+
+        // 3) 合并 OCR 片段 → subs_abs.tsv
+        const merge = await runStage({
+          scriptName: '03_merge_ocr.py',
+          args: ['--work', workDir],
+          signal,
+          stageLabel: 'merge',
+          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
+        });
+        if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
+        if (merge.code !== 0) {
+          return { ok: false, reason: `台词合并失败（exit ${merge.code}）：${String(merge.err || '').slice(0, 200)}`, points: [] };
+        }
+
+        const subs = path.join(workDir, 'subs_abs.tsv');
+        if (!fs.existsSync(subs)) {
+          return { ok: false, reason: '合并完成但未生成 subs_abs.tsv 台词表。', points: [] };
+        }
+        emit('done', 100);
+        return { ok: true, reason: '素材分析完成，可以进入打点阶段。', workDir };
+      } catch (error) {
+        return { ok: false, reason: String((error && error.message) || error), points: [] };
+      }
+    };
+
     try {
-      emit('start', 0);
-      // 1) 探测：offsets.json
-      const probe = await runStage({
-        scriptName: '01_timeline.py',
-        args: ['--dir', sourceDir, '--work', workDir],
-        signal: controller.signal,
-        stageLabel: 'probe',
-        onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'probing', ...p }),
-      });
-      if (controller.signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
-      if (probe.code !== 0) {
-        return { ok: false, reason: `素材探测失败（exit ${probe.code}）：${String(probe.err || '').slice(0, 200)}`, points: [] };
-      }
-      emit('run', 50, { total: 1 });
-
-      // 2) OCR：整目录单进程分片由 02 脚本内部处理；抽帧 2fps
-      const ocr = await runStage({
-        scriptName: '02_ocr_dir.py',
-        args: ['--dir', sourceDir, '--work', workDir, '--fps', '2'],
-        signal: controller.signal,
-        stageLabel: 'ocr',
-        onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
-      });
-      if (controller.signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
-      if (ocr.code !== 0) {
-        return { ok: false, reason: `字幕识别失败（exit ${ocr.code}）：${String(ocr.err || '').slice(0, 200)}`, points: [] };
-      }
-      emit('run', 85, { total: 1 });
-
-      // 3) 合并 OCR 片段 → subs_abs.tsv
-      const merge = await runStage({
-        scriptName: '03_merge_ocr.py',
-        args: ['--work', workDir],
-        signal: controller.signal,
-        stageLabel: 'merge',
-        onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
-      });
-      if (controller.signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
-      if (merge.code !== 0) {
-        return { ok: false, reason: `台词合并失败（exit ${merge.code}）：${String(merge.err || '').slice(0, 200)}`, points: [] };
-      }
-
-      const subs = path.join(workDir, 'subs_abs.tsv');
-      if (!fs.existsSync(subs)) {
-        return { ok: false, reason: '合并完成但未生成 subs_abs.tsv 台词表。', points: [] };
-      }
-      emit('done', 100);
-      return { ok: true, reason: '素材分析完成，可以进入打点阶段。', workDir };
-    } catch (error) {
-      return { ok: false, reason: String((error && error.message) || error), points: [] };
+      // 队列化:无队列时立即执行,有队列时排队等并发位(IPC promise 保持 pending,P7)
+      return await enqueueAnalysis((signal) => runStages(signal));
     } finally {
       analysisController.current = null;
     }
   });
 
   ipcMain.handle('desktop:analysis-cancel', () => {
+    // 队列模式:运行中的走 AbortController,排队中的直接结算取消
+    if (taskQueue && taskQueue.cancel('analysis')) return true;
     if (analysisController.current) {
       analysisController.current.abort();
       return true;

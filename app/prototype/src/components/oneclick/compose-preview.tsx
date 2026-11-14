@@ -10,7 +10,7 @@ import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 
 const TOOLBTN =
-  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50';
 
 interface Clip {
   url: string;
@@ -150,7 +150,7 @@ export function ComposePreview() {
   return (
     <section
       data-testid="compose-preview"
-      className="flex flex-col gap-snug rounded-md border border-border-subtle bg-surface-raised p-base"
+      className="flex flex-col gap-snug u-glass rounded-xl p-base"
     >
       <div className="flex items-center justify-between gap-snug">
         <h2 className="text-h3 font-semibold text-text-primary">真实预览</h2>

@@ -9,6 +9,8 @@ const path = require('node:path');
  * 渲染进程不再用 localStorage 作为主存储（localStorage 仅作浏览器预览时的降级）。
  */
 const DEFAULT_CONFIG = {
+  // 批量并发队列(P7/P8):auto = 按硬件建议,manual = 用户指定 1-4
+  queue: { concurrencyMode: 'auto', manualConcurrency: 1 },
   schemaVersion: 1,
   ffmpeg: {
     /** 手动指定的 ffmpeg.exe；空串表示用 PATH 自动探测 */

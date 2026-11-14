@@ -32,15 +32,23 @@ const registerMediaRoutes = ({
   ipcMain, dialog, shell, getMainWindow, getStore, sendProgress, collectMediaRoots,
 }) => {
   ipcMain.handle('desktop:pick-directory', async (_event, options = {}) => {
+    const multi = options.multiSelections === true;
     const result = await dialog.showOpenDialog(getMainWindow(), {
       title: options.title || '选择文件夹',
       defaultPath: options.defaultPath || undefined,
-      properties: ['openDirectory', 'createDirectory'],
+      // multiSelections(P7 批量导入):一次选多个素材目录,逐个建工程
+      properties: multi
+        ? ['openDirectory', 'createDirectory', 'multiSelections']
+        : ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) {
-      return { canceled: true, path: '' };
+      return { canceled: true, path: '', paths: [] };
     }
-    return { canceled: false, path: result.filePaths[0] };
+    return {
+      canceled: false,
+      path: result.filePaths[0],
+      paths: multi ? result.filePaths : [result.filePaths[0]],
+    };
   });
 
   ipcMain.handle('desktop:pick-file', async (_event, options = {}) => {
