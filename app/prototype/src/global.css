@@ -271,6 +271,13 @@ textarea {
 
 /* 长任务：只给骨架与进度，唯一允许保留的循环（非装饰性脉冲，见 .ui-skeleton） */
 
+/* W1.2 产线状态带：active 节点呼吸点（非装饰性状态脉冲，2s 循环，reduced-motion 降级为常亮点） */
+@keyframes u-breath { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.82); } }
+.u-breath { animation: u-breath 2s var(--ease-standard) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .u-breath { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .u-t-hover, .u-t-fade, .u-t-panel, .u-card-hover, .u-press, .u-icon-pop, .u-rowbar::before {
     transition-duration: 120ms !important;

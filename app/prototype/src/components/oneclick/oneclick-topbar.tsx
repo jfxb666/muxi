@@ -6,6 +6,7 @@ import { Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
+import { PipelineBanner } from './pipeline-banner';
 
 const STAGE_STEPS: { stage: OneclickStage; label: string }[] = [
   { stage: 1, label: '素材' },
@@ -60,6 +61,8 @@ export function OneclickTopbar({
           <span className="max-w-[28ch] truncate text-caption text-text-secondary" title={projectName}>
             {projectName || '未选择工程'}
           </span>
+          {/* W1.2 产线状态带：四节点常驻，任意时刻可见全流程进度 */}
+          <PipelineBanner />
         </div>
 
         <nav aria-label="工作台阶段" className="u-stage-rail min-w-0">
