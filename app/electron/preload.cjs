@@ -66,6 +66,21 @@ contextBridge.exposeInMainWorld('desktop', {
   /** 原生提示框:单"确定"按钮(替代 window.alert) */
   showAlert: (options) => ipcRenderer.invoke('desktop:dialog-alert', options),
 
+  /** 自动更新(PRD 12.3):检查/下载/安装与状态订阅,设置页「软件更新」面板消费 */
+  updateCheck: () => ipcRenderer.invoke('desktop:update-check'),
+  updateDownload: () => ipcRenderer.invoke('desktop:update-download'),
+  updateInstall: () => ipcRenderer.invoke('desktop:update-install'),
+  updateState: () => ipcRenderer.invoke('desktop:update-state'),
+  updateConfigGet: () => ipcRenderer.invoke('desktop:update-config-get'),
+  updateConfigSet: (patch) => ipcRenderer.invoke('desktop:update-config-set', patch),
+  getGithubTokenMasked: () => ipcRenderer.invoke('desktop:github-token-masked'),
+  setGithubToken: (token) => ipcRenderer.invoke('desktop:github-token-set', token),
+  onUpdateStatus: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('desktop:update-status', handler);
+    return () => ipcRenderer.removeListener('desktop:update-status', handler);
+  },
+
   setPage: (pageId) => ipcRenderer.send('desktop:set-page', pageId),
 
   appInfo: () => ipcRenderer.invoke('desktop:app-info'),
