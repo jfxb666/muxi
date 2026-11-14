@@ -8,6 +8,7 @@ import { FolderOpen, Loader2, Trash2 } from 'lucide-react';
 import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import { splitEndings, type AssignedEnding } from '../../utils/ending-split';
 
 /** 面板本地的片尾条目:目录导入的真探测产物,一个文件一条 */
@@ -28,18 +29,11 @@ export function EndingLibraryPanel() {
   const [slots, setSlots] = React.useState<EndingSlot[]>([]);
   const [importing, setImporting] = React.useState('');
   const [segmentCount, setSegmentCount] = React.useState(1);
-  const [toast, setToast] = React.useState('');
-
-  React.useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   /** 演示集只作交互预览:片尾写操作一律拦截(material-grid 同款口径) */
   const blockDemo = () => {
     if (demoId) {
-      setToast('演示数据,不参与片尾管理');
+      pushToast('演示数据,不参与片尾管理');
       return true;
     }
     return false;
@@ -48,7 +42,7 @@ export function EndingLibraryPanel() {
   const importFromDirectory = async () => {
     if (blockDemo()) return;
     if (!desktop?.pickDirectory || !desktop?.listEpisodes || !desktop?.probeDirectory) {
-      setToast('未接桌面壳:目录导入需在桌面端(Electron)里使用');
+      pushToast('未接桌面壳:目录导入需在桌面端(Electron)里使用', 'error');
       return;
     }
     setImporting('正在选择片尾目录…');
@@ -61,11 +55,11 @@ export function EndingLibraryPanel() {
       // adopt:false = 只列文件/只探测,不把该目录采纳为片尾库目录(评审 round1)
       const listed = await desktop.listEpisodes(dir, { adopt: false });
       if (!listed.ok) {
-        setToast('目录导入失败:' + (listed.error || '目录不可访问'));
+        pushToast('目录导入失败:' + (listed.error || '目录不可访问'), 'error');
         return;
       }
       if (listed.episodes.length === 0) {
-        setToast('该目录没有可导入的视频文件(mp4/mov/mkv/avi/flv/wmv/m4v/ts/mpeg/mpg/webm)');
+        pushToast('该目录没有可导入的视频文件(mp4/mov/mkv/avi/flv/wmv/m4v/ts/mpeg/mpg/webm)', 'error');
         return;
       }
 
@@ -75,7 +69,7 @@ export function EndingLibraryPanel() {
       const probes = Array.isArray(probed.probes) ? probed.probes : [];
       // ffprobe 缺失等全局失败:probes 为空且带 error(单文件失败不进这个分支)
       if (episodes.length === 0 && probed.error) {
-        setToast('目录导入失败:' + probed.error);
+        pushToast('目录导入失败:' + probed.error, 'error');
         return;
       }
 
@@ -114,13 +108,13 @@ export function EndingLibraryPanel() {
       );
       const imported = importedSlots.filter((slot) => slot.status === 'ready').length;
       const failed = importedSlots.length - imported;
-      setToast(
+      pushToast(
         failed > 0
           ? '已导入 ' + imported + ' 段片尾,' + failed + ' 段探测失败'
           : '已从目录导入 ' + imported + ' 段片尾',
       );
     } catch (error) {
-      setToast('目录导入失败:' + String((error as Error)?.message ?? error));
+      pushToast('目录导入失败:' + String((error as Error)?.message ?? error), 'error');
     } finally {
       setImporting('');
     }
@@ -134,7 +128,7 @@ export function EndingLibraryPanel() {
     useOneclickStore.getState().setEndingFiles(
       next.filter((slot) => slot.status === 'ready').map((slot) => slot.path),
     );
-    setToast('已移除「' + target.name + '」');
+    pushToast('已移除「' + target.name + '」');
   };
 
   // 均分预览:只有探测成功的条目参与;段序由 splitEndings 平铺保证(余数从第 1 段起依次多分)
@@ -151,12 +145,6 @@ export function EndingLibraryPanel() {
     cursor += count;
   }
   const warnCount = assigned.filter((item) => item.warn).length;
-
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
-      {toast}
-    </div>
-  ) : null;
 
   return (
     <div className="flex flex-col gap-tight">
@@ -252,8 +240,6 @@ export function EndingLibraryPanel() {
           )}
         </div>
       )}
-
-      {toastNode}
     </div>
   );
 }

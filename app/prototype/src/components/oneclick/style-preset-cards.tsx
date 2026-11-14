@@ -4,7 +4,6 @@
  * api.data 回写触发右栏防抖重算预估。激活态由 config 两键值与预设常量比对派生,不进 store;
  * 演示数据(demoId)时点卡 toast 拦截,不落盘。
  */
-import { useEffect, useState } from 'react';
 import {
   activePresetId,
   applyPreset,
@@ -13,18 +12,12 @@ import {
   type StyleAspectPatch,
 } from '../../utils/style-presets';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import { HintLine, SectionCard } from '../settings/help';
 import type { ProjectConfigApi } from '../settings/project-config';
 
 export function StylePresetCards({ api }: { api: ProjectConfigApi }) {
   const demoId = useOneclickStore((s) => s.demoId);
-  const [toast, setToast] = useState('');
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   const config = api.data?.config ?? {};
   const activeId = activePresetId(config.customHighlightAspects, config.customHookAspects);
@@ -32,19 +25,13 @@ export function StylePresetCards({ api }: { api: ProjectConfigApi }) {
   const applyAspectPatch = async (patch: StyleAspectPatch, failText: string) => {
     // 演示集不落盘,与素材区演示拦截同一口径
     if (demoId) {
-      setToast('演示数据不参与参数保存');
+      pushToast('演示数据不参与参数保存');
       return;
     }
     // 展开成新字面量以满足 api.commit 的 Record<string, unknown> 形参(隐式索引签名)
     const ok = await api.commit({ ...patch }, failText);
-    if (!ok) setToast('没保存成功,请重试');
+    if (!ok) pushToast('没保存成功,请重试', 'error');
   };
-
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
-      {toast}
-    </div>
-  ) : null;
 
   return (
     <SectionCard
@@ -90,7 +77,6 @@ export function StylePresetCards({ api }: { api: ProjectConfigApi }) {
           </button>
         </div>
       </div>
-      {toastNode}
     </SectionCard>
   );
 }

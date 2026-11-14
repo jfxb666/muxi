@@ -16,6 +16,7 @@ import { AiConfigModal } from './ai-config-modal';
 import { StylePresetCards } from './style-preset-cards';
 import { EstimateBar } from './estimate-bar';
 import { EmptyState } from '../ui/empty-state';
+import { pushToast } from '../ui/toast';
 
 /** 右栏分组(计划 §12);minTotal/maxTotal 按计划单列「每条时长」 */
 const GROUPS: { title: string; desc?: string; keys: string[]; hint?: string }[] = [
@@ -46,13 +47,6 @@ const VISUAL_KEYS = ['videoSpeed', 'endFreeze', 'frontSticker'] as const;
 
 function VisualEnhancementCard({ api }: { api: ProjectConfigApi }) {
   const demoId = useOneclickStore((s) => s.demoId);
-  const [toast, setToast] = useState('');
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   const schema = api.data?.schema ?? [];
   const config = api.data?.config ?? {};
@@ -63,18 +57,12 @@ function VisualEnhancementCard({ api }: { api: ProjectConfigApi }) {
   const onCommit = async (item: ProjectParamSchemaItem, next: unknown) => {
     // 演示集不落盘,与风格预设卡同一口径
     if (demoId) {
-      setToast('演示数据不参与参数保存');
+      pushToast('演示数据不参与参数保存');
       return;
     }
     const ok = await api.commit({ [item.key]: next }, item.label);
-    if (!ok) setToast('没保存成功,请重试');
+    if (!ok) pushToast('没保存成功,请重试', 'error');
   };
-
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
-      {toast}
-    </div>
-  ) : null;
 
   if (items.length === 0) return null;
 
@@ -92,7 +80,6 @@ function VisualEnhancementCard({ api }: { api: ProjectConfigApi }) {
           </div>
         ))}
       </div>
-      {toastNode}
     </SectionCard>
   );
 }

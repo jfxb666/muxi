@@ -639,6 +639,9 @@ textarea {
     animation: u-toast-out var(--dur-fade) var(--ease-exit) both;
     pointer-events: none;
   }
+  /* W1.1 语气分层：error 红边强调，success 绿点边 */
+  .ui-toast[data-tone='error'] { border-color: hsl(var(--color-status-error)); }
+  .ui-toast[data-tone='success'] { border-color: hsl(var(--color-status-success) / 0.5); }
 
   /* 数字滚动 */
   .ui-roll { display: inline-flex; font-variant-numeric: tabular-nums; }

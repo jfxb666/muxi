@@ -931,7 +931,7 @@ export default defineConfig({
     }),
   ],
   devServer: {
-    port: 3000,
+    port: Number(process.env.RSPACK_DEV_PORT) || 3000,
     hot: false,
     // 桌面壳由 electron/dev.cjs 启动，dev server 不再自己拉起浏览器
     open: process.env.ELECTRON_DEV !== '1',

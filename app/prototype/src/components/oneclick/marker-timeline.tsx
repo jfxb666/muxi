@@ -12,6 +12,7 @@ import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import type { AiPoint } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import {
   createPointSync,
   DEFAULT_MANUAL_SPAN_MS,
@@ -67,7 +68,6 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const [srcUrl, setSrcUrl] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<{ id: string; startMs: number; endMs: number } | null>(null);
   const [dragging, setDragging] = React.useState(false);
-  const [toast, setToast] = React.useState('');
   const pointUndo = useOneclickStore((s) => s.pointUndo);
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
@@ -78,23 +78,17 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   const seekRef = React.useRef<((sec: number) => void) | null>(null);
   const urlCacheRef = React.useRef(new Map<string, string>());
 
-  // 点级乐观同步器:port 直连 store,toast 走本组件;成功改动进 store 撤销栈(单一事实源)
+  // 点级乐观同步器:port 直连 store,toast 走全局 toast;成功改动进 store 撤销栈(单一事实源)
   const sync = React.useMemo<PointSync | null>(() => {
     const bridge = desktop;
     if (!bridge?.aiPointsUpsert || !bridge.aiPointsDelete) return null;
     return createPointSync(bridge, {
       getPoints: () => useOneclickStore.getState().points,
       setPoints: (next) => useOneclickStore.getState().setPoints(next),
-      toast: setToast,
+      toast: (message) => pushToast(message),
       pushUndo: (entry) => useOneclickStore.getState().pushPointUndo(entry),
     });
   }, []);
-
-  React.useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   // 分集列表:materialDir 下自然序列文件(演示集指向示例素材,同样可播)
   React.useEffect(() => {
@@ -107,7 +101,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
         if (!alive) return;
         if (!listed.ok) {
           setEpisodes([]);
-          setToast(listed.error || '分集目录不可访问');
+          pushToast(listed.error || '分集目录不可访问', 'error');
           return;
         }
         setEpisodes(listed.episodes.map((entry, index) => ({
@@ -116,7 +110,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           path: entry.path,
         })));
       } catch (error) {
-        if (alive) setToast(`读取分集失败:${errorText(error)}`);
+        if (alive) pushToast(`读取分集失败:${errorText(error)}`, 'error');
       }
     })();
     return () => {
@@ -134,7 +128,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
         const list = await bridge.getAiPoints();
         if (alive && Array.isArray(list)) useOneclickStore.getState().setPoints(list);
       } catch (error) {
-        if (alive) setToast(`读取打点失败:${errorText(error)}`);
+        if (alive) pushToast(`读取打点失败:${errorText(error)}`, 'error');
       }
     })();
     return () => {
@@ -174,12 +168,12 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           setSrcUrl(res.url);
         } else {
           setSrcUrl(null);
-          setToast(res.reason || '片源加载失败,该集无法预览');
+          pushToast(res.reason || '片源加载失败,该集无法预览', 'error');
         }
       } catch (error) {
         if (alive) {
           setSrcUrl(null);
-          setToast(`片源加载失败:${errorText(error)}`);
+          pushToast(`片源加载失败:${errorText(error)}`, 'error');
         }
       }
     })();
@@ -204,11 +198,11 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
     // P1-1 生成锁:演示集/识别或合成进行中冻结打点面(共用纯函数,评审 round1)
     const blocked = pointEditGuardMessage(useOneclickStore.getState());
     if (blocked) {
-      setToast(blocked);
+      pushToast(blocked);
       return null;
     }
     if (!sync) {
-      setToast('桌面端不可用,打点需在应用内操作');
+      pushToast('桌面端不可用,打点需在应用内操作', 'error');
       return null;
     }
     return sync;
@@ -220,13 +214,13 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
     if (!syncNow) return;
     const durationMs = Math.round(durationRef.current * 1000);
     if (durationMs <= 0) {
-      setToast('片源时长未知,等视频就绪后再打点');
+      pushToast('片源时长未知,等视频就绪后再打点');
       return;
     }
     // M6:右缘/贴边点击用 MIN_SPAN_MS 钳制,跨度不足贴住边界,不产生零长点
     const span = clampManualPoint(startMs, durationMs, DEFAULT_MANUAL_SPAN_MS[type], MIN_SPAN_MS);
     if (!span) {
-      setToast('片源时长不足,无法打点');
+      pushToast('片源时长不足,无法打点');
       return;
     }
     void (async () => {
@@ -261,7 +255,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
       if (useOneclickStore.getState().selectedPointId === pointId) {
         useOneclickStore.getState().setSelectedPoint('');
       }
-      setToast('已删除 1 个打点');
+      pushToast('已删除 1 个打点');
     })();
   };
 
@@ -339,7 +333,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
       }
       const syncNow = sync;
       if (!syncNow) {
-        setToast('桌面端不可用,打点需在应用内操作');
+        pushToast('桌面端不可用,打点需在应用内操作', 'error');
         return;
       }
       void syncNow.update(drag.id, { start_ms: drag.startMs, end_ms: drag.endMs });
@@ -444,26 +438,10 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
     );
   };
 
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 flex -translate-x-1/2 items-center gap-snug rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)]">
-      <span>{toast}</span>
-      {pointUndo.length > 0 ? (
-        <button
-          type="button"
-          onClick={() => useOneclickStore.getState().undoPointEdit()}
-          className="rounded-sm px-micro py-micro font-medium text-brand-primary u-t-hover hover:bg-brand-primary/10"
-        >
-          撤销
-        </button>
-      ) : null}
-    </div>
-  ) : null;
-
   if (!materialDir) {
     return (
       <div className="flex flex-col gap-snug">
         <p className="text-caption text-text-muted">先在第一步导入素材,再进入打点。</p>
-        {toastNode}
       </div>
     );
   }
@@ -590,7 +568,6 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
         />
       </div>
       {showPointDetail ? <PointDetail /> : null}
-      {toastNode}
       </div>
     </section>
   );

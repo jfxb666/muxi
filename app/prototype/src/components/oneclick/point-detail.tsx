@@ -9,6 +9,7 @@ import { Trash2, Undo2 } from 'lucide-react';
 import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import {
   createPointSync,
   cycleNarration,
@@ -24,7 +25,6 @@ export function PointDetail() {
   const points = useOneclickStore((s) => s.points);
   const selectedPointId = useOneclickStore((s) => s.selectedPointId);
   const pointUndo = useOneclickStore((s) => s.pointUndo);
-  const [toast, setToast] = React.useState('');
   const [draft, setDraft] = React.useState('');
 
   const sync = React.useMemo<PointSync | null>(() => {
@@ -33,16 +33,10 @@ export function PointDetail() {
     return createPointSync(bridge, {
       getPoints: () => useOneclickStore.getState().points,
       setPoints: (next) => useOneclickStore.getState().setPoints(next),
-      toast: setToast,
+      toast: (message) => pushToast(message),
       pushUndo: (entry) => useOneclickStore.getState().pushPointUndo(entry),
     });
   }, []);
-
-  React.useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   const selected = points.find((p) => p.point_id === selectedPointId) ?? null;
   const siblings = selected
@@ -75,11 +69,11 @@ export function PointDetail() {
   const guardPointEdit = (): PointSync | null => {
     const blocked = pointEditGuardMessage(useOneclickStore.getState());
     if (blocked) {
-      setToast(blocked);
+      pushToast(blocked);
       return null;
     }
     if (!sync) {
-      setToast('桌面端不可用,打点需在应用内操作');
+      pushToast('桌面端不可用,打点需在应用内操作', 'error');
       return null;
     }
     return sync;
@@ -125,12 +119,6 @@ export function PointDetail() {
     })();
   };
 
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)] u-toast-in">
-      {toast}
-    </div>
-  ) : null;
-
   if (!selected) {
     return (
       <div
@@ -140,7 +128,6 @@ export function PointDetail() {
         <p className="text-caption text-text-muted">
           在时间轴上选择一个打点,这里显示并编辑它的旁白与详情。
         </p>
-        {toastNode}
       </div>
     );
   }
@@ -263,7 +250,6 @@ export function PointDetail() {
           {selected.hook_type}
         </p>
       ) : null}
-      {toastNode}
     </div>
   );
 }

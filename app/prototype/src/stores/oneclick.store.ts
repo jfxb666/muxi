@@ -17,6 +17,7 @@ import { desktop } from '../desktop/bridge';
 import type { OneclickRunStage } from '../utils/oneclick-compose';
 import { createPointSync, pointEditGuardMessage, type PointSync } from '../utils/oneclick-points';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
+import { pushToast } from './toast.store';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
 export type OneclickStage = 1 | 2 | 3;
@@ -159,16 +160,11 @@ const INITIAL_IDENTITY = {
 } as const;
 
 /**
- * 撤销操作的用户提示：借 zustand 的 set 无法在 action 外发 toast，
- * 复用 helpOpen 之外单开一个轻量通道——直接写 window 自定义事件，
- * 由 OneClickPage 统一转成浮动提示（与 muxi:toast 既有机制一致）。
+ * 撤销操作的用户提示：直接进全局 toast.store（W1.1 统一通道），
+ * 由桌面壳挂载的 <Toast/> 渲染；非浏览器环境由 store 内部吞掉。
  */
 const pushUndoToast = (message: string) => {
-  try {
-    window.dispatchEvent(new CustomEvent('muxi:undo-toast', { detail: message }));
-  } catch {
-    // 非浏览器环境忽略
-  }
+  pushToast(message);
 };
 
 export interface OneclickStoreState extends OneclickProjectState {

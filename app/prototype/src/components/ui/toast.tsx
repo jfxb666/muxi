@@ -1,36 +1,63 @@
 /**
- * Toast —— 轻提示（Radix Toast 重包，对外签名不变：message 由调用页持有）
- * 底部居中、时长沿用 store 侧现值 3000ms（导入页 2200ms 由调用方先行清空），
- * 支持下滑手势关闭；进场 200ms、出场 120ms；六页共用同一外观。
+ * Toast —— 全局轻提示（W1.1 统一方案）
+ * 渲染层只认 toast.store：堆叠展示（上限 3 条，store 侧控制）、底部居中、
+ * 3s 自动消失、error 语气红边；Radix Toast 继续提供下滑手势与动画。
+ * 调用方改为 `useToastStore.getState().push(message, tone)`，不再自持 message state。
  */
-import { useEffect, useState } from 'react';
 import { Toast as RadixToast } from 'radix-ui';
+import { useToastStore, pushToast, type ToastTone } from '../../stores/toast.store';
+
+export { pushToast };
 
 const TOAST_DURATION_MS = 3000;
 
-export function Toast({ message }: { message: string }) {
-  // Radix 计时器/下滑手势请求关闭时置位；新消息进来自动复位重新播放
-  const [dismissed, setDismissed] = useState(false);
+/** error 用红色边框与图标强调；success 勾；info 中性 */
+const TONE_CLASS: Record<ToastTone, string> = {
+  info: 'border-border-subtle',
+  success: 'border-status-success/50',
+  error: 'border-status-error',
+};
 
-  useEffect(() => {
-    if (message) setDismissed(false);
-  }, [message]);
+const TONE_ICON: Record<ToastTone, string> = {
+  info: '',
+  success: '✓ ',
+  error: '! ',
+};
 
-  const isOpen = Boolean(message) && !dismissed;
+export function Toast() {
+  const toasts = useToastStore((s) => s.toasts);
+  const dismiss = useToastStore((s) => s.dismiss);
 
   return (
     <RadixToast.Provider duration={TOAST_DURATION_MS} swipeDirection="down" label="通知">
-      {message ? (
+      {toasts.map((item) => (
         <RadixToast.Root
+          key={item.id}
           className="ui-toast"
-          open={isOpen}
+          data-tone={item.tone}
+          open
+          duration={TOAST_DURATION_MS}
           onOpenChange={(open) => {
-            if (!open) setDismissed(true);
+            if (!open) dismiss(item.id);
           }}
         >
-          <RadixToast.Description>{message}</RadixToast.Description>
+          <span
+            aria-hidden="true"
+            className={`shrink-0 text-body-sm font-semibold ${
+              item.tone === 'error'
+                ? 'text-status-error'
+                : item.tone === 'success'
+                  ? 'text-status-success'
+                  : 'text-text-secondary'
+            }`}
+          >
+            {TONE_ICON[item.tone]}
+          </span>
+          <RadixToast.Description className="text-caption text-text-primary">
+            {item.message}
+          </RadixToast.Description>
         </RadixToast.Root>
-      ) : null}
+      ))}
       <RadixToast.Viewport className="ui-toast-viewport" label="通知" />
     </RadixToast.Provider>
   );

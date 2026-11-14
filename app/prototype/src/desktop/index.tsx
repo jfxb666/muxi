@@ -17,6 +17,7 @@ import { OnboardingPanel } from '../components/onboarding/onboarding-panel';
 import { SplashScreen } from './splash';
 import { desktop } from './bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
+import { Toast, pushToast } from '../components/ui/toast';
 
 const PAGE_IDS = ['oneclick', 'start'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
@@ -61,23 +62,27 @@ function DesktopShell() {
   const motionPresets = useUiMotionPresets();
   // 稳定回调：避免 Splash 的 effect 因函数引用变化重跑（会重复计时/重复体检）
   const handleSplashDone = useCallback(() => setBooted(true), []);
-  // 打点撤销提示通道：store 不能发 React 态，统一经 muxi:undo-toast 事件到这里展示
-  const [undoToast, setUndoToast] = useState('');
-
+  // 打点撤销提示通道：store 不能发 React 态，统一经 muxi:undo-toast 事件转入全局 toast
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      if (typeof detail === 'string' && detail) setUndoToast(detail);
+      if (typeof detail === 'string' && detail) pushToast(detail);
     };
     window.addEventListener('muxi:undo-toast', handler);
     return () => window.removeEventListener('muxi:undo-toast', handler);
   }, []);
 
+  // 语气化事件通道：detail = { message, tone }（error/success/info），与 undo 通道并存
   useEffect(() => {
-    if (!undoToast) return undefined;
-    const timer = window.setTimeout(() => setUndoToast(''), 2600);
-    return () => window.clearTimeout(timer);
-  }, [undoToast]);
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string; tone?: 'info' | 'success' | 'error' }>).detail;
+      if (detail && typeof detail.message === 'string' && detail.message) {
+        pushToast(detail.message, detail.tone ?? 'info');
+      }
+    };
+    window.addEventListener('muxi:toast', handler);
+    return () => window.removeEventListener('muxi:toast', handler);
+  }, []);
 
   useEffect(() => {
     // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
@@ -164,15 +169,7 @@ function DesktopShell() {
       {/* 首启向导：与页面无关，首次启动无 done 标记时自动展开 */}
       {booted && <OnboardingPanel />}
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      {undoToast ? (
-        <div
-          role="status"
-          data-testid="undo-toast"
-          className="fixed bottom-loose left-1/2 z-[65] -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-body-sm text-text-primary shadow-[var(--shadow-overlay)] u-toast-in"
-        >
-          {undoToast}
-        </div>
-      ) : null}
+      <Toast />
     </div>
   );
 }

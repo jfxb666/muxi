@@ -16,6 +16,7 @@ import {
 import { desktop, type DesktopAppInfo } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { useTaskStore } from '../../stores/task.store';
+import { pushToast } from '../ui/toast';
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|avi|flv|webm)$/i;
 
@@ -47,7 +48,6 @@ export function MaterialGrid() {
   const [appInfo, setAppInfo] = React.useState<DesktopAppInfo | null>(null);
   const [pathInput, setPathInput] = React.useState('');
   const [dragActive, setDragActive] = React.useState(false);
-  const [toast, setToast] = React.useState('');
 
   React.useEffect(() => {
     let alive = true;
@@ -61,12 +61,6 @@ export function MaterialGrid() {
       alive = false;
     };
   }, []);
-
-  React.useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   // 真实目录 → 拉取 material-tags 聚合(演示集跳过,网格用渲染态数据)
   React.useEffect(() => {
@@ -85,12 +79,12 @@ export function MaterialGrid() {
     const target = raw.trim();
     if (!target) return;
     if (!desktop?.checkDirectory) {
-      setToast('桌面端不可用,请在应用内导入素材');
+      pushToast('桌面端不可用,请在应用内导入素材', 'error');
       return;
     }
     const check = await desktop.checkDirectory(target);
     if (!check.ok) {
-      setToast('目录不可访问,请确认路径');
+      pushToast('目录不可访问,请确认路径', 'error');
       return;
     }
     // 空态文案承诺:文件名自动填充为剧名
@@ -100,7 +94,7 @@ export function MaterialGrid() {
     if (desktop.projectCreate) {
       const created = await desktop.projectCreate({ sourceDir: target, title: name });
       if (!created.ok || !created.project) {
-        setToast(created.error || '工程创建失败');
+        pushToast(created.error || '工程创建失败', 'error');
         return;
       }
       dir = created.project.sourceDir;
@@ -111,7 +105,7 @@ export function MaterialGrid() {
 
   const chooseFolder = async () => {
     if (!desktop?.pickDirectory) {
-      setToast('桌面端不可用,请在应用内选择文件夹');
+      pushToast('桌面端不可用,请在应用内选择文件夹', 'error');
       return;
     }
     const picked = await desktop.pickDirectory({
@@ -128,7 +122,7 @@ export function MaterialGrid() {
     setDragActive(false);
     const bridge = desktop;
     if (!bridge?.getPathForFile || !bridge?.checkDirectory) {
-      setToast('桌面端不可用,请在应用内拖入素材');
+      pushToast('桌面端不可用,请在应用内拖入素材', 'error');
       return;
     }
     const paths = Array.from(event.dataTransfer.files)
@@ -140,7 +134,7 @@ export function MaterialGrid() {
         bridge.checkDirectory(p).then((r) => r.ok),
       );
       if (!dir) {
-        setToast('未识别到素材文件夹或分集视频');
+        pushToast('未识别到素材文件夹或分集视频', 'error');
         return;
       }
       await importDir(dir);
@@ -149,12 +143,12 @@ export function MaterialGrid() {
 
   const startDemo = (demo: DemoDataset) => {
     if (!appInfo?.sampleReady || !appInfo.sampleDir) {
-      setToast('示例素材未随包安装');
+      pushToast('示例素材未随包安装', 'error');
       return;
     }
     const dir = demoMaterialDir(appInfo.sampleDir);
     if (!dir) {
-      setToast('示例素材未随包安装');
+      pushToast('示例素材未随包安装', 'error');
       return;
     }
     useOneclickStore.getState().applyDemo(demo, dir);
@@ -172,7 +166,7 @@ export function MaterialGrid() {
         if (!analysis.ok) {
           const cancelled = /取消|cancel/i.test(analysis.reason || '');
           useTaskStore.getState().finish('analysis', cancelled ? 'cancelled' : 'failed', analysis.reason);
-          setToast(analysis.reason || '素材分析失败');
+          pushToast(analysis.reason || '素材分析失败', 'error');
           return;
         }
         useTaskStore.getState().finish('analysis', 'done');
@@ -184,7 +178,7 @@ export function MaterialGrid() {
       const refreshed = await desktop.materialTags();
       useOneclickStore.getState().setTags(refreshed);
     } catch (error) {
-      setToast(`分析失败:${String((error as Error)?.message || error)}`);
+      pushToast(`分析失败:${String((error as Error)?.message || error)}`, 'error');
     } finally {
       useOneclickStore.getState().setAnalyzing(false);
     }
@@ -198,12 +192,6 @@ export function MaterialGrid() {
     window.addEventListener('muxi:analyze', handler);
     return () => window.removeEventListener('muxi:analyze', handler);
   });
-
-  const toastNode = toast ? (
-    <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)] u-toast-in">
-      {toast}
-    </div>
-  ) : null;
 
   if (!materialDir) {
     return (
@@ -295,7 +283,6 @@ export function MaterialGrid() {
             </button>
           ))}
         </div>
-        {toastNode}
       </section>
     );
   }
@@ -442,7 +429,6 @@ export function MaterialGrid() {
           ) : null}
         </div>
       )}
-      {toastNode}
     </section>
   );
 }

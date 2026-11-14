@@ -1,7 +1,8 @@
-import { useEffect, useState, type JSX } from 'react';
+import { type JSX } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import { composeSelectionToSpec, stageFromProgress } from '../../utils/oneclick-compose';
 import { preRunConfigPatch } from '../../utils/oneclick-estimate';
 import { ENUM_LABEL, pipelineStepPlain, plainJargon, splitErrorCode } from '../settings/plain-copy';
@@ -42,13 +43,6 @@ export function GenerateBar(): JSX.Element {
   const setRunProgress = useOneclickStore((s) => s.setRunProgress);
   const setRunResult = useOneclickStore((s) => s.setRunResult);
   const api = useProjectConfig();
-  const [toast, setToast] = useState('');
-
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   const config = api.data?.config ?? {};
   const quantityModeRaw =
@@ -77,7 +71,7 @@ export function GenerateBar(): JSX.Element {
       const ok = await api.commit(patch, '生成前未保存参数');
       if (!ok) {
         setRunPhase('idle');
-        setToast('参数没保存成功,请重试后再生成');
+        pushToast('参数没保存成功,请重试后再生成', 'error');
         return;
       }
       useOneclickStore.getState().setParamOverrides({});
@@ -246,12 +240,6 @@ export function GenerateBar(): JSX.Element {
             ) : null}
           </div>
         )
-      ) : null}
-
-      {toast ? (
-        <div className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-caption text-text-primary shadow-[var(--shadow-overlay)] u-toast-in">
-          {toast}
-        </div>
       ) : null}
     </div>
   );

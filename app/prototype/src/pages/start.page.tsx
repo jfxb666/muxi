@@ -11,6 +11,7 @@ import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useTaskStore } from '../stores/task.store';
+import { pushToast } from '../components/ui/toast';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
 
 const STAGE_LABEL: Record<number, string> = { 1: '素材', 2: '打点', 3: '成片' };
@@ -178,14 +179,13 @@ export default function StartPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'create' | 'refresh' | 'batch' | ''>('');
-  const [toast, setToast] = useState('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
   const openOnboarding = useOnboardingStore((s) => s.open);
 
   const refresh = useCallback(async () => {
     if (!desktop?.projectList) {
       setLoading(false);
-      setToast('桌面端不可用，无法读取工程库');
+      pushToast('桌面端不可用，无法读取工程库', 'error');
       return;
     }
     setBusy('refresh');
@@ -193,7 +193,7 @@ export default function StartPage() {
       const result = await desktop.projectList();
       setProjects(result.projects);
     } catch (error) {
-      setToast(`读取工程库失败：${String((error as Error)?.message || error)}`);
+      pushToast(`读取工程库失败：${String((error as Error)?.message || error)}`, 'error');
     } finally {
       setBusy('');
       setLoading(false);
@@ -205,15 +205,9 @@ export default function StartPage() {
     desktop?.appInfo?.().then(setAppInfo).catch(() => {});
   }, [refresh]);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(''), 2600);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
   const createProject = async () => {
     if (!desktop?.pickDirectory || !desktop.projectCreate) {
-      setToast('桌面端不可用，无法新建工程');
+      pushToast('桌面端不可用，无法新建工程', 'error');
       return;
     }
     const picked = await desktop.pickDirectory({ title: '选择素材目录（整季视频放同一个文件夹）' });
@@ -222,11 +216,11 @@ export default function StartPage() {
     try {
       const created = await desktop.projectCreate({ sourceDir: picked.path });
       if (!created.ok || !created.project) {
-        setToast(created.error || '创建工程失败');
+        pushToast(created.error || '创建工程失败', 'error');
         return;
       }
       const opened = await openProjectToWorkspace(created.project);
-      if (!opened.ok) setToast(opened.error || '打开工程失败');
+      if (!opened.ok) pushToast(opened.error || '打开工程失败', 'error');
     } finally {
       setBusy('');
     }
@@ -234,7 +228,7 @@ export default function StartPage() {
 
   const resume = async (project: ProjectSummary) => {
     const opened = await openProjectToWorkspace(project);
-    if (!opened.ok) setToast(opened.error || '打开工程失败');
+    if (!opened.ok) pushToast(opened.error || '打开工程失败', 'error');
   };
 
   /**
@@ -243,7 +237,7 @@ export default function StartPage() {
    */
   const batchImport = async () => {
     if (!desktop?.pickDirectory || !desktop.projectCreate) {
-      setToast('桌面端不可用，无法批量导入');
+      pushToast('桌面端不可用，无法批量导入', 'error');
       return;
     }
     const picked = await desktop.pickDirectory({
@@ -273,9 +267,9 @@ export default function StartPage() {
       }
       await refresh();
       if (skipped > 0) {
-        setToast(`已导入 ${created} 个工程，${skipped} 个未导入（${lastError}）`);
+        pushToast(`已导入 ${created} 个工程，${skipped} 个未导入（${lastError}）`);
       } else {
-        setToast(`已导入 ${created} 个工程，可在列表点「分析」排队跑产线。`);
+        pushToast(`已导入 ${created} 个工程，可在列表点「分析」排队跑产线。`, 'success');
       }
     } finally {
       setBusy('');
@@ -286,11 +280,11 @@ export default function StartPage() {
     if (!appInfo?.sampleDir) return;
     const created = await desktop?.projectCreate({ sourceDir: appInfo.sampleDir, title: '示例工程' });
     if (!created?.ok || !created.project) {
-      setToast(created?.error || '打开示例工程失败');
+      pushToast(created?.error || '打开示例工程失败', 'error');
       return;
     }
     const opened = await openProjectToWorkspace(created.project);
-    if (!opened.ok) setToast(opened.error || '打开示例工程失败');
+    if (!opened.ok) pushToast(opened.error || '打开示例工程失败', 'error');
   };
 
   return (
@@ -457,14 +451,6 @@ export default function StartPage() {
           </button>
         </p>
       </main>
-      {toast ? (
-        <div
-          role="status"
-          className="fixed bottom-loose left-1/2 z-50 -translate-x-1/2 rounded-md border border-border-subtle bg-surface-elevated px-snug py-tight text-body-sm text-text-primary shadow-[var(--shadow-overlay)] u-toast-in"
-        >
-          {toast}
-        </div>
-      ) : null}
     </div>
   );
 }
