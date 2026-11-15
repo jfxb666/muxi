@@ -842,6 +842,53 @@ function WorkbenchUpdatePanel() {
         {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
       </div>
 
+      {/* W6.5 版本公告：release notes 摘要（标题 + 最多 8 行 + hasMore → release 页） */}
+      {state?.releaseNotes && (
+        <div className="rounded-md border border-border-subtle bg-surface-base p-snug" data-testid="release-notes">
+          <div className="flex items-baseline justify-between gap-tight">
+            <span className="text-caption font-semibold text-text-primary">版本公告</span>
+            {state.releaseNotes.title && (
+              <span className="text-micro font-mono text-text-muted">{state.releaseNotes.title}</span>
+            )}
+          </div>
+          <ul className="mt-micro space-y-micro">
+            {state.releaseNotes.bullets
+              .filter((line) => line.trim() !== '')
+              .map((line, index) => {
+                const key = `${index}-${line}`;
+                if (/^#{2,3}\s/.test(line)) {
+                  return (
+                    <li key={key} className="pt-micro text-caption font-semibold text-text-secondary">
+                      {line.replace(/^#+\s*/, '')}
+                    </li>
+                  );
+                }
+                if (/^-\s/.test(line)) {
+                  return (
+                    <li key={key} className="flex gap-micro text-caption text-text-secondary">
+                      <span aria-hidden="true" className="text-brand-primary">•</span>
+                      <span>{line.replace(/^-\s*/, '')}</span>
+                    </li>
+                  );
+                }
+                return (
+                  <li key={key} className="text-caption text-text-secondary">{line}</li>
+                );
+              })}
+          </ul>
+          {state.releaseNotes.hasMore && state.releaseUrl && (
+            <a
+              href={state.releaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-micro inline-block text-caption text-brand-primary underline"
+            >
+              查看完整公告（共 {state.releaseNotes.totalLines} 行）→
+            </a>
+          )}
+        </div>
+      )}
+
       <div>
         <label className="flex cursor-pointer select-none items-center gap-micro">
           <input type="checkbox" checked={autoCheck} onChange={() => void toggleAutoCheck()} className="accent-brand-primary" />

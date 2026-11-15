@@ -34,6 +34,26 @@ export function installBrowserMock() {
     if (Array.isArray(seeded)) aiPoints = seeded;
   } catch { /* 忽略非法种子 */ }
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** W6.5 更新 tab 走查态(mock 桥固定「发现新版 v0.0.28 + 公告」) */
+  const mockUpdateState = (state) => ({
+    state,
+    message: state === 'available' ? '发现新版本 v0.0.28（当前 v0.0.27）' : `状态:${state}`,
+    currentVersion: '0.0.27',
+    latestVersion: '0.0.28',
+    releaseUrl: 'https://github.com/jfxb666/muxi/releases/latest',
+    downloadedFile: null,
+    releaseNotes: {
+      title: 'MUXI v0.0.28',
+      bullets: [
+        '### Features',
+        '- 键盘走查:纯键盘完成 新建→打点→导出',
+        '- 双主题对比度全 token ≥4.5:1',
+        '- 自动更新提示 + 版本公告',
+      ],
+      hasMore: false,
+      totalLines: 4,
+    },
+  });
   const sendProgress = (task, percent) => {
     window.dispatchEvent(new CustomEvent('desktop:progress', { detail: { task, percent } }));
   };
@@ -221,6 +241,16 @@ export function installBrowserMock() {
     getLlmKeyMasked: async () => '',
     setLlmKey: async () => ({ ok: true, masked: '' }),
     llmTest: async () => ({ ok: false, reason: '预览模式' }),
+    /** W6.5 自动更新:mock 一个「有新版 + 公告」态,供设置弹窗更新 tab 走查 */
+    updateCheck: async () => ({ ok: true, state: mockUpdateState('available') }),
+    updateDownload: async () => ({ ok: true, state: mockUpdateState('downloaded'), file: 'C:/mock/updates/muxi-Setup-0.0.28.exe' }),
+    updateInstall: async () => ({ ok: true }),
+    updateState: async () => mockUpdateState('available'),
+    updateConfigGet: async () => ({ autoCheck: true }),
+    updateConfigSet: async (patch) => ({ ok: true, autoCheck: Boolean(patch?.autoCheck) }),
+    getGithubTokenMasked: async () => ({ masked: '' }),
+    setGithubToken: async () => ({ ok: true }),
+    onUpdateStatus: () => () => {},
     setPage: () => {},
     onProgress: (callback) => {
       const handler = (event) => callback(event.detail);

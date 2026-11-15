@@ -12,6 +12,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const https = require('node:https');
 const path = require('node:path');
+const { summarizeNotes } = require('./update-release-notes.cjs');
 
 const REPO = 'jfxb666/muxi';
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -94,6 +95,8 @@ const createUpdateService = ({ app, logger, ipcMain, getMainWindow, getGithubTok
     latestVersion: releaseInfo?.version || null,
     releaseUrl: releaseInfo?.htmlUrl || null,
     downloadedFile,
+    /** W6.5 版本公告:release notes 摘要(title + 最多 8 行 + hasMore) */
+    releaseNotes: releaseInfo ? summarizeNotes(releaseInfo.notes) : null,
   });
 
   const setStatus = (patch) => {
@@ -234,7 +237,8 @@ const createUpdateService = ({ app, logger, ipcMain, getMainWindow, getGithubTok
   return {
     available: () => true,
     status: () => publicState(),
-    /** 启动后台检查：打包态 + 自动检查开启时，延迟 8 秒静默检查一次（失败不打扰） */
+    /** 启动后台检查：打包态 + 自动检查开启时，延迟 8 秒静默检查一次（失败不打扰）。
+     * W6.5:发现新版时 desktop:update-status 推送携带 releaseNotes 摘要,设置弹窗更新 tab 即开即读。 */
     checkOnStartup: async () => {
       if (!app.isPackaged) return null;
       if (getStore().get().autoUpdate?.enabled === false) return null;

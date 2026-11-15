@@ -93,4 +93,45 @@ describe('update-service', () => {
     assert.equal(result.autoCheck, false);
     assert.deepEqual(patched, [{ autoUpdate: { enabled: false } }]);
   });
+
+  it('W6.5:发现新版本时 publicState 携带 releaseNotes 摘要(title+bullets+hasMore)', async () => {
+    const { handlers } = createHarness({
+      packaged: true,
+      version: '0.0.27',
+      fetchLatestImpl: () => Promise.resolve({
+        version: '0.0.28', tagName: 'v0.0.28', name: 'Release v0.0.28',
+        notes: '# MUXI v0.0.28\n### Features\n- 键盘走查\n- 对比度复检\n- 自动更新公告',
+        htmlUrl: 'https://example.com/release',
+        asset: { id: 1, name: 'muxi-Setup-0.0.28.exe', size: 100, url: 'u' },
+      }),
+    });
+    const result = await handlers.get('desktop:update-check')();
+    assert.equal(result.state.state, 'available');
+    assert.ok(result.state.releaseNotes, 'releaseNotes 应存在');
+    assert.equal(result.state.releaseNotes.title, 'MUXI v0.0.28');
+    assert.deepEqual(result.state.releaseNotes.bullets, ['### Features', '- 键盘走查', '- 对比度复检', '- 自动更新公告']);
+    assert.equal(result.state.releaseNotes.hasMore, false);
+  });
+
+  it('W6.5:未检查/无 release 时 releaseNotes 为 null,状态查询不炸', async () => {
+    const { handlers } = createHarness({});
+    const result = await handlers.get('desktop:update-state')();
+    assert.equal(result.releaseNotes, null);
+    assert.equal(result.state, 'idle');
+  });
+
+  it('W6.5:已是最新版也带 releaseNotes(公告仍可展示当前版本说明)', async () => {
+    const { handlers } = createHarness({
+      packaged: true,
+      version: '0.0.28',
+      fetchLatestImpl: () => Promise.resolve({
+        version: '0.0.28', tagName: 'v0.0.28', name: '', notes: '- 本版说明', htmlUrl: '',
+        asset: { id: 1, name: 'muxi-Setup-0.0.28.exe', size: 1, url: 'u' },
+      }),
+    });
+    const result = await handlers.get('desktop:update-check')();
+    assert.equal(result.state.state, 'latest');
+    assert.equal(result.state.releaseNotes.title, '');
+    assert.deepEqual(result.state.releaseNotes.bullets, ['- 本版说明']);
+  });
 });

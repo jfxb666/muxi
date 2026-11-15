@@ -758,6 +758,18 @@ export interface LlmUsageSummaryResult {
   total: LlmUsageBucket;
 }
 
+/** W6.5 版本公告:release notes 摘要(update-release-notes.cjs summarizeNotes 的镜像) */
+export interface ReleaseNotesSummary {
+  /** 首个 # 标题(无则为空串) */
+  title: string;
+  /** 摘要行(含 ##/### 分节头与 - 列表,最多 8 行) */
+  bullets: string[];
+  /** 是否还有更多内容未展示(完整版看 releaseUrl) */
+  hasMore: boolean;
+  /** 原始非空内容行总数 */
+  totalLines: number;
+}
+
 /** 自动更新状态（update-service.cjs publicState 的镜像） */
 export interface UpdateState {
   state: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -769,6 +781,8 @@ export interface UpdateState {
   latestVersion: string | null;
   releaseUrl: string | null;
   downloadedFile: string | null;
+  /** W6.5 版本公告:release notes 摘要;未检查过/无 release 时为 null */
+  releaseNotes?: ReleaseNotesSummary | null;
 }
 
 export interface DesktopBridge {
