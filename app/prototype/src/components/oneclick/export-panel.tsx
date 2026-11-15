@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
@@ -6,6 +6,7 @@ import { useOneclickStore } from '../../stores/oneclick.store';
 import { pushToast } from '../ui/toast';
 import { namingPreviews } from '../../utils/oneclick-compose';
 import { clampExportName, EXPORT_NAME_MAX } from '../../utils/oneclick-clamp';
+import { batchDigest } from '../../utils/combo-table';
 import { PathText } from '../ui/path-text';
 import { DraftPreview } from './draft-preview';
 import { useProjectConfig } from '../settings/project-config';
@@ -31,6 +32,11 @@ export function ExportPanel(): JSX.Element {
   const setParamOverrides = useOneclickStore((s) => s.setParamOverrides);
   const api = useProjectConfig();
   const [draftOutput, setDraftOutput] = useState('');
+  // W3.4:导出区梯队摘要与组合表同一 batchDigest 口径(只统计勾选集)
+  const digest = useMemo(
+    () => batchDigest(estimate?.combos ?? [], selection),
+    [estimate, selection],
+  );
   // 导出方式:工程配置 renderMp4 是唯一事实源;未保存的改动先进 paramOverrides 喂预估
   const renderMp4 = api.data?.config?.renderMp4 === true;
   const [exportMode, setExportMode] = useState<ExportMode>(renderMp4 ? 'mp4' : 'draft');
@@ -237,6 +243,25 @@ export function ExportPanel(): JSX.Element {
         <span className="text-caption text-text-secondary">本次合成</span>
         <span className="text-caption font-medium text-text-primary u-num">
           {selection.length} 条{estimate ? ` · 预估 ${estimate.total} 条` : ''}
+        </span>
+      </div>
+
+      {/* W3.4 导出区梯队摘要:冲量/稳健/测试分布与组合表同源,导出前一眼看配比 */}
+      <div
+        data-testid="export-tier-digest"
+        className="flex flex-wrap items-center gap-x-snug gap-y-micro rounded-md border border-border-subtle bg-surface-base px-snug py-tight text-micro text-text-secondary"
+      >
+        <span>总时长 {Math.round(digest.totalMin)} 分钟 · 预计转码约 {digest.encodeMin} 分钟</span>
+        <span className="inline-flex items-center gap-micro">
+          <span className="rounded-sm border border-brand-primary/30 bg-brand-primary/15 px-micro py-[1px] font-semibold text-brand-primary">
+            冲量 {digest.counts.surge}
+          </span>
+          <span className="rounded-sm border border-type-hook/30 bg-type-hook/15 px-micro py-[1px] font-semibold text-type-hook">
+            稳健 {digest.counts.steady}
+          </span>
+          <span className="rounded-sm border border-status-warning/30 bg-status-warning/15 px-micro py-[1px] font-semibold text-status-warning">
+            测试 {digest.counts.probe}
+          </span>
         </span>
       </div>
 

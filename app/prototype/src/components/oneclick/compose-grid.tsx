@@ -1,34 +1,24 @@
 /**
- * 阶段 3 勾选网格(Task 6 + Task 8 v5 创新):
- * 搜索 / 结尾类型筛选 / 四种排序 / 拖拽排序 / 移除所选+Ctrl+Z 撤销
- * / 模拟播放 ×20 帧走完自动清 / 智能挑 10 条(钩子强度演示评分)
- * / 视图保存到 localStorage(oneclick: 前缀)。
+ * 阶段 3 成片工位(W3.4 预览表格合一):
+ * 行 = 封面帧 + 序号 + 分集区间 + 时长 + 梯队徽章 + 结尾/变体标签 + 旁白摘要 + 勾选;
+ * 顶部「本批摘要」常驻(条数/总时长/预计转码/梯队分布);
+ * 搜索/筛选/排序(复用 store 视图态,与导出区联动) / 拖拽排序 / 移除所选+撤销
+ * / 智能挑 10 条 / 生成变体 / 视图保存到 localStorage(oneclick: 前缀)。
  * P1-1 生成锁:识别或合成进行中时,勾选/拖拽/移除/挑片/播放全部停用。
+ * 封面帧:previewResolve→mediaUrl 取原片帧,前端 <video> 定格;不可读时 E{n} 占位如实降级。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
 import type { JSX } from 'react';
 import type { ComboItem } from '../../desktop/bridge';
+import { desktop } from '../../desktop/bridge';
 import {
   useOneclickStore,
   type ComposeFilter,
   type ComposeSort,
 } from '../../stores/oneclick.store';
 import { smartPick } from '../../utils/smart-pick';
-import { comboTier, tierMeta, TIER_ORDER } from '../../utils/hook-tiers';
-import { variantLabelOf } from '../../utils/variant-factory';
+import { batchDigest, composeTableRows, coverFramePlan, frameKey, type ComboTableRow } from '../../utils/combo-table';
 import { EmptyState } from '../ui/empty-state';
-
-/** ms → m:ss(组合时长展示) */
-const formatDuration = (ms: number): string => {
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-};
-
-const episodeLabel = (item: ComboItem): string =>
-  item.startEpisode === item.endEpisode
-    ? `E${item.startEpisode}`
-    : `E${item.startEpisode}-E${item.endEpisode}`;
 
 /** 保存视图的 localStorage 键前缀 */
 const VIEW_PREFIX = 'oneclick:view:';
@@ -55,52 +45,37 @@ const SORTS: { value: ComposeSort; label: string }[] = [
   { value: 'tier', label: '梯队(冲量优先)' },
 ];
 
-function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
-  // openType 恒为 'highlight',不再重复展示;保留结尾类型差异 + W3.2 变体标签 + W2.4 梯队徽章
-  const meta = tierMeta(comboTier(item));
-  const variantLabel = variantLabelOf(item);
-  return (
-    <div className="flex flex-wrap gap-micro">
-      {variantLabel ? (
-        <span
-          data-testid="combo-variant-label"
-          title={`变体:来自基底组合 #${item.variantOf ?? '?'} 的开头×结尾重配`}
-          className="rounded-sm border border-status-success/40 bg-status-success/10 px-micro py-micro text-micro font-semibold text-status-success u-num"
-        >
-          {variantLabel}
-        </span>
-      ) : null}
+/** 行内标签统一样式 */
+const TAG = 'rounded-sm px-micro py-micro text-micro font-medium whitespace-nowrap';
+
+/** 封面帧定格:video 停在组合起点;无 url 时 E{n} 占位(原片不可读如实降级) */
+function CoverFrame({ url, episode, atSec }: { url: string | null | undefined; episode: number; atSec: number }) {
+  if (!url) {
+    return (
       <span
-        className={
-          item.endType === 'hook'
-            ? 'rounded-sm border border-border-strong bg-surface-elevated px-micro py-micro text-micro font-medium text-text-primary'
-            : 'rounded-sm border border-border-subtle bg-surface-base px-micro py-micro text-micro text-text-secondary'
-        }
+        data-testid="cover-placeholder"
+        className="flex h-9 w-16 shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-surface-base text-micro text-text-muted u-num"
       >
-        {item.endType === 'hook' ? '钩子结尾' : '原片结尾'}
+        E{episode}
       </span>
-      {item.endingHook ? (
-        <span
-          data-testid="combo-cliffhanger"
-          title="结尾在悬念点收束前卡断,留住钩子"
-          className="rounded-sm border border-type-hook/40 bg-type-hook/10 px-micro py-micro text-micro font-semibold text-type-hook"
-        >
-          卡点结尾
-        </span>
-      ) : null}
-      {item.goldenOpen ? (
-        <span
-          data-testid="combo-golden-open"
-          title="黄金3秒重剪:开头已前置到钩子点,前 3 秒为冲突画面+标题"
-          className="rounded-sm border border-brand-primary/40 bg-brand-primary/10 px-micro py-micro text-micro font-semibold text-brand-primary"
-        >
-          黄金3秒
-        </span>
-      ) : null}
-      <span className={`rounded-sm border px-micro py-micro text-micro font-semibold ${meta.className}`}>
-        {meta.label}
-      </span>
-    </div>
+    );
+  }
+  return (
+    <video
+      src={url}
+      preload="metadata"
+      muted
+      playsInline
+      data-testid="cover-frame"
+      className="h-9 w-16 shrink-0 rounded-sm border border-border-subtle bg-surface-base object-cover"
+      onLoadedMetadata={(event) => {
+        try {
+          event.currentTarget.currentTime = atSec;
+        } catch {
+          // 个别媒体源不支持 seek,保持首帧即可
+        }
+      }}
+    />
   );
 }
 
@@ -121,10 +96,11 @@ const listViewNames = (): string[] => {
 const TOOLBTN =
   'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
 
-/** 阶段 3 勾选网格:预估组合逐条勾选 + v5 视图工具行 */
+/** 阶段 3 成片工位:本批摘要 + 组合表(看—选—排一屏完成) */
 export function ComposeGrid(): JSX.Element | null {
   const estimate = useOneclickStore((s) => s.estimate);
   const demoId = useOneclickStore((s) => s.demoId);
+  const materialDir = useOneclickStore((s) => s.materialDir);
   const selection = useOneclickStore((s) => s.selection);
   const setSelection = useOneclickStore((s) => s.setSelection);
   const composeSearch = useOneclickStore((s) => s.composeSearch);
@@ -132,7 +108,7 @@ export function ComposeGrid(): JSX.Element | null {
   const composeFilter = useOneclickStore((s) => s.composeFilter);
   const setComposeFilter = useOneclickStore((s) => s.setComposeFilter);
   const composeSort = useOneclickStore((s) => s.composeSort);
-  const setComposeSort = useOneclickStore((s) => s.setComposeSort);
+  const setComposeSort = useOnclickSafeSort();
   const composeOrder = useOneclickStore((s) => s.composeOrder);
   const setComposeOrder = useOneclickStore((s) => s.setComposeOrder);
   const composeUndo = useOneclickStore((s) => s.composeUndo);
@@ -140,8 +116,6 @@ export function ComposeGrid(): JSX.Element | null {
   const undoCompose = useOneclickStore((s) => s.undoCompose);
   const composePlaying = useOneclickStore((s) => s.composePlaying);
   const setComposePlaying = useOneclickStore((s) => s.setComposePlaying);
-  const composePlayIndex = useOneclickStore((s) => s.composePlayIndex);
-  const setComposePlayIndex = useOneclickStore((s) => s.setComposePlayIndex);
   const analyzing = useOneclickStore((s) => s.analyzing);
   const runPhase = useOneclickStore((s) => s.runPhase);
   const addVariants = useOneclickStore((s) => s.addVariants);
@@ -150,44 +124,27 @@ export function ComposeGrid(): JSX.Element | null {
   const dragNoRef = useRef<number | null>(null);
   const [viewNames, setViewNames] = useState<string[]>([]);
   const [viewNameInput, setViewNameInput] = useState('');
+  // W3.4 封面帧缓存:frameKey → media url(同工程内复用,切工程清空)
+  const framesRef = useRef<Record<string, string | null>>({});
+  const [frameUrls, setFrameUrls] = useState<Record<string, string | null>>({});
 
   const generating = analyzing || runPhase === 'running';
   const combos = estimate?.combos ?? [];
 
-  // v5:搜索 → 结尾筛选 → 排序 → 拖拽顺序(移动过的排前,其余按当前排序)
-  const visible = useMemo(() => {
-    const kw = composeSearch.trim().toLowerCase();
-    let list = combos.filter((item) => {
-      if (composeFilter === 'hook' && item.endType !== 'hook') return false;
-      if (composeFilter === 'original' && item.endType === 'hook') return false;
-      if (composeFilter === 'variant' && variantLabelOf(item) === null) return false;
-      if (kw) {
-        const hay = `#${item.no} ${episodeLabel(item)} ${item.variantLabel ?? ''} ${item.narration ?? ''}`.toLowerCase();
-        if (!hay.includes(kw)) return false;
-      }
-      return true;
-    });
-    if (composeSort === 'duration-desc') {
-      list = [...list].sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs));
-    } else if (composeSort === 'episode-asc') {
-      list = [...list].sort((a, b) => a.startEpisode - b.startEpisode || a.startMs - b.startMs);
-    } else if (composeSort === 'episode-desc') {
-      list = [...list].sort((a, b) => b.startEpisode - a.startEpisode || a.startMs - b.startMs);
-    } else if (composeSort === 'tier') {
-      // W2.4:梯队升序(冲量→稳健→测试),同梯队保持序号稳定
-      list = [...list].sort(
-        (a, b) => TIER_ORDER[comboTier(a)] - TIER_ORDER[comboTier(b)] || a.no - b.no,
-      );
-    }
-    if (composeOrder.length > 0) {
-      const rank = new Map(composeOrder.map((no, index) => [no, index]));
-      const ordered = list.filter((item) => rank.has(item.no));
-      const rest = list.filter((item) => !rank.has(item.no));
-      ordered.sort((a, b) => (rank.get(a.no) ?? 0) - (rank.get(b.no) ?? 0));
-      list = [...ordered, ...rest];
-    }
-    return list;
-  }, [combos, composeSearch, composeFilter, composeSort, composeOrder]);
+  // W3.4:搜索 → 筛选 → 排序 → 拖拽顺序,统一在纯函数层(compose-table)完成
+  const rows = useMemo(
+    () =>
+      composeTableRows(combos, {
+        search: composeSearch,
+        filter: composeFilter,
+        sort: composeSort,
+        order: composeOrder,
+      }),
+    [combos, composeSearch, composeFilter, composeSort, composeOrder],
+  );
+
+  // W3.4 顶部本批摘要常驻:只统计勾选集,与生成条/导出区同一口径
+  const digest = useMemo(() => batchDigest(combos, selection), [combos, selection]);
 
   const allSelected = combos.length > 0 && selection.length === combos.length;
   const someSelected = selection.length > 0 && !allSelected;
@@ -199,6 +156,49 @@ export function ComposeGrid(): JSX.Element | null {
   useEffect(() => {
     setViewNames(listViewNames());
   }, []);
+
+  // 切工程清空封面帧缓存,防止串用上一部剧的帧
+  useEffect(() => {
+    framesRef.current = {};
+    setFrameUrls({});
+  }, [materialDir]);
+
+  // W3.4 封面帧预取:对可见行去重抽帧计划,previewResolve→mediaUrl 逐个解析
+  useEffect(() => {
+    if (!desktop?.previewResolve || !desktop?.mediaUrl) return;
+    let alive = true;
+    const plan = coverFramePlan(
+      rows.map((row) => row.item),
+      rows.map((row) => row.no),
+    );
+    void (async () => {
+      for (const req of plan) {
+        const key = frameKey(req.episode, req.atSec);
+        if (framesRef.current[key]) continue;
+        let url: string | null = null;
+        try {
+          const resolved = await desktop.previewResolve!({
+            episode: req.episode,
+            startMs: req.atSec * 1000,
+            endMs: req.atSec * 1000 + 1500,
+          });
+          const segment = resolved.segments?.[0];
+          if (resolved.ok && segment?.path) {
+            const media = await desktop.mediaUrl!(segment.path);
+            if (media.ok && media.url) url = media.url;
+          }
+        } catch {
+          url = null;
+        }
+        if (!alive) return;
+        framesRef.current[key] = url;
+        setFrameUrls((prev) => ({ ...prev, [key]: url }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [rows]);
 
   if (!estimate || combos.length === 0) {
     return (
@@ -229,7 +229,7 @@ export function ComposeGrid(): JSX.Element | null {
     const next = new Set(selectedSet);
     if (next.has(no)) next.delete(no);
     else next.add(no);
-    // 勾选集始终按组合顺序存放:命名序号、生成顺序与网格顺序保持一致
+    // 勾选集始终按组合顺序存放:命名序号、生成顺序与表格顺序保持一致
     setSelection(combos.filter((item) => next.has(item.no)).map((item) => item.no));
   };
 
@@ -246,16 +246,15 @@ export function ComposeGrid(): JSX.Element | null {
 
   const togglePlay = () => {
     if (generating) return;
-    setComposePlayIndex(0);
     setComposePlaying(!composePlaying);
   };
 
-  // 拖拽排序:以当前展示顺序为基,把拖起卡片移到落点之前
-  const onCardDrop = (targetNo: number) => {
+  // 拖拽排序:以当前展示顺序为基,把拖起行移到落点之前
+  const onRowDrop = (targetNo: number) => {
     const from = dragNoRef.current;
     dragNoRef.current = null;
     if (from === null || from === targetNo || generating) return;
-    const display = visible.map((item) => item.no);
+    const display = rows.map((row) => row.no);
     const fromIdx = display.indexOf(from);
     const toIdx = display.indexOf(targetNo);
     if (fromIdx < 0 || toIdx < 0) return;
@@ -291,7 +290,7 @@ export function ComposeGrid(): JSX.Element | null {
     }
     if (!view) return;
     if (typeof view.search === 'string') setComposeSearch(view.search);
-    if (view.filter === 'all' || view.filter === 'hook' || view.filter === 'original') {
+    if (view.filter === 'all' || view.filter === 'hook' || view.filter === 'original' || view.filter === 'variant') {
       setComposeFilter(view.filter);
     }
     if (
@@ -320,6 +319,26 @@ export function ComposeGrid(): JSX.Element | null {
         <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
         <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro text-text-secondary">
           <span className="u-num font-medium text-text-primary">{combos.length}</span> 条组合
+        </span>
+      </div>
+      {/* W3.4 本批摘要常驻:勾选集条数/总时长/预计转码/梯队分布,生成中也不消失 */}
+      <div
+        data-testid="compose-batch-summary"
+        className="flex flex-wrap items-center gap-x-snug gap-y-micro rounded-md border border-border-subtle/60 bg-surface-base px-snug py-tight text-micro text-text-secondary"
+      >
+        <span className="u-num font-medium text-text-primary">{digest.count}</span> 条已选 ·
+        总时长 <span className="u-num font-medium text-text-primary">{Math.round(digest.totalMin)} 分钟</span> ·
+        预计转码约 <span className="u-num">{digest.encodeMin} 分钟</span>
+        <span className="inline-flex items-center gap-micro">
+          {(['surge', 'steady', 'probe'] as const).map((tier) => (
+            <span
+              key={tier}
+              data-testid={`compose-summary-${tier}`}
+              className={`rounded-sm border px-micro py-[1px] font-semibold ${rowTierClass(tier)}`}
+            >
+              {tierLabel(tier)} {digest.counts[tier]}
+            </span>
+          ))}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-snug">
@@ -450,56 +469,49 @@ export function ComposeGrid(): JSX.Element | null {
         </label>
         <span className="text-caption text-text-muted u-num">
           已选择 {selection.length}/{combos.length}
-          {visible.length !== combos.length ? ` · 筛出 ${visible.length} 条` : ''}
+          {rows.length !== combos.length ? ` · 筛出 ${rows.length} 条` : ''}
         </span>
       </div>
-      {visible.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="rounded-md bg-surface-base px-snug py-base text-caption text-text-muted">
           没有匹配的组合:换个搜索词或筛选条件试试。
         </p>
       ) : (
-        <div className="grid grid-cols-2 gap-tight sm:grid-cols-3">
-          {visible.map((item) => {
-            const picked = selectedSet.has(item.no);
-            return (
-              <button
-                key={item.no}
-                type="button"
-                data-testid={`compose-card-${item.no}`}
-                aria-pressed={picked}
-                onClick={() => toggleOne(item.no)}
-                draggable={!generating}
-                onDragStart={() => {
-                  dragNoRef.current = item.no;
-                }}
-                onDragOver={(event) => {
-                  if (dragNoRef.current !== null) event.preventDefault();
-                }}
-                onDrop={() => onCardDrop(item.no)}
-                className={`flex cursor-grab flex-col gap-micro rounded-md border p-tight text-left u-t-hover ${
-                  picked
-                    ? 'border-brand-primary bg-brand-primary/5'
-                    : 'border-border-subtle bg-surface-raised hover:border-border-strong'
-                } ${playingNo === item.no ? 'ring-2 ring-focus-ring' : ''}`}
-              >
-                <span className="flex items-center justify-between gap-micro">
-                  <span className="flex items-center gap-micro text-caption font-medium text-text-primary u-num">
-                    {picked ? (
-                      <Check aria-hidden="true" className="h-3.5 w-3.5 text-brand-primary" />
-                    ) : null}
-                    #{item.no} · {episodeLabel(item)}
-                  </span>
-                  <span className="text-micro text-text-muted u-num">
-                    {formatDuration(item.endMs - item.startMs)}
-                  </span>
-                </span>
-                <ComboBadges item={item} />
-                {item.narration ? (
-                  <span className="line-clamp-1 text-micro text-text-muted">{item.narration}</span>
-                ) : null}
-              </button>
-            );
-          })}
+        <div data-testid="compose-table" className="overflow-x-auto rounded-md border border-border-subtle">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-border-subtle bg-surface-base text-micro font-medium text-text-muted">
+                <th scope="col" className="w-9 px-tight py-tight" aria-label="勾选" />
+                <th scope="col" className="px-tight py-tight">封面</th>
+                <th scope="col" className="px-tight py-tight">序号</th>
+                <th scope="col" className="px-tight py-tight">分集</th>
+                <th scope="col" className="px-tight py-tight">时长</th>
+                <th scope="col" className="px-tight py-tight">梯队</th>
+                <th scope="col" className="px-tight py-tight">结尾 / 标签</th>
+                <th scope="col" className="px-tight py-tight">旁白</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <ComposeRow
+                  key={row.no}
+                  row={row}
+                  picked={selectedSet.has(row.no)}
+                  playing={playingNo === row.no}
+                  generating={generating}
+                  frameUrl={frameUrls[frameKey(row.item.startEpisode, row.item.startMs / 1000)]}
+                  onToggle={toggleOne}
+                  onDragStart={() => {
+                    dragNoRef.current = row.no;
+                  }}
+                  onDragOver={(event) => {
+                    if (dragNoRef.current !== null) event.preventDefault();
+                  }}
+                  onDrop={() => onRowDrop(row.no)}
+                />
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
       {demoId ? (
@@ -507,4 +519,122 @@ export function ComposeGrid(): JSX.Element | null {
       ) : null}
     </section>
   );
+}
+
+/** 行组件:表格一行 = 勾选 + 封面帧 + 序号 + 分集 + 时长 + 梯队 + 结尾标签 + 旁白摘要 */
+function ComposeRow({
+  row,
+  picked,
+  playing,
+  generating,
+  frameUrl,
+  onToggle,
+  onDragStart,
+  onDragOver,
+  onDrop,
+}: {
+  row: ComboTableRow;
+  picked: boolean;
+  playing: boolean;
+  generating: boolean;
+  frameUrl: string | null | undefined;
+  onToggle: (no: number) => void;
+  onDragStart: () => void;
+  onDragOver: (event: React.DragEvent<HTMLTableRowElement>) => void;
+  onDrop: () => void;
+}): JSX.Element {
+  return (
+    <tr
+      data-testid={`compose-card-${row.no}`}
+      data-selected={picked ? 'true' : 'false'}
+      onClick={() => onToggle(row.no)}
+      draggable={!generating}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      className={`cursor-grab border-b border-border-subtle/60 text-caption text-text-primary u-t-hover last:border-b-0 ${
+        picked ? 'bg-brand-primary/5' : 'bg-surface-raised hover:bg-surface-elevated'
+      } ${playing ? 'ring-2 ring-focus-ring' : ''}`}
+    >
+      <td className="px-tight py-tight align-middle" onClick={(event) => event.stopPropagation()}>
+        <input
+          type="checkbox"
+          data-testid={`compose-check-${row.no}`}
+          checked={picked}
+          onChange={() => onToggle(row.no)}
+          disabled={generating}
+          aria-label={`勾选组合 #${row.no}`}
+          className="accent-brand-primary"
+        />
+      </td>
+      <td className="px-tight py-tight align-middle">
+        <CoverFrame url={frameUrl} episode={row.item.startEpisode} atSec={row.item.startMs / 1000} />
+      </td>
+      <td className="px-tight py-tight align-middle font-medium u-num">#{row.no}</td>
+      <td className="px-tight py-tight align-middle u-num">{row.episodes}</td>
+      <td className="px-tight py-tight align-middle text-text-secondary u-num">{row.durationText}</td>
+      <td className="px-tight py-tight align-middle">
+        <span className={`inline-block rounded-sm border font-semibold ${row.tierClassName}`}>{row.tierLabel}</span>
+      </td>
+      <td className="px-tight py-tight align-middle">
+        <span className="flex flex-wrap items-center gap-micro">
+          {row.variantLabel ? (
+            <span
+              data-testid="combo-variant-label"
+              title={`变体:来自基底组合 #${row.item.variantOf ?? '?'} 的开头×结尾重配`}
+              className={`${TAG} border border-status-success/40 bg-status-success/10 font-semibold text-status-success u-num`}
+            >
+              {row.variantLabel}
+            </span>
+          ) : null}
+          <span
+            className={`${TAG} border ${
+              row.endType === 'hook'
+                ? 'border-border-strong bg-surface-elevated text-text-primary'
+                : 'border-border-subtle bg-surface-base text-text-secondary'
+            }`}
+          >
+            {row.endType === 'hook' ? '钩子结尾' : '原片结尾'}
+          </span>
+          {row.endingHook ? (
+            <span
+              data-testid="combo-cliffhanger"
+              title="结尾在悬念点收束前卡断,留住钩子"
+              className={`${TAG} border border-type-hook/40 bg-type-hook/10 font-semibold text-type-hook`}
+            >
+              卡点结尾
+            </span>
+          ) : null}
+          {row.goldenOpen ? (
+            <span
+              data-testid="combo-golden-open"
+              title="黄金3秒重剪:开头已前置到钩子点,前 3 秒为冲突画面+标题"
+              className={`${TAG} border border-brand-primary/40 bg-brand-primary/10 font-semibold text-brand-primary`}
+            >
+              黄金3秒
+            </span>
+          ) : null}
+        </span>
+      </td>
+      <td className="max-w-[180px] px-tight py-tight align-middle text-text-muted">
+        <span className="line-clamp-1">{row.narration || '—'}</span>
+      </td>
+    </tr>
+  );
+}
+
+/** 摘要梯队徽章配色(与 hook-tiers TIER_META 同源语义) */
+function rowTierClass(tier: 'surge' | 'steady' | 'probe'): string {
+  if (tier === 'surge') return 'border-brand-primary/30 bg-brand-primary/15 text-brand-primary';
+  if (tier === 'steady') return 'border-type-hook/30 bg-type-hook/15 text-type-hook';
+  return 'border-status-warning/30 bg-status-warning/15 text-status-warning';
+}
+
+function tierLabel(tier: 'surge' | 'steady' | 'probe'): string {
+  return tier === 'surge' ? '冲量' : tier === 'steady' ? '稳健' : '测试';
+}
+
+/** setComposeSort 直取(独立小钩子仅为可读性) */
+function useOnclickSafeSort() {
+  return useOneclickStore((s) => s.setComposeSort);
 }
