@@ -413,7 +413,7 @@ export default function StartPage() {
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
       {/* 顶栏与设置抽屉由外壳 desktop/index.tsx 统一挂载，页面内不再重复挂 */}
-      <main className="layout-safe flex flex-col gap-loose px-base py-loose">
+      <main className="u-stagger layout-safe flex flex-col gap-loose px-base py-loose">
         <div className="flex flex-wrap items-end justify-between gap-base">
           <div className="flex items-center gap-base">
             <span

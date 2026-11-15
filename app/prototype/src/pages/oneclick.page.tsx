@@ -228,7 +228,7 @@ const GUIDE_STEPS: [(typeof FolderOpen), string, string][] = [
 
 function WorkflowGuideCard() {
   return (
-    <section aria-label="出片流程" className="rounded-md border border-border-subtle bg-surface-raised p-base">
+    <section aria-label="出片流程" className="u-glass rounded-xl p-base">
       <h2 className="text-title-sm font-semibold text-text-primary">出片流程 · 三步</h2>
       <ol className="mt-snug flex flex-col gap-tight">
         {GUIDE_STEPS.map(([Icon, title, desc], index) => (
