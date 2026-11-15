@@ -21,6 +21,7 @@ import {
   type PointSync,
 } from '../../utils/oneclick-points';
 import { clampManualPoint } from '../../utils/oneclick-clamp';
+import { markerHeatBuckets } from '../../utils/marker-visual';
 import { PointDetail } from './point-detail';
 import { fmtTime, VideoPreview, type VideoPreviewState } from '../video-preview';
 
@@ -404,11 +405,26 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
         : Math.max(visible.reduce((maxEnd, p) => Math.max(maxEnd, p.end_ms), 0), 60_000);
     const total = Math.max(1, Math.round(duration > 0 ? duration * 1000 : fallbackMs));
     const playPct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+    // W2.3 双轨热度:10s 桶高光/钩子计数,一眼读出哪段钩子密
+    const heat = markerHeatBuckets(visible, total);
+    const heatMax = Math.max(1, ...heat.highlight, ...heat.hook);
     return (
       <div className="flex flex-col gap-micro" data-testid="marker-timeline">
         <div className="flex items-center justify-between gap-snug text-micro text-text-muted">
           <span className="font-mono">{fmtTime(current)} / {fmtTime(duration)}</span>
           <span>空白点击加点 · 拖动改点 · 右键删</span>
+        </div>
+        {/* W2.3 双轨图例 */}
+        <div className="flex items-center gap-snug text-micro text-text-muted" data-testid="marker-legend">
+          <span className="inline-flex items-center gap-micro">
+            <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-brand-primary" />
+            高光轨
+          </span>
+          <span className="inline-flex items-center gap-micro">
+            <span aria-hidden="true" className="h-2 w-4 rounded-sm bg-type-hook" />
+            钩子轨
+          </span>
+          <span className="ml-auto u-num">热度条每格 10 秒</span>
         </div>
         <div
           ref={trackRef}
@@ -433,6 +449,30 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
               {demoId ? '演示集暂无打点数据(不参与真实分析)' : '在空白处点击,添加第一个打点'}
             </span>
           ) : null}
+        </div>
+        {/* W2.3 密度热度条:高光(上)/钩子(下)两条 10s 桶热度,高度按桶内点数归一 */}
+        <div className="flex flex-col gap-micro" data-testid="marker-heat">
+          {([
+            ['highlight', '高光', heat.highlight],
+            ['hook', '钩子', heat.hook],
+          ] as const).map(([key, label, row]) => (
+            <div key={key} className="flex items-center gap-micro">
+              <span className="w-8 shrink-0 text-right text-micro text-text-muted">{label}</span>
+              <div className="flex h-4 flex-1 items-end gap-px" role="img" aria-label={`${label}密度热度(每格10秒)`}>
+                {row.map((n, i) => (
+                  <span
+                    key={i}
+                    aria-hidden="true"
+                    title={`第 ${i + 1} 格(${i * 10}-{(i + 1) * 10}s):${n} 个${label}点`}
+                    className={`min-h-[2px] flex-1 rounded-[1px] ${
+                      key === 'highlight' ? 'bg-brand-primary/35' : 'bg-type-hook/35'
+                    } ${n > 0 ? (key === 'highlight' ? '!bg-brand-primary' : '!bg-type-hook') : ''}`}
+                    style={{ height: n > 0 ? `${Math.max(25, (n / heatMax) * 100)}%` : '12%' }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );

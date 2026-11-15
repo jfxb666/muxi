@@ -1,6 +1,7 @@
 /**
- * 点详情卡(Task 4,ui-upgrade-plan §5.2 + v6 原型 U2 点详情):
- * - 显示 类型·第N集·时间·来源 + description + 断点理由 + 钩子类型
+ * 点详情卡(Task 4,ui-upgrade-plan §5.2 + v6 原型 U2 点详情;W2.3 可视化升级):
+ * - 显示 类型·第N集·时间·来源 + hook_type 五色徽章 + hook_score 强度环 + reason 一句话
+ * - 「作为开头/结尾」快捷标记(role_use 开头|结尾,再点取消)
  * - 「换一句 N/M」循环 narration_candidates 写 assigned_narration(无候选禁用)
  * - textarea:有候选改 assigned_narration,无候选改 description(失焦提交)
  * - 本集内 ‹ › 遍历、删除打点;全部经 createPointSync 乐观提交(失败回滚 + toast)
@@ -10,6 +11,7 @@ import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { pushToast } from '../ui/toast';
+import { hookBadge, hookScoreLabel } from '../../utils/marker-visual';
 import {
   createPointSync,
   cycleNarration,
@@ -20,6 +22,36 @@ import { fmtTime } from '../video-preview';
 
 const NAV_BTN =
   'rounded-sm border border-border-subtle bg-surface-base p-micro text-text-secondary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40';
+
+/** 钩子强度小环:0-100 分,弧长随分值;无分不渲染 */
+function HookScoreRing({ score }: { score: number }) {
+  const radius = 15;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, score));
+  const dash = (clamped / 100) * circumference;
+  return (
+    <div
+      className="relative flex h-10 w-10 shrink-0 items-center justify-center"
+      title={`钩子强度 ${Math.round(clamped)}/100(${hookScoreLabel(clamped)})`}
+      data-testid="hook-score-ring"
+    >
+      <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="18" cy="18" r={radius} fill="none" stroke="hsl(var(--color-border-subtle))" strokeWidth="3.5" />
+        <circle
+          cx="18"
+          cy="18"
+          r={radius}
+          fill="none"
+          stroke="hsl(var(--color-type-hook))"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circumference}`}
+        />
+      </svg>
+      <span className="absolute text-micro font-bold text-text-primary u-num">{Math.round(clamped)}</span>
+    </div>
+  );
+}
 
 export function PointDetail() {
   const points = useOneclickStore((s) => s.points);
@@ -119,6 +151,15 @@ export function PointDetail() {
     })();
   };
 
+  // W2.3「作为开头/结尾」快捷标记:再点同位 = 取消(互斥,一点只担当一个角色)
+  const toggleRole = (role: 'opening' | 'ending') => {
+    if (!selected) return;
+    const syncNow = guardPointEdit();
+    if (!syncNow) return;
+    const next = selected.role_use === role ? '' : role;
+    void syncNow.update(selected.point_id, { role_use: next });
+  };
+
   if (!selected) {
     return (
       <div
@@ -131,6 +172,10 @@ export function PointDetail() {
       </div>
     );
   }
+
+  const badge = hookBadge(selected.hook_type);
+  const reasonLine = selected.reason || selected.end_point_reason || '';
+  const isHook = selected.type === 'hook';
 
   return (
     <div
@@ -213,6 +258,69 @@ export function PointDetail() {
         </p>
       ) : null}
 
+      {/* W2.3:钩子类型徽章(五色)+ 强度环 + 理由一句话 */}
+      {isHook && (badge.label || typeof selected.hook_score === 'number') ? (
+        <div className="flex items-center gap-snug rounded-md border border-border-subtle/60 bg-surface-base px-snug py-tight" data-testid="hook-meta">
+          {typeof selected.hook_score === 'number' ? <HookScoreRing score={selected.hook_score} /> : null}
+          <div className="flex min-w-0 flex-col gap-micro">
+            <div className="flex flex-wrap items-center gap-micro">
+              {badge.label ? (
+                <span
+                  className={`rounded-sm border px-micro py-[1px] text-micro font-semibold text-text-primary ${badge.className}`}
+                  data-testid="hook-type-badge"
+                >
+                  {badge.label}
+                </span>
+              ) : null}
+              {typeof selected.hook_score === 'number' ? (
+                <span className="text-micro text-text-muted">
+                  强度 {Math.round(Math.max(0, Math.min(100, selected.hook_score)))}/100 · {hookScoreLabel(selected.hook_score)}
+                </span>
+              ) : null}
+            </div>
+            {reasonLine ? (
+              <p className="text-micro leading-relaxed text-text-secondary" data-testid="hook-reason">
+                <span className="text-text-muted">为什么选它 · </span>
+                {reasonLine}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : !isHook && reasonLine ? (
+        <p className="text-caption text-text-secondary">
+          <span className="text-text-muted">断点理由 · </span>
+          {reasonLine}
+        </p>
+      ) : null}
+
+      {/* W2.3:「作为开头/结尾」快捷标记;角色存 role_use,组合器/导出侧消费 */}
+      <div className="flex items-center gap-micro" data-testid="role-use-row">
+        <span className="text-micro text-text-muted">担当</span>
+        {(['opening', 'ending'] as const).map((role) => {
+          const active = selected.role_use === role;
+          return (
+            <button
+              key={role}
+              type="button"
+              data-testid={`role-${role}`}
+              aria-pressed={active}
+              disabled={Boolean(pointEditGuardMessage(useOneclickStore.getState()))}
+              onClick={() => toggleRole(role)}
+              title={active ? '再点一次取消担当' : role === 'opening' ? '标记为本条成片的开头点' : '标记为本条成片的结尾点(卡点)'}
+              className={`rounded-md border px-snug py-micro text-caption font-medium u-t-hover disabled:cursor-not-allowed disabled:opacity-40 ${
+                active
+                  ? role === 'opening'
+                    ? 'border-brand-primary bg-brand-primary/10 text-brand-primary'
+                    : 'border-type-hook bg-type-hook/10 text-type-hook'
+                  : 'border-border-subtle bg-surface-base text-text-secondary hover:border-border-strong hover:text-text-primary'
+              }`}
+            >
+              {role === 'opening' ? '作为开头' : '作为结尾'}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex items-start gap-snug">
         <button
           type="button"
@@ -237,19 +345,6 @@ export function PointDetail() {
         placeholder={narrMode ? '改写本句旁白(失焦提交)' : '补充描述(失焦提交)'}
         className="w-full resize-y rounded-md border border-border-control bg-surface-base px-snug py-tight text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
       />
-
-      {selected.end_point_reason ? (
-        <p className="text-caption text-text-secondary">
-          <span className="text-text-muted">断点理由 · </span>
-          {selected.end_point_reason}
-        </p>
-      ) : null}
-      {selected.hook_type ? (
-        <p className="text-caption text-text-secondary">
-          <span className="text-text-muted">钩子类型 · </span>
-          {selected.hook_type}
-        </p>
-      ) : null}
     </div>
   );
 }

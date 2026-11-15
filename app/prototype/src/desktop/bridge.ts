@@ -466,6 +466,10 @@ export interface AiPoint {
   hook_type?: HookType | string;
   /** 钩子强度 0~100(与 0~1 的 score 区分);缺省表示未评定 */
   hook_score?: number;
+  /** W2.2:为什么选它的一句话理由(落盘于 ai_highlight.json,LLM 或规则兜底产出) */
+  reason?: string;
+  /** W2.3:点在成片里的担当(用户快捷标记);空 = 未指定 */
+  role_use?: 'opening' | 'ending' | '';
   source?: 'ai' | 'manual';
 }
 

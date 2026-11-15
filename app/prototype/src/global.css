@@ -705,6 +705,16 @@ textarea {
     0 12px 32px -16px hsl(0 0% 0% / 0.55);
 }
 
+/* ---- W2.3 钩子类型五色徽章(var(--color-*) 例外区,AGENTS.md 已备案):
+   色相区分五类钩子,亮度/饱和度对齐 token 体系,双主题自动跟随;
+   未知/历史自由文本走 hook-other 中性色,不炸版 ---- */
+.hook-conflict { border-color: hsl(var(--color-status-error) / 0.55); background: hsl(var(--color-status-error) / 0.14); }
+.hook-reversal { border-color: hsl(var(--color-brand-primary) / 0.55); background: hsl(var(--color-brand-primary) / 0.14); }
+.hook-suspense { border-color: hsl(var(--color-type-hook) / 0.55); background: hsl(var(--color-type-hook) / 0.14); }
+.hook-emotion { border-color: hsl(330 70% 66% / 0.55); background: hsl(330 70% 66% / 0.14); }
+.hook-spectacle { border-color: hsl(var(--color-status-success) / 0.55); background: hsl(var(--color-status-success) / 0.14); }
+.hook-other { border-color: hsl(var(--color-border-strong) / 0.55); background: hsl(var(--color-surface-elevated)); }
+
 /* 渐变大标题：项目库/工作台页面标题专属（琥珀 → 暖白，低调不花哨） */
 .u-title-gradient {
   background: linear-gradient(100deg, hsl(var(--color-brand-primary)) 0%, hsl(var(--color-text-primary) / 0.82) 55%, hsl(var(--color-text-primary)) 100%);
