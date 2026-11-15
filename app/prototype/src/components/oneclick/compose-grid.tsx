@@ -67,6 +67,15 @@ function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
       >
         {item.endType === 'hook' ? '钩子结尾' : '原片结尾'}
       </span>
+      {item.endingHook ? (
+        <span
+          data-testid="combo-cliffhanger"
+          title="结尾在悬念点收束前卡断,留住钩子"
+          className="rounded-sm border border-type-hook/40 bg-type-hook/10 px-micro py-micro text-micro font-semibold text-type-hook"
+        >
+          卡点结尾
+        </span>
+      ) : null}
       <span className={`rounded-sm border px-micro py-micro text-micro font-semibold ${meta.className}`}>
         {meta.label}
       </span>

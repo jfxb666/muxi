@@ -6,6 +6,8 @@
   * 「前 N 集占比」只约束【片头起点】落在前 N 集，止点从全剧钩子池自由取。
   * 一条成片 = 全剧绝对秒长轴上的连续区间 [start, end]（H8，不跳段拼接）。
   * 时间码来自 ai_highlight.json（回查 subs_abs.tsv 实测值），LLM 不产时间码。
+  * W2.5 悬念卡点结尾：止点钩子属「未解决冲突」→ 结尾在钩子起点前 1–2s 卡断
+    （endingHook 标记 + end_fix 同步提前；04 终审用 end_max 复核）。
 
 两种模式：
   --estimate  写 combo_estimate.json，供设置面板实时显示「共 N 条 / 配额」
@@ -23,6 +25,13 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+
+# W2.5 卡点结尾:钩子起点前提前量(秒),收敛 1–2s;span 不足时钳在半程留画面
+CLIFFHANGER_LEAD_S = 1.5
+# 「未解决冲突」判定词:事件链明确冲突且未收束(硬冲突 + 开放质问/僵持/未解)
+CLIFF_CONFLICT_WORDS = ("未解决", "没有解决", "没解决", "僵持", "对峙", "质问",
+                        "没有回答", "没有回应", "不欢而散", "摊牌", "闹翻",
+                        "反目", "决裂", "下落不明", "未完")
 
 # CLI 直跑（没经过主进程）时的兜底默认值；正式链路以 work/project.json 为准
 FALLBACK_CONFIG = {
@@ -101,10 +110,63 @@ def load_points(work: Path) -> list[dict]:
                 "assigned_narration": str(p.get("assigned_narration") or ""),
                 "end_point_reason": str(p.get("end_point_reason") or ""),
                 "hook_type": str(p.get("hook_type") or ""),
+                "hook_score": _hook_score_100(p.get("hook_score"), p.get("score")),
             })
         except (TypeError, ValueError):
             continue
     return [p for p in out if p["end_ms"] > p["start_ms"] >= 0]
+
+
+def _hook_score_100(raw, base=None) -> int | None:
+    """钩子强度归一 0–100(W2.4 梯队透传):0–100 直接用;0–1 放大;越界收敛;非法 None。"""
+    try:
+        s = float(raw)
+    except (TypeError, ValueError):
+        s = None
+    if s is None or s != s:  # NaN
+        try:
+            s = float(base) if base is not None else None
+        except (TypeError, ValueError):
+            s = None
+        if s is not None and 0 <= s <= 1:
+            s *= 100.0
+    if s is None:
+        return None
+    return int(round(max(0.0, min(100.0, s))))
+
+
+def _is_cliffhanger(point: dict) -> bool:
+    """W2.5:该钩子点是否「未解决冲突」事件链(卡点结尾判定)。
+
+    命中任一即算:hook_type 为 conflict 枚举/中文「冲突」；
+    或 end_point_reason/description 命中未解决冲突词。
+    """
+    htype = str(point.get("hook_type") or "")
+    if htype == "conflict" or "冲突" in htype:
+        return True
+    text = " ".join([str(point.get("end_point_reason") or ""),
+                     str(point.get("description") or ""),
+                     str(point.get("content") or "")])
+    return any(w in text for w in CLIFF_CONFLICT_WORDS)
+
+
+def _cliffhanger_end(end: dict) -> int | None:
+    """卡点结尾的成片 end_ms:钩子点收束前 1.5s(悬念峰值处切断)。
+
+    无标注返回 None(旧行为:end=钩子 end_ms)。钳位保证窗口有效:
+    至少保留 0.5s 钩子画面,且必须早于旧行为止点(否则不算卡点)。
+    """
+    start_ms = float(end["start_ms"])
+    end_ms = float(end["end_ms"])
+    span_ms = end_ms - start_ms
+    if span_ms <= 0:
+        return None
+    clip = end_ms - CLIFFHANGER_LEAD_S * 1000.0
+    clip = max(clip, start_ms + 500.0)   # span 不足 1s:至少留半程钩子画面
+    clip = min(clip, end_ms - 500.0)     # 必须早于旧行为,才算卡点
+    if clip >= end_ms:
+        return None
+    return int(round(clip))
 
 
 def _narration_of(point: dict, use_no: int = 0) -> str:
@@ -248,10 +310,11 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                 use_no = point_use.get(start["point_id"], 0)
                 point_use[start["point_id"]] = use_no + 1
                 end = chosen["end"]
-                combos.append({
+                end_ms = int(round(end["end_ms"]))
+                combo = {
                     "no": len(combos) + 1,
                     "startMs": int(round(start["start_ms"])),
-                    "endMs": int(round(end["end_ms"])),
+                    "endMs": end_ms,
                     "startEpisode": start["episode"],
                     "endEpisode": end["episode"],
                     "openType": "highlight",
@@ -259,7 +322,21 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                     "pointId": start["point_id"],
                     "narration": _narration_of(start, use_no),
                     "bucket": bucket_name,
-                })
+                }
+                # W2.4:钩子强度分透传(梯队徽章真实数据源;高光开头无钩子分不落 key)
+                if end.get("type") == "hook":
+                    if end.get("hook_score") is not None:
+                        combo["endHookScore"] = end["hook_score"]
+                    s_hp = start.get("hook_score")
+                    if s_hp is not None:
+                        combo["startHookScore"] = s_hp
+                    # W2.5 卡点结尾:未解决冲突止点 → 结尾提到钩子起点前 1.5s
+                    if _is_cliffhanger(end):
+                        clip = _cliffhanger_end(end)
+                        if clip is not None and clip < end_ms:
+                            combo["endMs"] = clip
+                            combo["endingHook"] = "conflict"
+                combos.append(combo)
                 taken += 1
                 progressed = True
             round_no += 1
@@ -315,10 +392,14 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
 
     # 产线修正指令：绝对秒。auto_planner.plan_windows 直接把 start_fix 当 hint，
     # end_fix 当止点下限；04 音频终审仍会硬复核，LLM/组合器绕不过。
+    # W2.5 卡点条目的 end_fix 已随 endMs 提前;ending_fix 由 04 终审消费(止点上限)。
     corrections = {
         "start_fix": {str(c["no"]): c["startMs"] / 1000.0 for c in combos},
         "end_fix": {str(c["no"]): c["endMs"] / 1000.0 for c in combos},
     }
+    ending_fix = {str(c["no"]): c["endMs"] / 1000.0 for c in combos if c.get("endingHook")}
+    if ending_fix:
+        corrections["ending_fix"] = ending_fix
     return {
         "total": len(combos),
         "available": available,
