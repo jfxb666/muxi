@@ -15,7 +15,7 @@
 - [x] W2.3 打点工位可视化升级
 - [x] W2.4 三梯队输出
 - [x] W2.5 悬念卡点结尾 v1
-- [ ] W2.6 黄金 3 秒重剪 v1
+- [x] W2.6 黄金 3 秒重剪 v1
 ### W3 驾驶舱 + 变体工厂
 - [ ] W3.1 数据驾驶舱 v1
 - [ ] W3.2 变体工厂 v1
@@ -58,3 +58,4 @@
 | 2026-11-15 | W2.3 打点工位可视化升级 | marker-visual 6 测试（10s 桶分轨计数/跨桶归起点/枚举徽章/自由文本 hook-other/强度分档/常量）+ 全套 219 pass；typecheck 0 err；产线 31 OK；浏览器双主题走查（URL hydration 注入 4 点进 stage2）：图例/双轨热度条（高光琥珀、钩子紫→深海青绿随主题换色）、悬念徽章 hook-suspense、强度环 92/100、理由行、结尾担当高亮均正确；role 切换在无桥环境按设计 toast 拦截不落盘 | 18f2135 |
 | 2026-11-15 | W2.4 三梯队输出 | hook-tiers 9 测试（阈值边界/钳位/comboTier 开头抬升/排序稳定不变异/计数补零）+ 全套 228 pass；typecheck 0 err；产线 31 OK；浏览器双主题走查（URL hydration 注入 8 组合进 stage3）：tier 排序 surge(1,4,6)→steady(2,3,7)→probe(5,8) 稳定、卡片三色徽章随主题换色（classic-amber 琥珀/紫/橙，deep-ocean 蓝/青绿/橙），本批摘要「8 条 · 总时长 20 分钟 · 预计转码约 12 分钟 冲量3 稳健3 测试2」正确；classic-amber status-warning 与 brand-primary 撞色已去冲突 | 337a10a |
 | 2026-11-15 | W2.5 悬念卡点结尾 v1 | 产线 test_cliffhanger 7 测试先行（TDD 红→绿）：未解决冲突止点（hook_type=conflict 或理由/描述命中未解决冲突词）→ endMs 卡在钩子收束前 1.5s（钳位保 0.5s 画面、不产零窗口）；无标注 7 用例全旧行为；自由文本中文理由命中；endHookScore/startHookScore 透传（W2.4 梯队真实数据源）；estimate+plan 落盘带 endingHook；corrections 增 ending_fix 供 04 终审 end_max 复核（run_pipeline 透传、auto_planner merge 忽略未知键不回归）；组合行「卡点结尾」徽章（type-hook 语义色）双主题走查 classic-amber 紫 4.72:1 / deep-ocean 青绿 10.6:1，8 卡 4 卡点正确；typecheck 0 err；全套 228 pass；产线 31 OK | d38645e |
+| 2026-11-15 | W2.6 黄金 3 秒重剪 v1 | 产线 test_golden_cut 14 测试先行（TDD 红→绿）：goldenCut 开 → 组合开头前置到钩子点起剪（conflict 优先→分高→更早），时长守恒 [minTotal,maxTotal]，越界/重叠超限/无更早钩子保持原切法；start_fix 同步钩子秒；estimate+plan 落盘带 goldenOpen；build_plan 注入 texts 两预设（title 剧名 + hook_bottom 悬念问句，取 ai_highlight 最高分钩子生成「……？」，无标注通用兜底），关闭/缺省零文本轨；export-panel 增「黄金3秒重剪」开/关（默认开，PARAM_SCHEMA goldenCut boolean default true target null，演示集 toast 拦截），组合卡增「黄金3秒」徽章；render_mp4 无需改动（plan.tsv 绝对秒天然携带重剪窗口）；typecheck 0 err；全套 228 pass；产线 31 OK + 全量 262 OK；双主题走查开/关切换正常（classic-amber 琥珀选中 / deep-ocean 蓝选中），无新增控制台报错 | 8eee9ed |
