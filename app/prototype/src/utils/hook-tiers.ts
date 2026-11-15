@@ -14,9 +14,9 @@ export interface TierMeta {
 }
 
 export const TIER_META: Record<HookTier, TierMeta> = {
-  surge: { tier: 'surge', label: '冲量', className: 'bg-brand-primary/15 text-brand-primary border-brand-primary/30' },
-  steady: { tier: 'steady', label: '稳健', className: 'bg-type-hook/15 text-type-hook border-type-hook/30' },
-  probe: { tier: 'probe', label: '测试', className: 'bg-status-warning/15 text-status-warning border-status-warning/30' },
+  surge: { tier: 'surge', label: '冲量', className: 'bg-brand-primary/10 text-brand-primary border-brand-primary/30' },
+  steady: { tier: 'steady', label: '稳健', className: 'bg-type-hook/10 text-type-hook border-type-hook/30' },
+  probe: { tier: 'probe', label: '测试', className: 'bg-status-warning/10 text-status-warning border-status-warning/30' },
 };
 
 export const TIER_SURGE_MIN = 75;

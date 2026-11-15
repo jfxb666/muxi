@@ -435,10 +435,10 @@ const EpisodeCard = React.memo(function EpisodeCard({
       </div>
       {row.pointCount > 0 ? (
         <div className="flex flex-wrap gap-micro">
-          <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
+          <span className="rounded-sm bg-brand-primary/10 px-micro text-micro text-brand-primary">
             高光 {row.highlightCount}
           </span>
-          <span className="rounded-sm bg-type-hook/15 px-micro text-micro text-type-hook">
+          <span className="rounded-sm bg-type-hook/10 px-micro text-micro text-type-hook">
             钩子 {row.hookCount}
           </span>
         </div>

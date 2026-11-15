@@ -25,6 +25,8 @@ export function installBrowserMock() {
   }));
   let currentId = null;
   let projectSeq = projects.length;
+  /** AI 识别是否已跑过(分析后 materialTags 翻新;E2E 键盘走查依赖该闭环) */
+  let aiAnalyzed = false;
   /** 打点工作集(内存态):按集号保存完整 AiPoint;E2E 可经 sessionStorage 预置 */
   let aiPoints = [];
   try {
@@ -56,6 +58,7 @@ export function installBrowserMock() {
     },
     projectCreate: async ({ sourceDir, title }) => {
       if (!sourceDir) return { ok: false, project: null, error: '缺少素材目录' };
+      aiAnalyzed = false; // 新工程重新走「待分析 → 已分析」闭环
       const id = `proj-${++projectSeq}`;
       const name = title || String(sourceDir).split(/[\\/]/).filter(Boolean).pop() || '未命名工程';
       const project = {
@@ -99,9 +102,9 @@ export function installBrowserMock() {
       ok: true,
       episodes: [
         { episode: 1, durationSec: 182, highlightCount: 2, hookCount: 1, pointCount: 3, points: [] },
-        { episode: 2, durationSec: 171, highlightCount: 0, hookCount: 0, pointCount: 0, points: [] },
+        { episode: 2, durationSec: 171, highlightCount: 0, hookCount: 0, pointCount: aiAnalyzed ? 1 : 0, points: [] },
       ],
-      totalPoints: 3,
+      totalPoints: aiAnalyzed ? 4 : 3,
     }),
     /** 打点工作集:真实工程全量读取;种子缺省给剧一第 1 集 3 个点(2 高光 + 1 钩子) */
     getAiPoints: async () => {
@@ -133,7 +136,12 @@ export function installBrowserMock() {
       return { ok: true, reason: '', points: [] };
     },
     analysisCancel: async () => true,
-    aiAnalyze: async () => ({ ok: true, used: true, reason: '', points: [], cacheHit: false, warnings: [] }),
+    aiAnalyze: async () => {
+      // 分析闭环完成:第 2 集视为已分析(materialTags 翻新,网格「全部集已分析」可达)。
+      // 真实产线里 ai-analyze 落库后 materialTags 重算;mock 用同一语义支撑键盘走查 E2E。
+      aiAnalyzed = true;
+      return { ok: true, used: true, reason: '', points: [], cacheHit: false, warnings: [] };
+    },
     pipelineRun: async (spec) => {
       for (const stage of ['probe', 'ocr', 'ai', 'plan', 'draft']) {
         sendProgress('pipeline', 0);

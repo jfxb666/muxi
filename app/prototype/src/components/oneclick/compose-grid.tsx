@@ -716,9 +716,9 @@ const ComposeRow = memo(function ComposeRow({
 
 /** 摘要梯队徽章配色(与 hook-tiers TIER_META 同源语义) */
 function rowTierClass(tier: 'surge' | 'steady' | 'probe'): string {
-  if (tier === 'surge') return 'border-brand-primary/30 bg-brand-primary/15 text-brand-primary';
-  if (tier === 'steady') return 'border-type-hook/30 bg-type-hook/15 text-type-hook';
-  return 'border-status-warning/30 bg-status-warning/15 text-status-warning';
+  if (tier === 'surge') return 'border-brand-primary/30 bg-brand-primary/10 text-brand-primary';
+  if (tier === 'steady') return 'border-type-hook/30 bg-type-hook/10 text-type-hook';
+  return 'border-status-warning/30 bg-status-warning/10 text-status-warning';
 }
 
 function tierLabel(tier: 'surge' | 'steady' | 'probe'): string {

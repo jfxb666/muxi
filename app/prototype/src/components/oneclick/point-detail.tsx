@@ -187,8 +187,8 @@ export function PointDetail() {
           <span
             className={`rounded-sm px-micro py-[1px] text-micro font-semibold ${
               selected.type === 'highlight'
-                ? 'bg-brand-primary/15 text-brand-primary'
-                : 'bg-type-hook/15 text-type-hook'
+                ? 'bg-brand-primary/10 text-brand-primary'
+                : 'bg-type-hook/10 text-type-hook'
             }`}
           >
             {selected.type === 'highlight' ? '高光' : '钩子'}

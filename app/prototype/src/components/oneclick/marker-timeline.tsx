@@ -542,6 +542,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           >
             <button
               type="button"
+              aria-pressed={markType === 'highlight'}
               onClick={() => useOneclickStore.getState().setMarkType('highlight')}
               className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium u-t-hover ${
                 markType === 'highlight'
@@ -554,6 +555,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
             </button>
             <button
               type="button"
+              aria-pressed={markType === 'hook'}
               onClick={() => useOneclickStore.getState().setMarkType('hook')}
               className={`inline-flex items-center gap-micro px-snug py-tight text-body-sm font-medium u-t-hover ${
                 markType === 'hook'

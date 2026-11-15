@@ -131,7 +131,7 @@ export function CrashFallback({ report, onReset }: { report: ErrorReport; onRese
     <div className={CARD} data-testid="crash-fallback">
       <div className="u-glass w-full max-w-[560px] rounded-xl p-xl">
         <div className="flex items-start gap-snug">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-status-warning/15 text-status-warning">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-status-warning/10 text-status-warning">
             <LifeBuoy size={22} aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">

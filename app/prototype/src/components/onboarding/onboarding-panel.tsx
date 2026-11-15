@@ -247,7 +247,7 @@ export function OnboardingPanel() {
                     (active
                       ? 'bg-brand-primary text-text-inverse font-semibold'
                       : past
-                        ? 'bg-brand-primary/15 text-brand-primary'
+                        ? 'bg-brand-primary/10 text-brand-primary'
                         : 'bg-surface-elevated text-text-muted')
                   }
                 >

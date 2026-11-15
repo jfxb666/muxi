@@ -104,7 +104,7 @@ export function RefluxPanel({ onImported }: RefluxPanelProps): JSX.Element {
             type="button"
             data-testid="reflux-import"
             onClick={() => setShowInput((v) => !v)}
-            className="u-press u-focus inline-flex items-center gap-micro rounded-md border border-brand-primary/40 bg-brand-primary/15 px-snug py-micro text-caption font-semibold text-brand-primary hover:bg-brand-primary/25"
+            className="u-press u-focus inline-flex items-center gap-micro rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-micro text-caption font-semibold text-brand-primary hover:bg-brand-primary/20"
           >
             <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
             导入报表

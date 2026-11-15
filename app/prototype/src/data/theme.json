@@ -123,8 +123,8 @@
   },
   "classic-amber": {
     "colors": {
-      "brand-primary": "hsl(38 92% 50%)",
-      "brand-accent": "hsl(38 92% 50%)",
+      "brand-primary": "hsl(38 92% 52%)",
+      "brand-accent": "hsl(38 92% 52%)",
       "surface-base": "hsl(20 10% 10%)",
       "surface-raised": "hsl(20 10% 16%)",
       "surface-elevated": "hsl(20 10% 22%)",
@@ -137,20 +137,20 @@
       "border-strong": "hsl(20 10% 42%)",
       "border-control": "hsl(20 10% 54%)",
       "progress-track": "hsl(20 10% 46%)",
-      "status-success": "hsl(142 60% 45%)",
-      "status-warning": "hsl(28 92% 58%)",
-      "status-error": "hsl(0 72% 72%)",
+      "status-success": "hsl(142 64% 49%)",
+      "status-warning": "hsl(28 94% 62%)",
+      "status-error": "hsl(6 74% 76%)",
       "error-solid": "hsl(0 72% 46%)",
-      "focus-ring": "hsl(38 92% 50%)",
-      "brand-primary-hover": "hsl(38 96% 60%)",
-      "type-hook": "hsl(255 62% 70%)"
+      "focus-ring": "hsl(38 92% 52%)",
+      "brand-primary-hover": "hsl(38 96% 62%)",
+      "type-hook": "hsl(255 62% 80%)"
     }
   },
   "deep-ocean": {
     "colors": {
-      "brand-primary": "hsl(226 88% 62%)",
-      "brand-accent": "hsl(226 88% 62%)",
-      "brand-primary-hover": "hsl(226 92% 72%)",
+      "brand-primary": "hsl(224 84% 71%)",
+      "brand-accent": "hsl(224 84% 71%)",
+      "brand-primary-hover": "hsl(226 92% 78%)",
       "surface-base": "hsl(230 30% 8%)",
       "surface-raised": "hsl(230 28% 12%)",
       "surface-elevated": "hsl(230 26% 18%)",
@@ -158,7 +158,7 @@
       "text-primary": "hsl(220 40% 96%)",
       "text-secondary": "hsl(220 25% 76%)",
       "text-muted": "hsl(220 18% 64%)",
-      "text-inverse": "hsl(220 30% 96%)",
+      "text-inverse": "hsl(226 45% 12%)",
       "border-subtle": "hsl(225 22% 26%)",
       "border-strong": "hsl(225 20% 40%)",
       "border-control": "hsl(225 18% 52%)",
@@ -167,7 +167,7 @@
       "status-warning": "hsl(38 92% 55%)",
       "status-error": "hsl(0 72% 72%)",
       "error-solid": "hsl(0 72% 46%)",
-      "focus-ring": "hsl(226 88% 62%)",
+      "focus-ring": "hsl(224 84% 71%)",
       "type-hook": "hsl(174 70% 58%)"
     }
   }

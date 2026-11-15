@@ -321,7 +321,7 @@ export function ExportPanel(): JSX.Element {
             data-testid="export-platform-pack"
             onClick={runPlatformPack}
             disabled={packBlocked || packBusy}
-            className="flex-1 rounded-md border border-brand-primary/40 bg-brand-primary/15 px-snug py-tight text-body-sm font-semibold text-brand-primary u-t-hover hover:border-brand-primary hover:bg-brand-primary/25 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-1 rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-tight text-body-sm font-semibold text-brand-primary u-t-hover hover:border-brand-primary hover:bg-brand-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {packBusy ? '出包中…' : `按${PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.label}规格出包(${selection.length} 条)`}
           </button>
@@ -380,9 +380,9 @@ export function ExportPanel(): JSX.Element {
                       className={`rounded-sm px-micro py-[1px] text-micro font-semibold ${
                         item.written
                           ? item.valid
-                            ? 'bg-status-success/15 text-status-success'
-                            : 'bg-status-warning/15 text-status-warning'
-                          : 'bg-status-error/15 text-status-error'
+                            ? 'bg-status-success/10 text-status-success'
+                            : 'bg-status-warning/10 text-status-warning'
+                          : 'bg-status-error/10 text-status-error'
                       }`}
                     >
                       {item.written ? (item.valid ? '已写入' : '已写入·待修正') : '写入失败'}
@@ -433,13 +433,13 @@ export function ExportPanel(): JSX.Element {
       >
         <span>总时长 {Math.round(digest.totalMin)} 分钟 · 预计转码约 {digest.encodeMin} 分钟</span>
         <span className="inline-flex items-center gap-micro">
-          <span className="rounded-sm border border-brand-primary/30 bg-brand-primary/15 px-micro py-[1px] font-semibold text-brand-primary">
+          <span className="rounded-sm border border-brand-primary/30 bg-brand-primary/10 px-micro py-[1px] font-semibold text-brand-primary">
             冲量 {digest.counts.surge}
           </span>
-          <span className="rounded-sm border border-type-hook/30 bg-type-hook/15 px-micro py-[1px] font-semibold text-type-hook">
+          <span className="rounded-sm border border-type-hook/30 bg-type-hook/10 px-micro py-[1px] font-semibold text-type-hook">
             稳健 {digest.counts.steady}
           </span>
-          <span className="rounded-sm border border-status-warning/30 bg-status-warning/15 px-micro py-[1px] font-semibold text-status-warning">
+          <span className="rounded-sm border border-status-warning/30 bg-status-warning/10 px-micro py-[1px] font-semibold text-status-warning">
             测试 {digest.counts.probe}
           </span>
         </span>
