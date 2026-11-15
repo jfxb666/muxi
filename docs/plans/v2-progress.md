@@ -8,7 +8,7 @@
 - [x] W1.3 项目库行式重构（E1）
 - [x] W1.4 右栏决策面板 + 打点质量面板（E4）
 - [x] W1.5 EmptyState 空态统一
-- [ ] W1.6 产线语义 token + 卡片体系统一
+- [x] W1.6 产线语义 token + 卡片体系统一
 ### W2 钩子引擎 + 梯队输出
 - [ ] W2.1 钩子数据模型 hook_type/hook_score
 - [ ] W2.2 LLM 钩子链 v1（规则兜底）
@@ -52,3 +52,4 @@
 | 2026-11-15 | W1.3 项目库行式重构 | 行状态 selector 5 测试（四态按钮/stage 越界）+ 全套 208 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber/deep-ocean 空态+工具条+折叠引导首启展开）；修正分析任务 label=剧名 使「分析中/查看队列」可达；listEpisodes 探测补 adopt:false 防串目录 | 86cbd2a |
 | 2026-11-15 | W1.4 右栏决策面板+打点质量 | 质量 selector 5 测试（去重覆盖/密度/预警/空数据）+ 全套 213 pass；typecheck 0 err；产线 31 OK；stage2 右栏挂 MarkerQualityPanel（覆盖率环/密度条/低密度建议）；设置抽屉新增「参数中心」tab 承载 ParamPanel；浏览器双主题走查空态如实（待探测不显示假 0%） | cc5cd31 |
 | 2026-11-15 | W1.5 EmptyState 空态统一 | EmptyState 增强（compact/secondaryAction/collapsible）+ 4 处接入：项目库/任务中心/片尾库/组合网格（组合网格补「去打点」主操作）；全套 213 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题空态可读、组合网格空态点「去打点」真回 stage2 | 8603928 |
+| 2026-11-15 | W1.6 产线语义 token + 卡片体系统一 | 卡片统一玻璃卡（u-glass 一级边框，WorkflowGuideCard 并入）；首屏 .u-stagger 60ms 阶梯进场挂项目库 main（reduced-motion 降级 fade）；全套 213 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 正文 15.96:1 / caption 6.49:1；deep-ocean 正文 17.07:1 / caption 7.03:1，均 ≥4.5:1），渐变标题/主按钮/空态/工作台玻璃卡双主题正常 | 45516c0 |
