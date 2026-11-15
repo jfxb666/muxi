@@ -7,6 +7,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, Sparkles, X } from 'lucide-react';
+// 浏览器预览/E2E 专用桌面桥 mock：必须在页面模块求值前装好（desktop 是惰性 Proxy，访问时才取 window.desktop）
+import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
+installBrowserMock();
 import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';

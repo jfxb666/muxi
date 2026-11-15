@@ -1,7 +1,10 @@
 /**
- * 浏览器预览用桌面桥 mock：模拟 5 个已注册工程 + analysisRun/pipelineRun 走真实时序。
- * 仅注入 window.desktop；不改动任何业务代码。playwright/browser 联调后可删除。
- * 用法：在页面加载前 <script src="/install-browser-mock.js"> 或在控制台手动执行 installBrowserMock()。
+ * 浏览器预览 / Playwright E2E 用桌面桥 mock：
+ * - 5 个已注册工程 + analysisRun/pipelineRun 真实时序；
+ * - 新建工程(pickDirectory/projectCreate 真建工程)、分集列表、打点工作集
+ *   (getAiPoints/aiPointsUpsert/aiPointsDelete 内存态)全覆盖四条 E2E 关键路径;
+ * - 打点种子可通过 sessionStorage 'mockSeedPoints'(JSON) 注入,便于 E2E 预置数据;
+ * 仅注入 window.desktop;不改动任何业务代码。
  */
 export function installBrowserMock() {
   if (typeof window === 'undefined') return;
@@ -21,9 +24,25 @@ export function installBrowserMock() {
     workDir: `C:/work/${id}`,
   }));
   let currentId = null;
+  let projectSeq = projects.length;
+  /** 打点工作集(内存态):按集号保存完整 AiPoint;E2E 可经 sessionStorage 预置 */
+  let aiPoints = [];
+  try {
+    const seeded = JSON.parse(window.sessionStorage.getItem('mockSeedPoints') || 'null');
+    if (Array.isArray(seeded)) aiPoints = seeded;
+  } catch { /* 忽略非法种子 */ }
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const sendProgress = (task, percent) => {
     window.dispatchEvent(new CustomEvent('desktop:progress', { detail: { task, percent } }));
+  };
+  /** 点级 upsert:有 point_id 原位覆盖,否则分配新 id 追加 */
+  const upsertPoint = (point) => {
+    const body = { ...point };
+    if (!body.point_id) body.point_id = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const idx = aiPoints.findIndex((p) => p.point_id === body.point_id);
+    if (idx >= 0) aiPoints[idx] = { ...aiPoints[idx], ...body };
+    else aiPoints.push(body);
+    return body.point_id;
   };
   window.desktop = {
     __isBrowserMock: true,
@@ -35,10 +54,77 @@ export function installBrowserMock() {
       currentId = projectId;
       return { ok: true, project };
     },
-    projectCreate: async () => ({ ok: false, project: null, error: '预览模式不支持新建' }),
+    projectCreate: async ({ sourceDir, title }) => {
+      if (!sourceDir) return { ok: false, project: null, error: '缺少素材目录' };
+      const id = `proj-${++projectSeq}`;
+      const name = title || String(sourceDir).split(/[\\/]/).filter(Boolean).pop() || '未命名工程';
+      const project = {
+        id, title: name, sourceDir: String(sourceDir), stage: 1,
+        canvas: { width: 1080, height: 1920 },
+        rightsConfirmedAt: null,
+        lastOpenedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        workDir: `C:/work/${id}`,
+      };
+      projects.push(project);
+      currentId = id;
+      return { ok: true, project };
+    },
     showConfirm: async () => true,
     showAlert: async () => {},
-    projectUpdate: async () => ({ ok: false, project: null, error: '预览模式不支持更新' }),
+    projectUpdate: async ({ projectId, patch }) => {
+      const project = projects.find((p) => p.id === (projectId ?? currentId));
+      if (!project) return { ok: false, project: null, error: '工程不存在' };
+      Object.assign(project, patch ?? {});
+      return { ok: true, project };
+    },
+    /** 选目录:固定返回 mock 素材目录(标题透传给确认框,不阻断) */
+    pickDirectory: async (options) => ({ canceled: false, path: 'E:/materials/新剧素材', paths: ['E:/materials/新剧素材'], options }),
+    checkDirectory: async (path) => ({ ok: true, exists: true, readable: true, writable: true, error: '', path }),
+    listEpisodes: async (dir) => ({
+      ok: true,
+      dir,
+      episodes: [
+        { index: 1, name: '第01集.mp4', path: `${dir}/第01集.mp4`, ext: '.mp4', size: 182_000_000, sizeText: '173.6 MB', mtimeMs: 1_733_683_200_000 },
+        { index: 2, name: '第02集.mp4', path: `${dir}/第02集.mp4`, ext: '.mp4', size: 176_000_000, sizeText: '167.8 MB', mtimeMs: 1_733_683_200_000 },
+      ],
+    }),
+    mediaUrl: async (absPath) => ({ ok: true, url: `data:,mock-${encodeURIComponent(String(absPath).slice(-24))}` }),
+    /** 组合 → 素材片段解析(封面帧预取用):返回 mock 片段路径 */
+    previewResolve: async (payload) => ({
+      ok: true,
+      segments: [{ episode: payload?.episode ?? 1, path: `E:/materials/drama-1/第0${payload?.episode ?? 1}集.mp4`, startMs: payload?.startMs ?? 0, durationMs: (payload?.endMs ?? 0) - (payload?.startMs ?? 0) }],
+    }),
+    materialTags: async () => ({
+      ok: true,
+      episodes: [
+        { episode: 1, durationSec: 182, highlightCount: 2, hookCount: 1, pointCount: 3, points: [] },
+        { episode: 2, durationSec: 171, highlightCount: 0, hookCount: 0, pointCount: 0, points: [] },
+      ],
+      totalPoints: 3,
+    }),
+    /** 打点工作集:真实工程全量读取;种子缺省给剧一第 1 集 3 个点(2 高光 + 1 钩子) */
+    getAiPoints: async () => {
+      if (aiPoints.length === 0) {
+        aiPoints = [
+          { point_id: 'seed-hl-1', episode: 1, sub_index: 0, start_ms: 12_000, end_ms: 18_000, type: 'highlight', score: 88, description: '', tag: '开场冲突', source: 'ai' },
+          { point_id: 'seed-hl-2', episode: 1, sub_index: 1, start_ms: 64_000, end_ms: 70_000, type: 'highlight', score: 76, description: '', tag: '反转', source: 'ai' },
+          { point_id: 'seed-hk-1', episode: 1, sub_index: 2, start_ms: 96_000, end_ms: 101_000, type: 'hook', score: 81, description: '', tag: '悬念收尾', source: 'ai' },
+        ];
+      }
+      return aiPoints.map((p) => ({ ...p }));
+    },
+    setAiPoints: async (points) => { aiPoints = Array.isArray(points) ? points.map((p) => ({ ...p })) : []; return true; },
+    aiPointsUpsert: async (point) => {
+      const pointId = upsertPoint(point);
+      return { ok: true, pointId, points: aiPoints.map((p) => ({ ...p })) };
+    },
+    aiPointsDelete: async (pointId) => {
+      const removed = aiPoints.filter((p) => p.point_id !== pointId).length !== aiPoints.length;
+      aiPoints = aiPoints.filter((p) => p.point_id !== pointId);
+      if (!removed) return { ok: false, removed: 0, points: aiPoints.map((p) => ({ ...p })), error: '打点不存在' };
+      return { ok: true, removed: 1, points: aiPoints.map((p) => ({ ...p })) };
+    },
     analysisRun: async () => {
       for (let percent = 0; percent <= 100; percent += 20) {
         sendProgress('analysis', percent);
@@ -56,9 +142,6 @@ export function installBrowserMock() {
       return { ok: true, timelines: 5, draftPath: `${spec.materialDir}/draft`, mp4Files: [], warnings: [] };
     },
     pipelineCancel: async () => true,
-    materialTags: async () => ({ ok: true, episodes: [], totalPoints: 0 }),
-    getAiPoints: async () => [],
-    setAiPoints: async () => true,
     perfList: async () => {
       // 走查钩子:sessionStorage.abMockRows 可注入实验回流行(reload 后仍生效)
       let rows = [];
@@ -71,13 +154,44 @@ export function installBrowserMock() {
     },
     perfImport: async () => ({ ok: false, reason: '预览模式不支持导入', rows: [] }),
     llmUsageSummary: async () => ({ ok: true, hasData: false, project: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 }, total: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 } }),
-    loadState: async () => null,
+    loadState: async (key) => {
+      if (key === 'onboarding') return { done: true, at: '2026-11-16T10:00:00.000Z' };
+      return null;
+    },
     saveState: async () => true,
     appInfo: async () => ({ sampleDir: '', sampleReady: false, version: 'browser-mock' }),
-    getProjectConfig: async () => ({ ok: true, config: {}, schema: [] }),
-    setProjectConfig: async (patch) => ({ ok: true, config: patch, schema: [] }),
-    applyPreset: async () => ({ ok: true, config: {}, schema: [] }),
-    comboEstimate: async () => ({ ok: true, total: 0, available: 0, headQuota: 0, tailQuota: 0, warnings: [], combos: [] }),
+    getConfig: async () => ({
+      schemaVersion: 1,
+      ffmpeg: { ffmpegPath: '', ffprobePath: '' },
+      paths: { materialRoot: 'E:/materials', endingRoot: 'E:/endings', draftOutput: 'C:/drafts' },
+      settings: {},
+      state: {},
+    }),
+    setConfig: async (patch) => ({
+      schemaVersion: 1,
+      ffmpeg: { ffmpegPath: '', ffprobePath: '' },
+      paths: { materialRoot: 'E:/materials', endingRoot: 'E:/endings', draftOutput: 'C:/drafts' },
+      settings: {},
+      state: {},
+      ...(patch ?? {}),
+    }),
+    getProjectConfig: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
+    setProjectConfig: async (patch) => ({ ok: true, config: patch ?? {}, schema: [], groups: [], presets: {} }),
+    applyPreset: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
+    /** 组合预估:有勾选/参数即可给出 3 条组合,导出配置页有可勾选清单 */
+    comboEstimate: async () => ({
+      ok: true,
+      total: 3,
+      available: 3,
+      headQuota: 3,
+      tailQuota: 3,
+      warnings: [],
+      combos: [
+        { no: 1, startMs: 12_000, endMs: 96_000, startEpisode: 1, endEpisode: 1, openType: 'conflict', endType: 'hook', endHookScore: 88, endingHook: 'hook', goldenOpen: true },
+        { no: 2, startMs: 64_000, endMs: 150_000, startEpisode: 1, endEpisode: 1, openType: 'suspense', endType: 'highlight', endHookScore: 72, endingHook: 'highlight_fallback', goldenOpen: false },
+        { no: 3, startMs: 96_000, endMs: 180_000, startEpisode: 1, endEpisode: 2, openType: 'conflict', endType: 'hook', endHookScore: 64, endingHook: 'hook', goldenOpen: false },
+      ],
+    }),
     getLlmKeyMasked: async () => '',
     setLlmKey: async () => ({ ok: true, masked: '' }),
     llmTest: async () => ({ ok: false, reason: '预览模式' }),
