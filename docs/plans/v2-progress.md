@@ -11,7 +11,7 @@
 - [x] W1.6 产线语义 token + 卡片体系统一
 ### W2 钩子引擎 + 梯队输出
 - [x] W2.1 钩子数据模型 hook_type/hook_score
-- [ ] W2.2 LLM 钩子链 v1（规则兜底）
+- [x] W2.2 LLM 钩子链 v1（规则兜底）
 - [ ] W2.3 打点工位可视化升级
 - [ ] W2.4 三梯队输出
 - [ ] W2.5 悬念卡点结尾 v1
@@ -54,3 +54,4 @@
 | 2026-11-15 | W1.5 EmptyState 空态统一 | EmptyState 增强（compact/secondaryAction/collapsible）+ 4 处接入：项目库/任务中心/片尾库/组合网格（组合网格补「去打点」主操作）；全套 213 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题空态可读、组合网格空态点「去打点」真回 stage2 | 8603928 |
 | 2026-11-15 | W1.6 产线语义 token + 卡片体系统一 | 卡片统一玻璃卡（u-glass 一级边框，WorkflowGuideCard 并入）；首屏 .u-stagger 60ms 阶梯进场挂项目库 main（reduced-motion 降级 fade）；全套 213 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 正文 15.96:1 / caption 6.49:1；deep-ocean 正文 17.07:1 / caption 7.03:1，均 ≥4.5:1），渐变标题/主按钮/空态/工作台玻璃卡双主题正常 | 45516c0 |
 | 2026-11-15 | W2.1 钩子数据模型 hook_type/hook_score | point-store 测试先行新增 4 测试（新字段透传/旧数据缺字段 undefined 不落 key/越界收敛 0~100/自由文本兼容非字符串丢弃）+ point-store 9 pass；bridge.ts AiPoint 增 hook_score?: number、hook_type 收敛 HookType 枚举\|string；oneclick-points.test fixture 改 'suspense'+hook_score 断言；全套 213 pass；typecheck 0 err；产线 31 OK | e7a6495 |
+| 2026-11-15 | W2.2 LLM 钩子链 v1（规则兜底） | HookChainTest 11 测试（五类文本分类/无命中保守兜底/规则候选带枚举+分+理由/prompt 五选一契约/模型 payload 归一（自由文本→枚举、0-1→0-100、缺省推导）/坏 JSON 重试恰 1 次/失败批回退规则候选端到端）全绿；产线 31 OK；全套 212（3 个 jianying-editor import error 为干净树上已存在，与本任务无关）；无 key 全流程可用（规则分），有 key 点带类型/分数/理由 | 63b5e81 |
