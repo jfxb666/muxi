@@ -11,9 +11,10 @@
 const createTaskQueue = ({ getConcurrency } = {}) => {
   /** @type {{kind:string, run:Function, resolve:Function, signal?:AbortSignal}[]} */
   let waiting = [];
-  /** @type {Map<string, {controller:AbortController}>} */
-  const running = new Map();
+  /** @type {Set<{kind:string, controller:AbortController}>} 运行集按任务个体计数(同 kind 可多任务并行,受并发度约束) */
+  const running = new Set();
   let drained = false;
+  let seq = 0;
 
   const concurrency = () => {
     try {
@@ -32,7 +33,9 @@ const createTaskQueue = ({ getConcurrency } = {}) => {
       const next = waiting.shift();
       if (!next) break;
       const controller = new AbortController();
-      running.set(next.kind, { controller });
+      const entry = { kind: next.kind, controller, id: ++seq };
+      // 先占槽再启动:runFn 是异步工厂,同步段不执行时 slot 也算被占
+      running.add(entry);
       Promise.resolve()
         .then(() => next.run(controller.signal))
         .then(
@@ -40,7 +43,7 @@ const createTaskQueue = ({ getConcurrency } = {}) => {
           (error) => next.resolve({ ok: false, error: String((error && error.message) || error) }),
         )
         .finally(() => {
-          running.delete(next.kind);
+          running.delete(entry);
           pump();
         });
     }
@@ -48,7 +51,7 @@ const createTaskQueue = ({ getConcurrency } = {}) => {
 
   /**
    * 入队一个任务。runFn(signal) 返回结果对象（绝不 reject，由调用方保证）。
-   * 同 kind 已有任务在跑时，新任务排队等待；cancel(kind) 语义见下。
+   * 并发位满时新任务排队等待（排队期间 IPC promise 保持 pending）；cancel(kind) 语义见下。
    */
   const enqueue = (kind, runFn) =>
     new Promise((resolve) => {
@@ -57,13 +60,13 @@ const createTaskQueue = ({ getConcurrency } = {}) => {
     });
 
   /**
-   * 按 kind 取消：运行中的任务走 AbortController（pyrunner 会杀进程树）；
+   * 按 kind 取消：运行中的同 kind 任务全部走 AbortController（pyrunner 会杀进程树）；
    * 排队中的同 kind 任务直接以 {ok:false,canceled:true} 结算。
    */
   const cancel = (kind) => {
     let hit = false;
-    const entry = running.get(kind);
-    if (entry) {
+    for (const entry of [...running]) {
+      if (entry.kind !== kind) continue;
       entry.controller.abort();
       hit = true;
     }
@@ -76,7 +79,10 @@ const createTaskQueue = ({ getConcurrency } = {}) => {
     return hit;
   };
 
-  const isRunning = (kind) => running.has(kind);
+  const isRunning = (kind) => {
+    for (const entry of running) if (!kind || entry.kind === kind) return true;
+    return false;
+  };
 
   /** 测试辅助：等待全部任务结算（避免真实定时器） */
   const idle = async () => {
