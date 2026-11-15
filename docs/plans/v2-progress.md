@@ -6,7 +6,7 @@
 - [x] W1.1 全局 Toast 统一
 - [x] W1.2 PipelineBanner 产线状态带
 - [x] W1.3 项目库行式重构（E1）
-- [ ] W1.4 右栏决策面板 + 打点质量面板（E4）
+- [x] W1.4 右栏决策面板 + 打点质量面板（E4）
 - [ ] W1.5 EmptyState 空态统一
 - [ ] W1.6 产线语义 token + 卡片体系统一
 ### W2 钩子引擎 + 梯队输出
@@ -50,3 +50,4 @@
 | 2026-11-15 | W1.1 全局 Toast 统一 | store 6 测试（3s 自动出队/上限 3/去重/tone 默认）+ 全套 196 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 对比度 10.78:1、error 红边/success 绿边/底部居中 max3 堆叠；deep-ocean 自适应深蓝底正常）；9 处自制 toast 全部并入统一通道 | 133d3f8 |
 | 2026-11-15 | W1.2 PipelineBanner 产线状态带 | selector 7 测试（空工程全 blocked/analyzing active/points done/runPhase done/失败标记/targetStage 焦点）+ 全套 203 pass；typecheck 0 err；产线 31 OK；实机走查双主题（active 6.91:1 / blocked 7.03:1）、空工程 blocked 分支、done/active 可点 disabled 正确；u-breath 呼吸点 reduced-motion 降级常亮 | b8f1baf |
 | 2026-11-15 | W1.3 项目库行式重构 | 行状态 selector 5 测试（四态按钮/stage 越界）+ 全套 208 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber/deep-ocean 空态+工具条+折叠引导首启展开）；修正分析任务 label=剧名 使「分析中/查看队列」可达；listEpisodes 探测补 adopt:false 防串目录 | 86cbd2a |
+| 2026-11-15 | W1.4 右栏决策面板+打点质量 | 质量 selector 5 测试（去重覆盖/密度/预警/空数据）+ 全套 213 pass；typecheck 0 err；产线 31 OK；stage2 右栏挂 MarkerQualityPanel（覆盖率环/密度条/低密度建议）；设置抽屉新增「参数中心」tab 承载 ParamPanel；浏览器双主题走查空态如实（待探测不显示假 0%） | cc5cd31 |
