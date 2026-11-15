@@ -911,7 +911,29 @@ declare global {
   }
 }
 
-export const desktop: DesktopBridge | undefined =
+export const getDesktop = (): DesktopBridge | undefined =>
   typeof window === 'undefined' ? undefined : window.desktop;
 
-export const isDesktop = Boolean(desktop);
+/**
+ * 桌面桥访问入口。必须用 getter 而不是模块级快照：
+ * 浏览器预览的 mock 桥在页面模块求值期才装入 window.desktop，
+ * 快照会让所有消费侧永远拿到 undefined。桌面端 preload 早于页面脚本，getter 行为不变。
+ */
+export const desktop: DesktopBridge | undefined = new Proxy(
+  {},
+  {
+    get(_target, prop, receiver) {
+      const bridge = getDesktop();
+      if (bridge === undefined || bridge === null) return undefined;
+      const value = Reflect.get(bridge as object, prop, receiver);
+      return typeof value === 'function' ? value.bind(bridge) : value;
+    },
+    has(_target, prop) {
+      const bridge = getDesktop();
+      return bridge !== undefined && bridge !== null && prop in (bridge as object);
+    },
+  },
+) as DesktopBridge | undefined;
+
+/** 是否存在可用桌面桥(现取 window,不用快照) */
+export const isDesktop = getDesktop() !== undefined;

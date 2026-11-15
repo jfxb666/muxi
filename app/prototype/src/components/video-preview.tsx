@@ -10,7 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { TemplateOrientation, TemplatePreset } from '../stores/start.store';
-import { isDesktop } from '../desktop/bridge';
+import { getDesktop } from '../desktop/bridge';
 import { stageStyle } from '../utils/stage-style';
 import { TemplateOverlay } from './template-overlay';
 import { Toggle } from './ui/toggle';
@@ -329,7 +329,7 @@ export function VideoPreview({
           <div className="w-full h-full flex flex-col items-center justify-center gap-tight text-center px-base bg-gradient-to-br from-surface-elevated/40 to-black">
             <p className="text-body text-text-secondary">{emptyHint ?? '未接入片源'}</p>
             <p className="text-micro text-text-muted">
-              {isDesktop
+              {getDesktop()
                 ? '片源由桌面端 media:// 提供 · 当前片源未就绪或已被白名单拒绝'
                 : '浏览器直开无桌面桥,需在桌面应用内预览'}
             </p>
