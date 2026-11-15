@@ -13,7 +13,8 @@ import {
   toPackCombos,
   type PackPlatformKey,
 } from '../../utils/platform-pack-view';
-import type { PlatformPackResult } from '../../desktop/bridge';
+import type { PlatformPackResult, SampleFrame } from '../../desktop/bridge';
+import { CoverPicker, type CoverPickResult } from './cover-picker';
 import { PathText } from '../ui/path-text';
 import { DraftPreview } from './draft-preview';
 import { useProjectConfig } from '../settings/project-config';
@@ -55,8 +56,12 @@ export function ExportPanel(): JSX.Element {
   const [packPlatform, setPackPlatform] = useState<PackPlatformKey>('douyin');
   const [packBusy, setPackBusy] = useState(false);
   const [packResult, setPackResult] = useState<PlatformPackResult | null>(null);
+  // W4.2 封面:组合序号 → 选中的帧+模板(随出包请求落 covers/)
+  const [coverPicks, setCoverPicks] = useState<Record<number, CoverPickResult>>({});
+  const [coverPickerNo, setCoverPickerNo] = useState<number | null>(null);
   const packSummary = packResultSummary(packResult);
   const packBlocked = Boolean(demoId) || selection.length === 0 || !desktop?.platformPack;
+  const pickerCombo = (estimate?.combos ?? []).find((combo) => combo.no === coverPickerNo) ?? null;
 
   const runPlatformPack = () => {
     if (packBlocked || !desktop?.platformPack) return;
@@ -66,7 +71,15 @@ export function ExportPanel(): JSX.Element {
       .platformPack({
         platform: packPlatform,
         projectName,
-        combos: toPackCombos(estimate?.combos ?? [], selection, points),
+        combos: toPackCombos(estimate?.combos ?? [], selection, points).map((combo) => {
+          const pick = coverPicks[combo.no];
+          if (!pick) return combo;
+          return {
+            ...combo,
+            coverFrame: { ok: pick.frame.ok, url: pick.frame.url, episode: pick.frame.episode },
+            coverTemplate: pick.templateId,
+          };
+        }),
       })
       .then((result) => {
         setPackResult(result);
@@ -302,15 +315,37 @@ export function ExportPanel(): JSX.Element {
           {' '}{PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.maxDurationSec}s,
           超限/比例不符会给修正建议;每条附标题与话题文案。
         </p>
-        <button
-          type="button"
-          data-testid="export-platform-pack"
-          onClick={runPlatformPack}
-          disabled={packBlocked || packBusy}
-          className="rounded-md border border-brand-primary/40 bg-brand-primary/15 px-snug py-tight text-body-sm font-semibold text-brand-primary u-t-hover hover:border-brand-primary hover:bg-brand-primary/25 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {packBusy ? '出包中…' : `按${PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.label}规格出包(${selection.length} 条)`}
-        </button>
+        <div className="flex items-center gap-micro">
+          <button
+            type="button"
+            data-testid="export-platform-pack"
+            onClick={runPlatformPack}
+            disabled={packBlocked || packBusy}
+            className="flex-1 rounded-md border border-brand-primary/40 bg-brand-primary/15 px-snug py-tight text-body-sm font-semibold text-brand-primary u-t-hover hover:border-brand-primary hover:bg-brand-primary/25 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {packBusy ? '出包中…' : `按${PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.label}规格出包(${selection.length} 条)`}
+          </button>
+          <button
+            type="button"
+            data-testid="export-cover-picker"
+            onClick={() => {
+              // 优先打开还没选封面的下一条;全选完再点则回到第一条(可重选)
+              const pending = selection.find((no) => !coverPicks[no]);
+              setCoverPickerNo(pending ?? selection[0] ?? null);
+            }}
+            disabled={demoId !== '' || selection.length === 0}
+            className="shrink-0 rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong disabled:cursor-not-allowed disabled:opacity-50"
+            title={Object.keys(coverPicks).length ? `已选 ${Object.keys(coverPicks).length} 张封面` : '为组合选封面帧(随出包落 covers/)'}
+          >
+            选封面{Object.keys(coverPicks).length ? `(${Object.keys(coverPicks).length})` : ''}
+          </button>
+        </div>
+        {Object.keys(coverPicks).length > 0 ? (
+          <p className="text-micro text-text-muted">
+            已选封面:{selection.filter((no) => coverPicks[no]).map((no) => `#${no}`).join('、')}
+            {selection.some((no) => !coverPicks[no]) ? '(未选的条目出包不带封面)' : ' · 全部已选'}
+          </p>
+        ) : null}
         {demoId ? (
           <p className="text-micro text-text-muted">演示数据不参与真实出包。</p>
         ) : null}
@@ -357,6 +392,11 @@ export function ExportPanel(): JSX.Element {
                   {item.topics.length > 0 ? (
                     <p className="text-micro text-brand-primary">
                       {item.topics.map((topic) => `#${topic.replace(/^#/, '')}`).join(' ')}
+                    </p>
+                  ) : null}
+                  {item.cover ? (
+                    <p className="text-micro text-text-muted">
+                      封面 <PathText path={item.cover} />
                     </p>
                   ) : null}
                   {item.suggestions.length > 0 ? (
@@ -424,6 +464,18 @@ export function ExportPanel(): JSX.Element {
 
       {demoId ? (
         <p className="text-micro text-text-muted">演示数据:导出配置仅作交互预览,不写入真实草稿。</p>
+      ) : null}
+
+      {coverPickerNo !== null && pickerCombo ? (
+        <CoverPicker
+          combo={pickerCombo}
+          onClose={() => setCoverPickerNo(null)}
+          onConfirm={(result) => {
+            setCoverPicks((prev) => ({ ...prev, [result.comboNo]: result }));
+            setCoverPickerNo(null);
+            pushToast(`组合 #${result.comboNo} 封面已选(帧 #${result.frame.no},模板 ${result.templateId})`, 'success');
+          }}
+        />
       ) : null}
     </section>
   );

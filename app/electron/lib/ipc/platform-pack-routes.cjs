@@ -18,6 +18,7 @@ const {
   buildPackMeta,
   packDirName,
 } = require('../platform-pack.cjs');
+const { buildCoverPlan } = require('../cover-overlay.cjs');
 
 const readJsonSafe = (file, fallback) => {
   try {
@@ -69,6 +70,13 @@ const registerPlatformPackRoutes = ({ ipcMain, registry }) => {
 
     const items = [];
     let invalid = 0;
+    // W4.2 封面随出包落盘:covers = { comboNo: file };coverPlans 供渲染层回显布局
+    const covers = {};
+    const coverPlans = covers ? [] : null;
+    const coversDir = covers ? path.join(root, 'covers') : null;
+    if (coversDir) {
+      try { fs.mkdirSync(coversDir, { recursive: true }); } catch { /* covers 失败不拦出包 */ }
+    }
     for (const combo of combos) {
       const validation = validateForPlatform(combo, platform, resolution);
       if (!validation.ok) invalid += 1;
@@ -83,6 +91,22 @@ const registerPlatformPackRoutes = ({ ipcMain, registry }) => {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
         fs.writeFileSync(path.join(dir, 'title.txt'), `${meta.title}\n\n${meta.topics.map((t) => `#${t.replace(/^#/, '')}`).join(' ')}`, 'utf-8');
+        // W4.2 封面:渲染层传入的组合带 coverFrame(sampleFrames 帧)与 coverTemplate 时落 covers/
+        if (covers && combo.coverFrame) {
+          const plan = buildCoverPlan(
+            { ...combo, title: meta.title, topics: meta.topics },
+            combo.coverFrame,
+            combo.coverTemplate,
+          );
+          if (plan.ok && typeof combo.coverFrame.url === 'string' && combo.coverFrame.url.startsWith('data:image/')) {
+            try {
+              const base64 = combo.coverFrame.url.slice(combo.coverFrame.url.indexOf(',') + 1);
+              fs.writeFileSync(path.join(coversDir, plan.fileName), Buffer.from(base64, 'base64'));
+              covers[plan.comboNo] = path.join(coversDir, plan.fileName);
+              coverPlans.push({ comboNo: plan.comboNo, fileName: plan.fileName, templateId: plan.templateId, titleText: plan.titleText, topicText: plan.topicText });
+            } catch { /* 单张封面失败不拦出包 */ }
+          }
+        }
         written = true;
       } catch (error) {
         writeError = String((error && error.message) || error);
@@ -95,6 +119,7 @@ const registerPlatformPackRoutes = ({ ipcMain, registry }) => {
         valid: validation.ok,
         suggestions: validation.suggestions,
         written,
+        ...(covers && covers[Number(combo?.no)] ? { cover: covers[Number(combo?.no)] } : {}),
         ...(writeError ? { error: writeError } : {}),
       });
     }
@@ -107,6 +132,7 @@ const registerPlatformPackRoutes = ({ ipcMain, registry }) => {
       resolution,
       invalidCount: invalid,
       items,
+      ...(covers ? { coverCount: Object.keys(covers).length, coverPlans } : {}),
       reason: items.some((item) => item.written)
         ? (invalid ? `${invalid} 条不满足平台规格,已给出修正建议` : '')
         : '出包目录写入失败',

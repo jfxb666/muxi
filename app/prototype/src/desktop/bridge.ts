@@ -648,6 +648,9 @@ export interface PlatformPackRequest {
     endEpisode: number;
     narration?: string;
     hookType?: string;
+    /** W4.2 封面：该组合选中的抽帧（sampleFrames 帧，data URL）与模板 id */
+    coverFrame?: { ok: boolean; url?: string; episode?: number };
+    coverTemplate?: string;
   }>;
 }
 
@@ -660,6 +663,8 @@ export interface PlatformPackItem {
   valid: boolean;
   suggestions: string[];
   written: boolean;
+  /** W4.2 封面落盘路径（随包 covers/） */
+  cover?: string;
   error?: string;
 }
 
@@ -673,6 +678,9 @@ export interface PlatformPackResult {
   resolution?: { width: number; height: number } | null;
   invalidCount?: number;
   items: PlatformPackItem[];
+  /** W4.2 封面：落盘张数与各条封面计划 */
+  coverCount?: number;
+  coverPlans?: Array<{ comboNo: number; fileName: string; templateId: string; titleText: string; topicText: string }>;
 }
 
 /** 自动更新状态（update-service.cjs publicState 的镜像） */
