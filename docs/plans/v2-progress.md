@@ -13,7 +13,7 @@
 - [x] W2.1 钩子数据模型 hook_type/hook_score
 - [x] W2.2 LLM 钩子链 v1（规则兜底）
 - [x] W2.3 打点工位可视化升级
-- [ ] W2.4 三梯队输出
+- [x] W2.4 三梯队输出
 - [ ] W2.5 悬念卡点结尾 v1
 - [ ] W2.6 黄金 3 秒重剪 v1
 ### W3 驾驶舱 + 变体工厂
@@ -56,3 +56,4 @@
 | 2026-11-15 | W2.1 钩子数据模型 hook_type/hook_score | point-store 测试先行新增 4 测试（新字段透传/旧数据缺字段 undefined 不落 key/越界收敛 0~100/自由文本兼容非字符串丢弃）+ point-store 9 pass；bridge.ts AiPoint 增 hook_score?: number、hook_type 收敛 HookType 枚举\|string；oneclick-points.test fixture 改 'suspense'+hook_score 断言；全套 213 pass；typecheck 0 err；产线 31 OK | e7a6495 |
 | 2026-11-15 | W2.2 LLM 钩子链 v1（规则兜底） | HookChainTest 11 测试（五类文本分类/无命中保守兜底/规则候选带枚举+分+理由/prompt 五选一契约/模型 payload 归一（自由文本→枚举、0-1→0-100、缺省推导）/坏 JSON 重试恰 1 次/失败批回退规则候选端到端）全绿；产线 31 OK；全套 212（3 个 jianying-editor import error 为干净树上已存在，与本任务无关）；无 key 全流程可用（规则分），有 key 点带类型/分数/理由 | 63b5e81 |
 | 2026-11-15 | W2.3 打点工位可视化升级 | marker-visual 6 测试（10s 桶分轨计数/跨桶归起点/枚举徽章/自由文本 hook-other/强度分档/常量）+ 全套 219 pass；typecheck 0 err；产线 31 OK；浏览器双主题走查（URL hydration 注入 4 点进 stage2）：图例/双轨热度条（高光琥珀、钩子紫→深海青绿随主题换色）、悬念徽章 hook-suspense、强度环 92/100、理由行、结尾担当高亮均正确；role 切换在无桥环境按设计 toast 拦截不落盘 | 18f2135 |
+| 2026-11-15 | W2.4 三梯队输出 | hook-tiers 9 测试（阈值边界/钳位/comboTier 开头抬升/排序稳定不变异/计数补零）+ 全套 228 pass；typecheck 0 err；产线 31 OK；浏览器双主题走查（URL hydration 注入 8 组合进 stage3）：tier 排序 surge(1,4,6)→steady(2,3,7)→probe(5,8) 稳定、卡片三色徽章随主题换色（classic-amber 琥珀/紫/橙，deep-ocean 蓝/青绿/橙），本批摘要「8 条 · 总时长 20 分钟 · 预计转码约 12 分钟 冲量3 稳健3 测试2」正确；classic-amber status-warning 与 brand-primary 撞色已去冲突 | 337a10a |
