@@ -902,6 +902,55 @@ def patch_plan(work_dir, corrections):
     return True
 
 
+# W2.6 黄金 3 秒:开头标题模板(复用 multitimeline_core TEXT_PRESETS 叠加层)。
+# 预设 1:剧名(preset 'title');预设 2:悬念问句(preset 'hook_bottom' 金字)。
+GOLDEN_TEXT_PRESET_TITLE = "title"
+GOLDEN_TEXT_PRESET_HOOK = "hook_bottom"
+GOLDEN_TEXT_DURATION_S = 3.0
+GOLDEN_HOOK_QUESTION_FALLBACK = "接下来的反转，你猜到了吗？"
+
+
+def _golden_hook_question(work_dir: str) -> str:
+    """悬念问句:取 ai_highlight.json 里 hook_score 最高的钩子点,
+    用其描述/理由生成「……？」;无标注时用通用兜底问句。"""
+    try:
+        with open(os.path.join(work_dir, "ai_highlight.json"), encoding="utf-8") as fp:
+            data = json.load(fp) or {}
+    except (OSError, ValueError):
+        return GOLDEN_HOOK_QUESTION_FALLBACK
+    points = data.get("points") if isinstance(data, dict) else data
+    best, best_score = None, -1.0
+    for p in points or []:
+        if not isinstance(p, dict) or p.get("type") not in (None, "", "hook"):
+            continue
+        try:
+            score = float(p.get("hook_score") or 0)
+        except (TypeError, ValueError):
+            score = 0.0
+        if score > best_score:
+            best, best_score = p, score
+    if not best:
+        return GOLDEN_HOOK_QUESTION_FALLBACK
+    text = " ".join([str(best.get("description") or ""),
+                     str(best.get("end_point_reason") or ""),
+                     str(best.get("content") or "")]).strip()
+    text = re.sub(r"\s+", " ", text).strip("。；;，,！!？? ")
+    if not text:
+        return GOLDEN_HOOK_QUESTION_FALLBACK
+    return text + "？"
+
+
+def _golden_title_texts(work_dir: str, draft_name: str) -> list[dict]:
+    """黄金 3 秒开头 0–3s 叠加两层文本(剧名 + 悬念问句),走 spec.texts 通道。"""
+    return [
+        {"preset": GOLDEN_TEXT_PRESET_TITLE, "text": draft_name,
+         "start": 0.0, "duration": GOLDEN_TEXT_DURATION_S},
+        {"preset": GOLDEN_TEXT_PRESET_HOOK,
+         "text": _golden_hook_question(work_dir),
+         "start": 0.0, "duration": GOLDEN_TEXT_DURATION_S},
+    ]
+
+
 def _sibling_ffprobe(ff):
     if not ff:
         return "ffprobe"
@@ -1012,6 +1061,16 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "ending_pattern": "{n}.mp4",
         "rows": spec_rows,
     }
+    # W2.6 黄金 3 秒:开关读 work/project.json(由 run_pipeline 从 spec.projectConfig 落盘;
+    # 「默认开」在 Electron UI schema,此处缺省即关,CLI 直跑/老工程不受影响)。
+    golden_cut = False
+    try:
+        with open(os.path.join(work_dir, "project.json"), encoding="utf-8") as fp:
+            golden_cut = bool((json.load(fp) or {}).get("goldenCut", False))
+    except (OSError, ValueError):
+        golden_cut = False
+    if golden_cut:
+        spec_draft["texts"] = _golden_title_texts(work_dir, draft_name)
     with open(os.path.join(work_dir, "spec_draft.json"), "w", encoding="utf-8") as fp:
         json.dump(spec_draft, fp, ensure_ascii=False, indent=1)
     # T11:coverage.json —— 每集人声占比 + BGM 标记(预检「BGM 集」项直读;

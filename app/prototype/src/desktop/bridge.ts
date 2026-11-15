@@ -496,6 +496,8 @@ export interface ComboItem {
   startHookScore?: number;
   /** W2.5 悬念卡点结尾:结尾卡点类型(hook=悬念点收尾;highlight_fallback=原片收尾) */
   endingHook?: string;
+  /** W2.6 黄金 3 秒重剪:开头已前置到钩子点起剪(前 3 秒冲突画面+标题) */
+  goldenOpen?: boolean;
 }
 
 export interface ComboEstimate {

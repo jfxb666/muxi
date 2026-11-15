@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { pushToast } from '../ui/toast';
 import { namingPreviews } from '../../utils/oneclick-compose';
 import { clampExportName, EXPORT_NAME_MAX } from '../../utils/oneclick-clamp';
 import { PathText } from '../ui/path-text';
@@ -33,6 +34,8 @@ export function ExportPanel(): JSX.Element {
   // 导出方式:工程配置 renderMp4 是唯一事实源;未保存的改动先进 paramOverrides 喂预估
   const renderMp4 = api.data?.config?.renderMp4 === true;
   const [exportMode, setExportMode] = useState<ExportMode>(renderMp4 ? 'mp4' : 'draft');
+  // W2.6 黄金 3 秒重剪:工程配置 goldenCut(默认开);切真开关直接落盘并触发重预估
+  const goldenCut = api.data?.config?.goldenCut !== false;
 
   useEffect(() => {
     if (!desktop?.getConfig) return;
@@ -70,6 +73,15 @@ export function ExportPanel(): JSX.Element {
     const renderMp4Next = mode !== 'draft';
     setParamOverrides({ renderMp4: renderMp4Next });
     void api.commit({ renderMp4: renderMp4Next }, '导出方式');
+  };
+
+  /** W2.6 黄金 3 秒重剪开关:直接落盘工程配置(commit 内部会触发组合重预估) */
+  const toggleGoldenCut = () => {
+    if (demoId) {
+      pushToast('演示数据不参与参数保存');
+      return;
+    }
+    void api.commit({ goldenCut: !goldenCut }, '黄金3秒重剪');
   };
 
   return (
@@ -116,6 +128,31 @@ export function ExportPanel(): JSX.Element {
               ? '本地 ffmpeg 逐条渲染 MP4(无字幕干净画面);渲染失败不影响草稿,零额度消耗。'
               : '草稿 + MP4 双产出:草稿进剪映精剪,MP4 直接分发;全部本地完成。'}
         </p>
+      </div>
+
+      <div className="flex items-center justify-between gap-micro">
+        <div className="flex flex-col">
+          <span className="text-caption font-medium text-text-primary">黄金3秒重剪</span>
+          <span className="text-micro text-text-muted">前 3 秒改用钩子画面+剧名/悬念标题,提升完播</span>
+        </div>
+        <div className="ui-segment" role="group" aria-label="黄金3秒重剪">
+          <button
+            type="button"
+            data-testid="export-golden-on"
+            aria-pressed={goldenCut}
+            onClick={() => { if (!goldenCut) toggleGoldenCut(); }}
+          >
+            开
+          </button>
+          <button
+            type="button"
+            data-testid="export-golden-off"
+            aria-pressed={!goldenCut}
+            onClick={() => { if (goldenCut) toggleGoldenCut(); }}
+          >
+            关
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-micro">

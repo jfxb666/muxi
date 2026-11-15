@@ -102,6 +102,9 @@ const PARAM_SCHEMA = [
     target: 'renderMp4', hint: '开启后除剪映草稿外,本地 ffmpeg 逐条渲染 MP4(无字幕干净画面);渲染失败不影响草稿' },
   { key: 'mp4OutDir', group: '成片', label: 'MP4 输出目录', type: 'string', default: '',
     target: 'mp4OutDir', hint: '留空 = 草稿库同级 mp4/ 目录' },
+  // W2.6 黄金 3 秒重剪:默认开;组合开头改由钩子点起剪(前置冲突画面),开头 3s 叠剧名+悬念问句
+  { key: 'goldenCut', group: '成片', label: '黄金3秒重剪', type: 'boolean', default: true,
+    target: null, hint: '开启后成片前 3 秒为钩子画面+标题(剧名/悬念问句);关闭恢复原切法' },
 
   // ---- 视觉增强（默认全关；开启会偏离草稿结构铁律）----
   { key: 'videoSpeed', group: '视觉增强', label: '轻随机变速', type: 'enum', default: 'none',

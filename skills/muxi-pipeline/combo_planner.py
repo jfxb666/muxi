@@ -33,6 +33,11 @@ CLIFF_CONFLICT_WORDS = ("未解决", "没有解决", "没解决", "僵持", "对
                         "没有回答", "没有回应", "不欢而散", "摊牌", "闹翻",
                         "反目", "决裂", "下落不明", "未完")
 
+# W2.6 黄金 3 秒重剪:成片开头改由钩子点起剪(前置冲突画面)。
+# 兜底关闭:CLI 直跑/老工程 work/project.json 没写 goldenCut → 旧行为;
+# 「默认开」由 Electron UI schema(PARAM_SCHEMA default true)承担。
+GOLDEN_CUT_OFF = False
+
 # CLI 直跑（没经过主进程）时的兜底默认值；正式链路以 work/project.json 为准
 FALLBACK_CONFIG = {
     "quantityMode": "custom", "customQuantity": 20,
@@ -167,6 +172,39 @@ def _cliffhanger_end(end: dict) -> int | None:
     if clip >= end_ms:
         return None
     return int(round(clip))
+
+
+def _golden_open_candidate(start: dict, hooks: list[dict], end_ms: float,
+                           cfg: dict) -> dict | None:
+    """W2.6 黄金 3 秒:为该组合挑「前置钩子」(冲突画面起剪)。
+
+    约束(全过才返回钩子,否则 None = 保持原切法):
+      * 钩子起点严格早于原高光开头(前置,不是原地换);
+      * 时长守恒:end_ms − 钩子 start_ms 仍在 [minTotal, maxTotal] 内;
+      * 钩子本身有画面(span > 0)。
+    优先级:conflict 枚举 > hook_score 高者 > 更早者。
+    """
+    min_ms = float(cfg["minTotal"]) * 1000.0
+    max_ms = float(cfg["maxTotal"]) * 1000.0
+    cands = []
+    for h in hooks:
+        h_start = float(h["start_ms"])
+        if h_start >= float(start["start_ms"]):
+            continue                     # 不比原开头早,前置无意义
+        if float(h["end_ms"]) <= h_start:
+            continue                     # 钩子无画面
+        new_span = end_ms - h_start
+        if not (min_ms <= new_span <= max_ms):
+            continue                     # 时长守恒:越界不重剪
+        cands.append(h)
+    if not cands:
+        return None
+    cands.sort(key=lambda h: (
+        0 if str(h.get("hook_type") or "") == "conflict" else 1,
+        -float(h.get("hook_score") or 0),
+        float(h["start_ms"]),
+    ))
+    return cands[0]
 
 
 def _narration_of(point: dict, use_no: int = 0) -> str:
@@ -336,6 +374,18 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
                         if clip is not None and clip < end_ms:
                             combo["endMs"] = clip
                             combo["endingHook"] = "conflict"
+                # W2.6 黄金 3 秒重剪:开头改由更早的钩子点起剪(前置冲突画面)。
+                # 止点不变(时长守恒在候选过滤里保证);重叠超限 → 放弃重剪。
+                if cfg.get("goldenCut", GOLDEN_CUT_OFF):
+                    g_hook = _golden_open_candidate(start, hooks,
+                                                    float(combo["endMs"]), cfg)
+                    if g_hook is not None:
+                        new_start_ms = int(round(g_hook["start_ms"]))
+                        if not _overlaps_chosen(new_start_ms, combo["endMs"]):
+                            combo["startMs"] = new_start_ms
+                            combo["startEpisode"] = g_hook["episode"]
+                            combo["pointId"] = g_hook["point_id"]
+                            combo["goldenOpen"] = True
                 combos.append(combo)
                 taken += 1
                 progressed = True

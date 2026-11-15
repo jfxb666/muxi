@@ -76,6 +76,15 @@ function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
           卡点结尾
         </span>
       ) : null}
+      {item.goldenOpen ? (
+        <span
+          data-testid="combo-golden-open"
+          title="黄金3秒重剪:开头已前置到钩子点,前 3 秒为冲突画面+标题"
+          className="rounded-sm border border-brand-primary/40 bg-brand-primary/10 px-micro py-micro text-micro font-semibold text-brand-primary"
+        >
+          黄金3秒
+        </span>
+      ) : null}
       <span className={`rounded-sm border px-micro py-micro text-micro font-semibold ${meta.className}`}>
         {meta.label}
       </span>

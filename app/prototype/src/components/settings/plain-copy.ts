@@ -262,6 +262,11 @@ export const PARAM_FAQ: Record<string, ParamFaq> = {
     when: '自检总是反复调整、跑得很慢的时候调小。',
     effect: '轮次少更快，但可能留下小瑕疵。',
   },
+  goldenCut: {
+    what: '成片开头的前 3 秒改成钩子画面，并叠上剧名和一句悬念标题。',
+    when: '想让成片开头更抓人、提升完播率时保持开启。',
+    effect: '开启后每条成片的开头会换到冲突钩子处起剪；关闭就恢复原来的剪法。',
+  },
 };
 
 export const paramFaq = (item: { key: string; hint?: string; label: string }): ParamFaq =>
