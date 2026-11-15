@@ -10,6 +10,7 @@ import { ChevronDown } from 'lucide-react';
 import { desktop, type ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { createEstimateGate, debouncedEstimate, filterOverrides, maxModeDisablesCount, runEstimate } from '../../utils/oneclick-estimate';
+import { PARAM_TIER_LABEL, TIERED_PARAM_GROUPS, defaultOpenGroups, type TieredParamGroup } from '../../utils/param-tiers';
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings/project-config';
 import { AiConfigModal } from './ai-config-modal';
@@ -18,26 +19,8 @@ import { EstimateBar } from './estimate-bar';
 import { EmptyState } from '../ui/empty-state';
 import { pushToast } from '../ui/toast';
 
-/** 右栏分组(计划 §12);minTotal/maxTotal 按计划单列「每条时长」 */
-const GROUPS: { title: string; desc?: string; keys: string[]; hint?: string }[] = [
-  { title: '每条时长', desc: '拉拽条 0–10 分钟,常用 2–8 分钟', keys: ['minTotal', 'maxTotal'] },
-  {
-    title: '片头设置',
-    desc: '只约束片头起点落在前 N 集,结尾全剧自由',
-    keys: ['headRangeEpisodes', 'headSharePct', 'openPerHead'],
-  },
-  {
-    title: '片尾设置',
-    keys: ['endMatch'],
-    hint: '钩子止点得分 ≥ 0.7 优先作结尾;无可用钩子止点时,出点自动用高光段兜底(原片结尾口径),不硬凑。',
-  },
-  { title: '数量与偏好', keys: ['quantityMode', 'customQuantity', 'preferMode', 'avoidSimilar'] },
-  {
-    title: '特殊规则',
-    keys: ['firstEpisodeExtra'],
-    hint: '额外条数只从第一集的开头里出,在主策略配额之外叠加。',
-  },
-];
+/** W3.3 E5:参数分层分组(新手 3 组默认露出 / 进阶折叠 / 专家折叠;键集与旧 5 组一致) */
+const GROUPS: TieredParamGroup[] = TIERED_PARAM_GROUPS;
 
 /** 高级收敛 3 项:回显当前值,完整编辑在设置抽屉 */
 const ECHO_KEYS = ['headTemplate', 'tailTemplate', 'quantityMode'] as const;
@@ -91,8 +74,8 @@ export function ParamPanel() {
   const setEstimate = useOneclickStore((s) => s.setEstimate);
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
   const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
-  // 规则分组手风琴:默认只展开第一组,收起时显示项数,压缩右栏长度
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({ [GROUPS[0].title]: true }));
+  // W3.3 E5 规则分组手风琴:只展开新手 3 组,进阶/专家折叠,收起时显示项数
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(defaultOpenGroups);
 
   // 评审 round1:慢 IPC 回包非最新一律丢弃,防旧参数结果覆盖新参数预估
   const estimateGate = useMemo(() => createEstimateGate(), []);
@@ -204,6 +187,21 @@ export function ParamPanel() {
                       className={'h-4 w-4 shrink-0 text-text-muted transition-transform' + (open ? '' : ' -rotate-90')}
                     />
                     <span className="text-caption font-semibold text-text-primary">{group.title}</span>
+                    {group.tier === 'novice' ? (
+                      <span
+                        data-testid={`param-tier-${group.tier}`}
+                        className="rounded-sm border border-brand-primary/30 bg-brand-primary/10 px-micro py-[1px] text-micro font-medium text-brand-primary"
+                      >
+                        {PARAM_TIER_LABEL.novice}
+                      </span>
+                    ) : (
+                      <span
+                        data-testid={`param-tier-${group.tier}`}
+                        className="rounded-sm border border-border-subtle bg-surface-base px-micro py-[1px] text-micro text-text-muted"
+                      >
+                        {PARAM_TIER_LABEL[group.tier]}
+                      </span>
+                    )}
                   </span>
                   {open ? null : <span className="text-micro text-text-muted">{items.length} 项</span>}
                 </button>

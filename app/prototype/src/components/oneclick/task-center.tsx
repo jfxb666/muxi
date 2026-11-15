@@ -5,6 +5,7 @@ import { Inbox, Loader2, RotateCcw, X } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { useTaskStore, type TaskItem } from '../../stores/task.store';
+import { progressStageText } from '../settings/plain-copy';
 import { EmptyState } from '../ui/empty-state';
 
 const STATUS_LABEL: Record<TaskItem['status'], string> = {
@@ -76,9 +77,16 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                   <div className="h-full bg-brand-primary transition-all" style={{ width: `${task.percent}%` }} />
                 </div>
                 <div className="flex items-center justify-between gap-snug text-micro text-text-muted">
-                  <span className="u-num">
-                    {PHASE_LABEL[task.phase] || task.phase}
-                    {task.total > 0 ? ` · ${task.current}/${task.total}` : ''} · {Math.round(task.percent)}%
+                  {/* W3.3 E2:「分析中 · 第 3/12 集」阶段文案,不再只有百分比 */}
+                  <span className="u-num" data-testid="task-progress-text">
+                    {progressStageText({
+                      label: PHASE_LABEL[task.phase] || task.phase,
+                      current: task.current,
+                      total: task.total,
+                      unit: task.kind === 'analysis' ? '集' : '批',
+                    })}
+                    {' · '}
+                    {Math.round(task.percent)}%
                   </span>
                   {task.status === 'running' ? (
                     <button

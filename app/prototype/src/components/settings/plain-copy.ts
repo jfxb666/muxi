@@ -307,3 +307,80 @@ export const PIPELINE_STEP_PLAIN: Record<string, string> = {
 
 export const pipelineStepPlain = (task?: string): string =>
   (task && PIPELINE_STEP_PLAIN[task]) || '正在处理素材';
+
+/** 自救动作:fix-env=环境一键配置;open-settings=去设置页;retry=重试生成 */
+export type SelfHelpActionKind = 'fix-env' | 'open-settings' | 'retry';
+
+export interface SelfHelpAction {
+  kind: SelfHelpActionKind;
+  /** 按钮文案(人话,见动词表) */
+  label: string;
+}
+
+export interface SelfHelp {
+  /** 人话说明(已查错误码含义时替换原文) */
+  text: string;
+  action?: SelfHelpAction;
+}
+
+/** 环境类关键词 → 体检项 id(envcheck/envfix 一键配置用) */
+const ENV_FIX_KEYWORDS: { pattern: RegExp; checkId: string }[] = [
+  { pattern: /ffmpeg|ffprobe/i, checkId: 'ffmpeg' },
+  { pattern: /运行组件|依赖包|python[\s-]*venv|venv/i, checkId: 'python-venv-packages' },
+];
+
+/** W3.3 E3:错误文本 → {人话, 自救动作}。ffmpeg 缺失→一键配置;key 无效→去设置;未知错误只解释不乱指 */
+export function selfHelpFor(raw: string): SelfHelp | null {
+  const text = (raw || '').trim();
+  if (!text) return null;
+  // 1) 已带错误码:含义 + 按码给动作
+  const parsed = splitErrorCode(text);
+  if (parsed.code) {
+    const action: SelfHelpAction | undefined =
+      parsed.code === 'E-7002'
+        ? { kind: 'fix-env', label: '一键配置' }
+        : parsed.code === 'E-7001'
+          ? { kind: 'open-settings', label: '去设置目录' }
+          : parsed.code === 'E-7003' || parsed.code === 'E-7004'
+            ? { kind: 'retry', label: '重试生成' }
+            : undefined;
+    return { text: parsed.meaning ?? parsed.text, action };
+  }
+  // 2) API Key / 鉴权类:去设置页配 Key
+  if (/api[\s-]?key|access[\s-]?key|\bkey\b|密钥|鉴权|\b401\b|unauthorized|invalid[\s_-]*key/i.test(text)) {
+    return {
+      text: /未配置|没有配置|not[\s_-]*set/i.test(text)
+        ? '还没有配置 AI 服务的 Key,配好 Key 才能用 AI 挑片段。'
+        : 'AI 服务的 Key 没通过验证,可能是填错了、过期了,或者账户额度用完了。',
+      action: { kind: 'open-settings', label: '去设置' },
+    };
+  }
+  // 3) 环境类缺失:一键配置(ffmpeg / 运行组件)
+  for (const { pattern, checkId } of ENV_FIX_KEYWORDS) {
+    if (pattern.test(text)) {
+      return {
+        text: '运行需要的组件还没就绪,可以在应用里一键配置好再试。',
+        action: { kind: 'fix-env', label: '一键配置' },
+        ...(checkId ? {} : {}),
+      };
+    }
+  }
+  // 4) 未知错误:不乱给动作,只回原文
+  return { text };
+}
+
+/** W3.3 E2:进度阶段文案——「分析中 · 第 3/12 集」,不再只有百分比 */
+export function progressStageText(options: {
+  label: string;
+  current?: number;
+  total?: number;
+  unit?: string;
+}): string {
+  const { label, unit = '集' } = options;
+  const current = Math.max(0, Math.floor(options.current ?? 0));
+  const total = Math.max(0, Math.floor(options.total ?? 0));
+  if (total <= 0) return label;
+  const safeCurrent = Math.min(current, total);
+  const piece = safeCurrent > 0 ? `第 ${safeCurrent}/${total} ${unit}` : `${safeCurrent}/${total} ${unit}`;
+  return `${label} · ${piece}`;
+}
