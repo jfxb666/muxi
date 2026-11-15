@@ -7,6 +7,13 @@ import { pushToast } from '../ui/toast';
 import { namingPreviews } from '../../utils/oneclick-compose';
 import { clampExportName, EXPORT_NAME_MAX } from '../../utils/oneclick-clamp';
 import { batchDigest } from '../../utils/combo-table';
+import {
+  PACK_PLATFORMS,
+  packResultSummary,
+  toPackCombos,
+  type PackPlatformKey,
+} from '../../utils/platform-pack-view';
+import type { PlatformPackResult } from '../../desktop/bridge';
 import { PathText } from '../ui/path-text';
 import { DraftPreview } from './draft-preview';
 import { useProjectConfig } from '../settings/project-config';
@@ -42,6 +49,38 @@ export function ExportPanel(): JSX.Element {
   const [exportMode, setExportMode] = useState<ExportMode>(renderMp4 ? 'mp4' : 'draft');
   // W2.6 黄金 3 秒重剪:工程配置 goldenCut(默认开);切真开关直接落盘并触发重预估
   const goldenCut = api.data?.config?.goldenCut !== false;
+
+  // W4.1 平台出包:平台选择 + 出包结果(勾选组合 → 规格校验 + 标题话题模板 + 目录落盘)
+  const points = useOneclickStore((s) => s.points);
+  const [packPlatform, setPackPlatform] = useState<PackPlatformKey>('douyin');
+  const [packBusy, setPackBusy] = useState(false);
+  const [packResult, setPackResult] = useState<PlatformPackResult | null>(null);
+  const packSummary = packResultSummary(packResult);
+  const packBlocked = Boolean(demoId) || selection.length === 0 || !desktop?.platformPack;
+
+  const runPlatformPack = () => {
+    if (packBlocked || !desktop?.platformPack) return;
+    setPackBusy(true);
+    setPackResult(null);
+    desktop
+      .platformPack({
+        platform: packPlatform,
+        projectName,
+        combos: toPackCombos(estimate?.combos ?? [], selection, points),
+      })
+      .then((result) => {
+        setPackResult(result);
+        if (result.ok) {
+          pushToast(`${result.platformLabel ?? packPlatform} 出包完成:写入 ${result.items.filter((item) => item.written).length} 条`, 'success');
+        } else {
+          pushToast(result.reason || '平台出包失败', 'error');
+        }
+      })
+      .catch((error: unknown) => {
+        pushToast(`平台出包失败:${String((error as Error)?.message ?? error)}`, 'error');
+      })
+      .finally(() => setPackBusy(false));
+  };
 
   useEffect(() => {
     if (!desktop?.getConfig) return;
@@ -236,6 +275,107 @@ export function ExportPanel(): JSX.Element {
             <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
             <span>未开启自动去重,样例同名,实际出片可能相互覆盖。</span>
           </p>
+        ) : null}
+      </div>
+
+      {/* W4.1 平台出包:按平台生成出包目录 + 每条标题/话题文案(规格校验给修正建议) */}
+      <div data-testid="platform-pack-section" className="flex flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug">
+        <div className="flex items-center justify-between gap-micro">
+          <span className="text-caption font-medium text-text-primary">平台出包</span>
+          <span className="text-micro text-text-muted">9:16 竖屏规格 · 校验+文案+目录</span>
+        </div>
+        <div className="ui-segment" role="group" aria-label="出包平台">
+          {PACK_PLATFORMS.map((platform) => (
+            <button
+              key={platform.key}
+              type="button"
+              data-testid={`pack-platform-${platform.key}`}
+              aria-pressed={packPlatform === platform.key}
+              onClick={() => setPackPlatform(platform.key)}
+            >
+              {platform.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-micro text-text-muted">
+          {PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.label} 上限
+          {' '}{PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.maxDurationSec}s,
+          超限/比例不符会给修正建议;每条附标题与话题文案。
+        </p>
+        <button
+          type="button"
+          data-testid="export-platform-pack"
+          onClick={runPlatformPack}
+          disabled={packBlocked || packBusy}
+          className="rounded-md border border-brand-primary/40 bg-brand-primary/15 px-snug py-tight text-body-sm font-semibold text-brand-primary u-t-hover hover:border-brand-primary hover:bg-brand-primary/25 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {packBusy ? '出包中…' : `按${PACK_PLATFORMS.find((platform) => platform.key === packPlatform)?.label}规格出包(${selection.length} 条)`}
+        </button>
+        {demoId ? (
+          <p className="text-micro text-text-muted">演示数据不参与真实出包。</p>
+        ) : null}
+        {packResult ? (
+          <div data-testid="platform-pack-result" className="flex flex-col gap-micro">
+            <div className="flex flex-wrap items-center gap-x-snug gap-y-micro text-micro text-text-secondary">
+              <span>
+                {packResult.platformLabel ?? packPlatform}:{packSummary.written}/{packSummary.total} 条已写入
+                {packSummary.invalid > 0 ? ` · ${packSummary.invalid} 条待修正` : ' · 全部合规'}
+              </span>
+              {packResult.packRoot ? <PathText path={packResult.packRoot} /> : null}
+            </div>
+            {packResult.reason ? (
+              <p className="text-micro text-status-warning">{packResult.reason}</p>
+            ) : null}
+            <ul className="flex flex-col gap-micro">
+              {packResult.items.map((item) => (
+                <li
+                  key={item.comboNo}
+                  data-testid={`pack-item-${item.comboNo}`}
+                  className={`flex flex-col gap-micro rounded-sm border px-snug py-tight ${
+                    item.valid
+                      ? 'border-border-subtle bg-surface-raised'
+                      : 'border-status-warning/40 bg-status-warning/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-micro">
+                    <span className="text-caption font-medium text-text-primary">
+                      #{item.comboNo} {item.dir.split(/[\\/]/).pop() ?? item.dir}
+                    </span>
+                    <span
+                      className={`rounded-sm px-micro py-[1px] text-micro font-semibold ${
+                        item.written
+                          ? item.valid
+                            ? 'bg-status-success/15 text-status-success'
+                            : 'bg-status-warning/15 text-status-warning'
+                          : 'bg-status-error/15 text-status-error'
+                      }`}
+                    >
+                      {item.written ? (item.valid ? '已写入' : '已写入·待修正') : '写入失败'}
+                    </span>
+                  </div>
+                  <p className="text-caption text-text-primary">{item.title}</p>
+                  {item.topics.length > 0 ? (
+                    <p className="text-micro text-brand-primary">
+                      {item.topics.map((topic) => `#${topic.replace(/^#/, '')}`).join(' ')}
+                    </p>
+                  ) : null}
+                  {item.suggestions.length > 0 ? (
+                    <ul className="flex flex-col gap-micro">
+                      {item.suggestions.map((suggestion, index) => (
+                        <li key={`${index}`} className="flex items-start gap-micro text-micro text-status-warning">
+                          <TriangleAlert aria-hidden="true" className="mt-[1px] h-3.5 w-3.5 shrink-0" />
+                          <span>{suggestion}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {item.error ? (
+                    <p className="text-micro text-status-error">{item.error}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
       </div>
 

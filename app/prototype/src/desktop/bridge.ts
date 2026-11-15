@@ -635,6 +635,46 @@ export interface PreviewResolveResult {
   segments?: PreviewSegment[];
 }
 
+/** W4.1 平台适配出包：出包请求（勾选组合 + 平台 + 剧名） */
+export interface PlatformPackRequest {
+  platform: 'douyin' | 'kuaishou' | 'channels' | string;
+  projectName: string;
+  /** 勾选的组合（estimate.combos 子集；hookType = 结尾点 hook_type 映射） */
+  combos: Array<{
+    no: number;
+    startMs: number;
+    endMs: number;
+    startEpisode: number;
+    endEpisode: number;
+    narration?: string;
+    hookType?: string;
+  }>;
+}
+
+/** W4.1 平台适配出包：单条出包结果 */
+export interface PlatformPackItem {
+  comboNo: number;
+  dir: string;
+  title: string;
+  topics: string[];
+  valid: boolean;
+  suggestions: string[];
+  written: boolean;
+  error?: string;
+}
+
+/** W4.1 平台适配出包：整体结果 */
+export interface PlatformPackResult {
+  ok: boolean;
+  reason?: string;
+  platform?: string;
+  platformLabel?: string;
+  packRoot?: string;
+  resolution?: { width: number; height: number } | null;
+  invalidCount?: number;
+  items: PlatformPackItem[];
+}
+
 /** 自动更新状态（update-service.cjs publicState 的镜像） */
 export interface UpdateState {
   state: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -756,6 +796,8 @@ export interface DesktopBridge {
   analysisCancel(): Promise<boolean>;
   /** 真实预览：组合 → 素材文件 + 集内起点 + 时长 */
   previewResolve(payload: { episode: number; startMs: number; endMs: number }): Promise<PreviewResolveResult>;
+  /** W4.1 平台适配出包：规格校验 + 标题/话题模板 + 出包目录落盘 */
+  platformPack?(payload: PlatformPackRequest): Promise<PlatformPackResult>;
   /** 导出诊断包（日志 + 脱敏配置 + 工程索引） */
   diagnosticsExport(): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */

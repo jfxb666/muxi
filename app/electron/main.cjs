@@ -17,6 +17,7 @@ const { registerMediaProtocol } = require('./lib/ipc/media-protocol-handler.cjs'
 const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/template-routes.cjs');
 const { registerDialogRoutes } = require('./lib/ipc/dialog-routes.cjs');
 const { registerProjectLibraryRoutes } = require('./lib/ipc/project-library-routes.cjs');
+const { registerPlatformPackRoutes } = require('./lib/ipc/platform-pack-routes.cjs');
 const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs');
 const { createUpdateService } = require('./lib/update-service.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
@@ -168,6 +169,15 @@ const registerIpc = () => {
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
   registerProjectRoutes({ ...shared, resolvePythonPath });
+  // W4.1 平台适配出包:规格校验 + 标题话题模板 + 出包目录落盘
+  registerPlatformPackRoutes({
+    ipcMain, registry: getRegistry(),
+    probeVideo: (filePath) => {
+      const status = detectFfmpeg(getStore().get());
+      if (!status.ffprobe.found) return Promise.resolve({ ok: false, path: filePath, error: '未找到 ffprobe' });
+      return require('./lib/media.cjs').probeVideo(filePath, status.ffprobe.path);
+    },
+  });
   registerProjectLibraryRoutes({
     ipcMain, getStore, repoRoot: REPO_ROOT, registry: getRegistry(),
     resolvePythonPath,
