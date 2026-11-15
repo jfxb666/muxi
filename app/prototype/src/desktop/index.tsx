@@ -19,6 +19,7 @@ import { SplashScreen } from './splash';
 import { desktop } from './bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { Toast, pushToast } from '../components/ui/toast';
+import { ErrorBoundary } from './error-boundary';
 
 const PAGE_IDS = ['oneclick', 'start', 'dashboard'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
@@ -148,6 +149,8 @@ function DesktopShell() {
   // 只包渲染层：setPage / slicebench:navigate 导航逻辑零改动，页间跳转淡入淡出（mode="wait" 不叠页）
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary flex flex-col">
+      {/* W6.3 错误边界:渲染层崩溃 → 友好恢复页(工程数据在主进程不丢,一键重载/导诊断包) */}
+      <ErrorBoundary page={page}>
       {/* 顶栏只在开始页挂，且必须排在页面之前：sticky 贴顶，首屏就能看到品牌与导航 */}
       {booted && page === 'start' && (
         <DesktopTopbar current={page} onOpenSettings={() => setSettingsOpen(true)} />
@@ -169,6 +172,7 @@ function DesktopShell() {
           </motion.div>
         )}
       </AnimatePresence>
+      </ErrorBoundary>
       {/* 首启向导：与页面无关，首次启动无 done 标记时自动展开 */}
       {booted && <OnboardingPanel />}
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />

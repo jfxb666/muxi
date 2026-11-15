@@ -8,6 +8,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readRecentCrashes } = require('../crash-report.cjs');
 
 const readJsonSafe = (file, fallback) => {
   try { return JSON.parse(fs.readFileSync(file, 'utf-8')) || fallback; } catch { return fallback; }
@@ -58,6 +59,8 @@ const registerDiagnosticsRoutes = ({ ipcMain, app, getStore, repoRoot, logger, r
         project: current,
         config: redact(getStore().get()),
         lastResult: workDir ? readJsonSafe(path.join(workDir, 'result.json'), null) : null,
+        // W6.3 产线崩溃自愈:最近产线崩溃档案随诊断包带走(userData/diagnostics/crashes/)
+        recentCrashes: readRecentCrashes(path.join(userData, 'diagnostics')),
         logs: logger ? logger.tail(400) : '',
       };
       fs.writeFileSync(file, JSON.stringify(bundle, null, 2), 'utf-8');

@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { runPipelineProcess } = require('./pyrunner.cjs');
+const { recordPipelineCrash } = require('./crash-report.cjs');
 const { validateSpec, validateResult } = require('./contract.cjs');
 const pyenv = require('./pyenv.cjs');
 
@@ -83,6 +84,10 @@ const createPipelineService = ({
   onProgress,
   persistState,
   taskQueue,
+  /** W6.3:产线崩溃档案目录(userData/diagnostics);失败(非取消)时写一条崩溃 JSON */
+  crashDir,
+  /** W6.3:崩溃档案补字段(当前工程名等);避免服务反向依赖 registry */
+  draftNameOf,
 } = {}) => {
   const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
     ? runPipelineScript
@@ -135,6 +140,22 @@ const createPipelineService = ({
           });
         } catch {
           // 持久化是旁路:挂了也不能影响产线结果本身
+        }
+      }
+      // W6.3 产线崩溃自愈:失败(非取消)记崩溃档案,供诊断包/恢复页「最近产线错误」消费。
+      // 旁路:写档失败不影响产线结果本身。
+      if (result && result.ok === false && !result.canceled && typeof recordPipelineCrash === 'function') {
+        try {
+          recordPipelineCrash({
+            dir: crashDir,
+            error: result.error,
+            stage: result.stage || '',
+            workDir: spec.workDir,
+            draftName: typeof draftNameOf === 'function' ? draftNameOf() : '',
+            stderrTail: result.stderrTail,
+          });
+        } catch {
+          // 永不阻断产线结算
         }
       }
       return result;

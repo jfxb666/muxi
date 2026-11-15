@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { createPipelineService, resolvePythonPath, RUN_PIPELINE_SCRIPT } from './pipeline-service.cjs';
+
+const require = createRequire(import.meta.url);
 
 const LIB_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -516,5 +519,53 @@ describe('persistState(产线结果持久化注入点)', () => {
     const result2 = await throwing.run(validSpec({ jobId: 'persist-2' }));
     assert.equal(result2.ok, true);
     assert.equal(result2.workDir, path.join(workRoot, 'pipeline-persist-2'));
+  });
+
+  // -- W6.3 产线崩溃档案 -------------------------------------------------
+
+  test('run 失败 → recordPipelineCrash 写崩溃档案;成功/取消不写', { timeout: 15000 }, async () => {
+    const crashDir = path.join(tmpRoot, 'crash-store');
+    writeScript(TWO_EVENTS_SCRIPT); // 不写 result.json → 产线失败
+    const service = makeService({ crashDir, draftNameOf: () => '测试草稿' });
+    const result = await service.run(validSpec());
+    assert.equal(result.ok, false);
+    const crashes = require('./crash-report.cjs').readRecentCrashes(crashDir);
+    assert.equal(crashes.length, 1);
+    assert.equal(crashes[0].kind, 'pipeline');
+    assert.match(crashes[0].error, /产线未写出 result\.json/);
+    assert.equal(crashes[0].draftName, '测试草稿');
+
+    // 成功路径不写档案
+    writeScript(SUCCESS_SCRIPT);
+    const okService = makeService({ crashDir, draftNameOf: () => '测试草稿' });
+    await okService.run(validSpec({ jobId: 'ok-1' }));
+    assert.equal(require('./crash-report.cjs').readRecentCrashes(crashDir).length, 1, '成功不新增档案');
+  });
+
+  test('run 失败 + crashDir 不可写 → 产线结果不受影响(旁路)', { timeout: 15000 }, async () => {
+    writeScript(TWO_EVENTS_SCRIPT);
+    // 目录指向一个文件 → mkdirSync 必失败
+    const blocked = path.join(tmpRoot, 'blocked-file');
+    fs.writeFileSync(blocked, 'x', 'utf-8');
+    const service = makeService({ crashDir: blocked });
+    const result = await service.run(validSpec());
+    assert.equal(result.ok, false);
+    assert.match(result.error, /产线未写出 result\.json/);
+  });
+
+  test('canceled(取消)不算崩溃 → 不写档案', { timeout: 20000 }, async () => {
+    const crashDir = path.join(tmpRoot, 'crash-store-2');
+    // 长任务:先打一条进度再挂 5s,给 cancel 留时间
+    writeScript([
+      'console.log(\'PROGRESS {"task":"probe","phase":"run","percent":10}\');',
+      'setTimeout(() => {}, 5000);',
+    ].join('\n'));
+    const service = makeService({ crashDir });
+    const running = service.run(validSpec());
+    await sleep(400);
+    assert.equal(service.cancel(), true);
+    const result = await running;
+    assert.equal(result.canceled, true);
+    assert.equal(require('./crash-report.cjs').readRecentCrashes(crashDir).length, 0, '取消不记崩溃');
   });
 });

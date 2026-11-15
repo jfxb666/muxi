@@ -157,6 +157,9 @@ const registerIpc = () => {
     workRoot: path.join(app.getPath('userData'), 'pipeline'),
     onProgress: (payload) => { if (currentSender && !currentSender.isDestroyed()) currentSender.send('desktop:progress', payload); },
     persistState: (state) => getStore().patch({ pipeline: state }),
+    // W6.3 产线崩溃自愈:失败落崩溃档案(userData/diagnostics/crashes/),诊断包与恢复页消费
+    crashDir: path.join(app.getPath('userData'), 'diagnostics'),
+    draftNameOf: () => getRegistry().current()?.title || '',
   });
   // 域路由共享 deps;密钥文件在 userData 下,与配置同层,不进 git
   const shared = { ipcMain, getStore, repoRoot: REPO_ROOT, resolveWorkDir: workDirOf,

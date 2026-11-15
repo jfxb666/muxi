@@ -219,6 +219,17 @@ export function installBrowserMock() {
       window.addEventListener('desktop:progress', handler);
       return () => window.removeEventListener('desktop:progress', handler);
     },
+    diagnosticsExport: async () => ({ ok: true, path: 'C:/mock/diagnostics/diagnostics-mock.json' }),
   };
 }
 if (typeof window !== 'undefined') installBrowserMock();
+
+// W6.3 E2E 走查钩子:muxi:test:render-error 事件 → 立即抛错,验证 ErrorBoundary 恢复页。
+// 只在 mock 桥(浏览器预览/E2E)下注入,真实桌面桥不受影响。
+if (typeof window !== 'undefined') {
+  window.addEventListener('muxi:test:render-error', () => {
+    queueMicrotask(() => {
+      throw new Error('E2E 注入的渲染层崩溃(mock)');
+    });
+  });
+}
