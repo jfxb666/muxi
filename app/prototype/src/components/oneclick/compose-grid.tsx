@@ -16,6 +16,7 @@ import {
 } from '../../stores/oneclick.store';
 import { smartPick } from '../../utils/smart-pick';
 import { comboTier, tierMeta, TIER_ORDER } from '../../utils/hook-tiers';
+import { variantLabelOf } from '../../utils/variant-factory';
 import { EmptyState } from '../ui/empty-state';
 
 /** ms → m:ss(组合时长展示) */
@@ -43,6 +44,7 @@ const FILTERS: { value: ComposeFilter; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'hook', label: '钩子结尾' },
   { value: 'original', label: '原片结尾' },
+  { value: 'variant', label: '变体' },
 ];
 
 const SORTS: { value: ComposeSort; label: string }[] = [
@@ -54,10 +56,20 @@ const SORTS: { value: ComposeSort; label: string }[] = [
 ];
 
 function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
-  // openType 恒为 'highlight',不再重复展示;保留结尾类型差异 + W2.4 梯队徽章
+  // openType 恒为 'highlight',不再重复展示;保留结尾类型差异 + W3.2 变体标签 + W2.4 梯队徽章
   const meta = tierMeta(comboTier(item));
+  const variantLabel = variantLabelOf(item);
   return (
     <div className="flex flex-wrap gap-micro">
+      {variantLabel ? (
+        <span
+          data-testid="combo-variant-label"
+          title={`变体:来自基底组合 #${item.variantOf ?? '?'} 的开头×结尾重配`}
+          className="rounded-sm border border-status-success/40 bg-status-success/10 px-micro py-micro text-micro font-semibold text-status-success u-num"
+        >
+          {variantLabel}
+        </span>
+      ) : null}
       <span
         className={
           item.endType === 'hook'
@@ -132,6 +144,7 @@ export function ComposeGrid(): JSX.Element | null {
   const setComposePlayIndex = useOneclickStore((s) => s.setComposePlayIndex);
   const analyzing = useOneclickStore((s) => s.analyzing);
   const runPhase = useOneclickStore((s) => s.runPhase);
+  const addVariants = useOneclickStore((s) => s.addVariants);
 
   const allRef = useRef<HTMLInputElement | null>(null);
   const dragNoRef = useRef<number | null>(null);
@@ -147,8 +160,9 @@ export function ComposeGrid(): JSX.Element | null {
     let list = combos.filter((item) => {
       if (composeFilter === 'hook' && item.endType !== 'hook') return false;
       if (composeFilter === 'original' && item.endType === 'hook') return false;
+      if (composeFilter === 'variant' && variantLabelOf(item) === null) return false;
       if (kw) {
-        const hay = `#${item.no} ${episodeLabel(item)} ${item.narration ?? ''}`.toLowerCase();
+        const hay = `#${item.no} ${episodeLabel(item)} ${item.variantLabel ?? ''} ${item.narration ?? ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -351,6 +365,16 @@ export function ComposeGrid(): JSX.Element | null {
       <div className="flex flex-wrap items-center gap-snug">
         <button type="button" data-testid="compose-smart-pick" onClick={applySmartPick} disabled={generating} className={TOOLBTN}>
           智能挑 10 条
+        </button>
+        <button
+          type="button"
+          data-testid="compose-generate-variants"
+          onClick={addVariants}
+          disabled={generating || demoId !== ''}
+          title="变体工厂:取所选(或第一条)组合作基底,按钩子点强度 3 开头 × 2 结尾批量生成变体(单点上限 12,时序重复自动跳过)"
+          className={TOOLBTN}
+        >
+          生成变体
         </button>
         <button
           type="button"

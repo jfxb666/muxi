@@ -498,6 +498,10 @@ export interface ComboItem {
   endingHook?: string;
   /** W2.6 黄金 3 秒重剪:开头已前置到钩子点起剪(前 3 秒冲突画面+标题) */
   goldenOpen?: boolean;
+  /** W3.2 变体工厂:来源基底组合的 no;有此字段即为变体 */
+  variantOf?: number;
+  /** W3.2 变体工厂:展示标签 -V1..-V12(单剧情点批量防查重) */
+  variantLabel?: string;
 }
 
 export interface ComboEstimate {

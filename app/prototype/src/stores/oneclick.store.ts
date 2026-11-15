@@ -17,6 +17,7 @@ import { desktop } from '../desktop/bridge';
 import type { OneclickRunStage } from '../utils/oneclick-compose';
 import { createPointSync, pointEditGuardMessage, type PointSync } from '../utils/oneclick-points';
 import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/oneclick-material';
+import { generateVariants, pickEndings, pickOpenings } from '../utils/variant-factory';
 import { pushToast } from './toast.store';
 
 /** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
@@ -95,8 +96,8 @@ interface OneclickProjectState {
 /** 生成运行态 */
 export type OneclickRunPhase = 'idle' | 'running' | 'done' | 'error';
 
-/** v5:成片网格结尾类型筛选 */
-export type ComposeFilter = 'all' | 'hook' | 'original';
+/** v5:成片网格结尾类型筛选;W3.2 增「变体」(variantLabel 非空) */
+export type ComposeFilter = 'all' | 'hook' | 'original' | 'variant';
 /** v5:成片网格四种排序;W2.4 增梯队排序(冲量优先) */
 export type ComposeSort = 'default' | 'duration-desc' | 'episode-asc' | 'episode-desc' | 'tier';
 /** v5:快捷键命令(页面捕获层 emit → 时间轴组件消费) */
@@ -195,6 +196,8 @@ export interface OneclickStoreState extends OneclickProjectState {
   setAiModalOpen: (aiModalOpen: boolean) => void;
   /** 阶段 3 勾选集整体写入(combo.no) */
   setSelection: (selection: number[]) => void;
+  /** W3.2 变体工厂:以所选(或第一条)组合为基底,钩子点×3开头×2结尾批量生成变体并入导出队列 */
+  addVariants: () => void;
   setExportName: (exportName: string) => void;
   setNameDedupe: (nameDedupe: boolean) => void;
   /** 草稿库已占用名写入(draftInspect 回传;用于命名去重) */
@@ -260,6 +263,41 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
   setParamOverrides: (paramOverrides) => set({ paramOverrides }),
   setAiModalOpen: (aiModalOpen) => set({ aiModalOpen }),
   setSelection: (selection) => set({ selection }),
+  addVariants: () => {
+    const state = get();
+    const combos = state.estimate?.combos ?? [];
+    if (combos.length === 0) {
+      pushToast('还没有组合,先在阶段 2 完成打点');
+      return;
+    }
+    // 基底:勾选优先,否则取网格第一条(与「预览所选」同一口径)
+    const base = combos.find((item) => state.selection.includes(item.no)) ?? combos[0];
+    // 候选点:只从当前工程已落盘的钩子点取;不足 3×2 时按现有强度分补位
+    const openings = pickOpenings(state.points);
+    const endings = pickEndings(state.points);
+    if (openings.length === 0 || endings.length === 0) {
+      pushToast('钩子点不足:回阶段 2 多标几个钩子再生成变体');
+      return;
+    }
+    const variants = generateVariants({ base, openings, endings, existing: combos });
+    if (variants.length === 0) {
+      pushToast('没有可新增的变体:候选时序与现有组合重复');
+      return;
+    }
+    // 变体并入导出队列:estimate.combos 追加 + 勾选集同步(旧勾选保留,入撤销栈可撤销)
+    const prevSelection = state.selection;
+    set((current) => ({
+      estimate: current.estimate
+        ? { ...current.estimate, combos: [...current.estimate.combos, ...variants] }
+        : current.estimate,
+      selection: [...prevSelection, ...variants.map((item) => item.no)],
+      composeUndo:
+        current.composeUndo.length < COMPOSE_UNDO_LIMIT
+          ? [...current.composeUndo, { kind: 'selection', prev: prevSelection }]
+          : [...current.composeUndo.slice(1), { kind: 'selection', prev: prevSelection }],
+    }));
+    pushToast(`已生成 ${variants.length} 个变体并入导出队列`, 'success');
+  },
   setExportName: (exportName) => set({ exportName }),
   setNameDedupe: (nameDedupe) => set({ nameDedupe }),
   setUsedDraftNames: (usedDraftNames) => set({ usedDraftNames }),
