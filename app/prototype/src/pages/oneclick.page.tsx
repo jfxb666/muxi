@@ -14,6 +14,7 @@ import { TaskCenter } from '../components/oneclick/task-center';
 import { useTaskStore } from '../stores/task.store';
 import { MaterialGrid } from '../components/oneclick/material-grid';
 import { MarkerTimeline } from '../components/oneclick/marker-timeline';
+import { MarkerQualityPanel } from '../components/oneclick/marker-quality-panel';
 import { ParamPanel } from '../components/oneclick/param-panel';
 import { ComposeGrid } from '../components/oneclick/compose-grid';
 import { ComposePreview } from '../components/oneclick/compose-preview';
@@ -294,7 +295,7 @@ function StageImport() {
   );
 }
 
-/** 阶段 2 · 打点：中栏真实播放器+时间轴，右栏当前点/校验/参数，主按钮去成片 */
+/** 阶段 2 · 打点：中栏真实播放器+时间轴，右栏=决策面板（点详情+打点质量），主按钮去成片 */
 function StageMark() {
   const setStage = useOneclickStore((s) => s.setStage);
   const points = useOneclickStore((s) => s.points);
@@ -306,7 +307,7 @@ function StageMark() {
       inspector={
         <>
           <PointDetail />
-          <ParamPanel />
+          <MarkerQualityPanel />
         </>
       }
       footer={

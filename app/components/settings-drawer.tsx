@@ -15,11 +15,13 @@ import {
   Film,
   Library,
   Palette,
+  Settings2,
 } from 'lucide-react';
 import { useSettingsStore, type ThemeName } from '../prototype/src/stores/settings.store';
 import { desktop, type DesktopTemplateFile, type UpdateState } from '../prototype/src/desktop/bridge';
 import { confirmDialog } from '../prototype/src/core/native-dialog';
 import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
+import { ParamPanel } from '../prototype/src/components/oneclick/param-panel';
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -60,7 +62,7 @@ export function SettingsDrawer({
   onSetRoleModel = () => {},
   workbench = false,
 }: SettingsDrawerProps) {
-  const [activeTab, setActiveTab] = useState<'appearance' | 'key' | 'dir' | 'template' | 'ending' | 'update' | 'base' | 'models' | 'roles'>(workbench ? 'appearance' : 'base');
+  const [activeTab, setActiveTab] = useState<'appearance' | 'params' | 'key' | 'dir' | 'template' | 'ending' | 'update' | 'base' | 'models' | 'roles'>(workbench ? 'appearance' : 'base');
   const [localNotice, setLocalNotice] = useState('');
   const [modelConfigs, setModelConfigs] = useState<
     { id: string; name: string; tag: string; state: 'ok' | 'idle'; statusText: string }[]
@@ -130,6 +132,18 @@ export function SettingsDrawer({
               >
                 <Palette className="w-3.5 h-3.5" />
                 0. 外观
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('params')}
+                className={`pb-snug text-caption font-medium border-b-2 transition-colors flex items-center gap-micro ${
+                  activeTab === 'params'
+                    ? 'border-brand-primary text-brand-primary font-semibold'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                1. 参数中心
               </button>
               <button
                 type="button"
@@ -236,6 +250,7 @@ export function SettingsDrawer({
           {/* Content body */}
           <div className="flex-1 min-h-0 overflow-y-auto p-base space-y-comfortable text-body">
             {workbench && activeTab === 'appearance' && <AppearancePanel />}
+            {workbench && activeTab === 'params' && <ParamPanel />}
             {workbench && activeTab === 'key' && <WorkbenchKeyPanel />}
             {workbench && activeTab === 'dir' && <WorkbenchDirPanel />}
             {workbench && activeTab === 'template' && <WorkbenchTemplatePanel />}
