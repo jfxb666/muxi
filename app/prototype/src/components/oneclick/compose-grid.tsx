@@ -6,8 +6,11 @@
  * / 智能挑 10 条 / 生成变体 / 视图保存到 localStorage(oneclick: 前缀)。
  * P1-1 生成锁:识别或合成进行中时,勾选/拖拽/移除/挑片/播放全部停用。
  * 封面帧:previewResolve→mediaUrl 取原片帧,前端 <video> 定格;不可读时 E{n} 占位如实降级。
+ * W6.2 性能加固:组合行超过阈值启用虚拟滚动(只渲染视口±overscan 的行,
+ * 上下 spacer 撑高),行组件 memo 化 + 回调稳定化,封面帧只对可见窗口预取——
+ * 200+ 行滚动不掉帧。
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import type { ComboItem } from '../../desktop/bridge';
 import { desktop } from '../../desktop/bridge';
@@ -18,6 +21,11 @@ import {
 } from '../../stores/oneclick.store';
 import { smartPick } from '../../utils/smart-pick';
 import { batchDigest, composeTableRows, coverFramePlan, frameKey, type ComboTableRow } from '../../utils/combo-table';
+import {
+  VIRTUAL_ROW_HEIGHT,
+  VIRTUAL_THRESHOLD,
+  visibleWindow,
+} from '../../utils/virtual-list';
 import { EmptyState } from '../ui/empty-state';
 
 /** 保存视图的 localStorage 键前缀 */
@@ -63,7 +71,7 @@ function CoverFrame({ url, episode, atSec }: { url: string | null | undefined; e
   return (
     <video
       src={url}
-      preload="metadata"
+      preload="none"
       muted
       playsInline
       data-testid="cover-frame"
@@ -127,6 +135,10 @@ export function ComposeGrid(): JSX.Element | null {
   // W3.4 封面帧缓存:frameKey → media url(同工程内复用,切工程清空)
   const framesRef = useRef<Record<string, string | null>>({});
   const [frameUrls, setFrameUrls] = useState<Record<string, string | null>>({});
+  // W6.2 虚拟滚动:滚动容器 ref + 当前滚动位置/视口高(ResizeObserver 跟随)
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(0);
 
   const generating = analyzing || runPhase === 'running';
   const combos = estimate?.combos ?? [];
@@ -149,6 +161,30 @@ export function ComposeGrid(): JSX.Element | null {
   const allSelected = combos.length > 0 && selection.length === combos.length;
   const someSelected = selection.length > 0 && !allSelected;
 
+  // W6.2 虚拟滚动:大表只渲染可见窗口;小表保持全量渲染(行为与旧版一致)
+  const virtual = rows.length > VIRTUAL_THRESHOLD;
+  const vis = useMemo(
+    () => visibleWindow({ total: rows.length, scrollTop, viewportHeight }),
+    [rows.length, scrollTop, viewportHeight],
+  );
+  const visibleRows = useMemo(
+    () => (virtual ? rows.slice(vis.start, vis.end) : rows),
+    [virtual, rows, vis],
+  );
+
+  // 视口高度测量:容器挂载/尺寸变化时跟随(测试环境无 ResizeObserver 时退化为一次性测量)
+  const tableMounted = virtual && rows.length > 0;
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !tableMounted) return undefined;
+    const update = () => setViewportHeight(el.clientHeight);
+    update();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tableMounted]);
+
   useEffect(() => {
     if (allRef.current) allRef.current.indeterminate = someSelected;
   }, [someSelected]);
@@ -163,18 +199,26 @@ export function ComposeGrid(): JSX.Element | null {
     setFrameUrls({});
   }, [materialDir]);
 
-  // W3.4 封面帧预取:对可见行去重抽帧计划,previewResolve→mediaUrl 逐个解析
+  // 搜索/筛选/排序/换工程后行集变化:滚动位置归零(拖拽重排不打断滚动位置)
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    setScrollTop(0);
+  }, [composeSearch, composeFilter, composeSort, estimate]);
+
+  // W3.4 封面帧预取:只对可见窗口去重抽帧(200+ 行时不再全量打 IPC),previewResolve→mediaUrl 逐个解析
+  // W6.2:整窗解析完成后一次性合入 state——逐条 setFrameUrls 会在滚动时引发每帧一次的全表重渲染
   useEffect(() => {
     if (!desktop?.previewResolve || !desktop?.mediaUrl) return;
     let alive = true;
     const plan = coverFramePlan(
-      rows.map((row) => row.item),
-      rows.map((row) => row.no),
+      visibleRows.map((row) => row.item),
+      visibleRows.map((row) => row.no),
     );
     void (async () => {
+      const updates: Record<string, string | null> = {};
       for (const req of plan) {
         const key = frameKey(req.episode, req.atSec);
-        if (framesRef.current[key]) continue;
+        if (framesRef.current[key] !== undefined) continue;
         let url: string | null = null;
         try {
           const resolved = await desktop.previewResolve!({
@@ -192,13 +236,71 @@ export function ComposeGrid(): JSX.Element | null {
         }
         if (!alive) return;
         framesRef.current[key] = url;
-        setFrameUrls((prev) => ({ ...prev, [key]: url }));
+        updates[key] = url;
+      }
+      if (!alive) return;
+      if (Object.keys(updates).length > 0) {
+        setFrameUrls((prev) => ({ ...prev, ...updates }));
       }
     })();
     return () => {
       alive = false;
     };
-  }, [rows]);
+  }, [visibleRows]);
+
+  const onTableScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    setScrollTop(event.currentTarget.scrollTop);
+  }, []);
+
+  // W6.2 回调稳定化:全部经 store.getState() 取最新值,引用恒定 → memo 行组件跳过无关重渲染
+  const toggleOne = useCallback((no: number) => {
+    const s = useOneclickStore.getState();
+    if (s.analyzing || s.runPhase === 'running') return;
+    const next = new Set(s.selection);
+    if (next.has(no)) next.delete(no);
+    else next.add(no);
+    // 勾选集始终按组合顺序存放:命名序号、生成顺序与表格顺序保持一致
+    s.setSelection((s.estimate?.combos ?? []).filter((item) => next.has(item.no)).map((item) => item.no));
+  }, []);
+
+  const toggleAll = useCallback(() => {
+    const s = useOneclickStore.getState();
+    if (s.analyzing || s.runPhase === 'running') return;
+    const cur = s.estimate?.combos ?? [];
+    const allPicked = cur.length > 0 && s.selection.length === cur.length;
+    s.setSelection(allPicked ? [] : cur.map((item) => item.no));
+  }, []);
+
+  const onDragStart = useCallback((no: number) => {
+    dragNoRef.current = no;
+  }, []);
+
+  const onDragOver = useCallback((event: React.DragEvent<HTMLTableRowElement>) => {
+    if (dragNoRef.current !== null) event.preventDefault();
+  }, []);
+
+  // 拖拽排序:以当前展示顺序为基,把拖起行移到落点之前
+  const onRowDrop = useCallback(
+    (targetNo: number) => {
+      const from = dragNoRef.current;
+      dragNoRef.current = null;
+      const s = useOneclickStore.getState();
+      if (from === null || from === targetNo || s.analyzing || s.runPhase === 'running') return;
+      const display = composeTableRows(s.estimate?.combos ?? [], {
+        search: s.composeSearch,
+        filter: s.composeFilter,
+        sort: s.composeSort,
+        order: s.composeOrder,
+      }).map((row) => row.no);
+      const fromIdx = display.indexOf(from);
+      const toIdx = display.indexOf(targetNo);
+      if (fromIdx < 0 || toIdx < 0) return;
+      display.splice(toIdx, 0, display.splice(fromIdx, 1)[0]);
+      s.pushComposeUndo({ kind: 'order', prev: s.composeOrder });
+      s.setComposeOrder(display);
+    },
+    [],
+  );
 
   if (!estimate || combos.length === 0) {
     return (
@@ -220,18 +322,6 @@ export function ComposeGrid(): JSX.Element | null {
   }
 
   const selectedSet = new Set(selection);
-  const toggleAll = () => {
-    if (generating) return;
-    setSelection(allSelected ? [] : combos.map((item) => item.no));
-  };
-  const toggleOne = (no: number) => {
-    if (generating) return;
-    const next = new Set(selectedSet);
-    if (next.has(no)) next.delete(no);
-    else next.add(no);
-    // 勾选集始终按组合顺序存放:命名序号、生成顺序与表格顺序保持一致
-    setSelection(combos.filter((item) => next.has(item.no)).map((item) => item.no));
-  };
 
   const removeSelected = () => {
     if (selection.length === 0 || generating) return;
@@ -247,20 +337,6 @@ export function ComposeGrid(): JSX.Element | null {
   const togglePlay = () => {
     if (generating) return;
     setComposePlaying(!composePlaying);
-  };
-
-  // 拖拽排序:以当前展示顺序为基,把拖起行移到落点之前
-  const onRowDrop = (targetNo: number) => {
-    const from = dragNoRef.current;
-    dragNoRef.current = null;
-    if (from === null || from === targetNo || generating) return;
-    const display = rows.map((row) => row.no);
-    const fromIdx = display.indexOf(from);
-    const toIdx = display.indexOf(targetNo);
-    if (fromIdx < 0 || toIdx < 0) return;
-    display.splice(toIdx, 0, display.splice(fromIdx, 1)[0]);
-    pushComposeUndo({ kind: 'order', prev: composeOrder });
-    setComposeOrder(display);
   };
 
   const saveView = () => {
@@ -312,6 +388,21 @@ export function ComposeGrid(): JSX.Element | null {
   };
 
   const playingNo = composePlaying ? (selection[0] ?? null) : null;
+
+  const renderRow = (row: ComboTableRow) => (
+    <ComposeRow
+      key={row.no}
+      row={row}
+      picked={selectedSet.has(row.no)}
+      playing={playingNo === row.no}
+      generating={generating}
+      frameUrl={frameUrls[frameKey(row.item.startEpisode, row.item.startMs / 1000)]}
+      onToggle={toggleOne}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onRowDrop}
+    />
+  );
 
   return (
     <section data-testid="compose-grid" className="flex flex-col gap-snug u-glass rounded-xl p-base">
@@ -477,9 +568,14 @@ export function ComposeGrid(): JSX.Element | null {
           没有匹配的组合:换个搜索词或筛选条件试试。
         </p>
       ) : (
-        <div data-testid="compose-table" className="overflow-x-auto rounded-md border border-border-subtle">
+        <div
+          ref={scrollRef}
+          data-testid="compose-table"
+          onScroll={onTableScroll}
+          className="max-h-[420px] overflow-y-auto rounded-md border border-border-subtle [scrollbar-gutter:stable]"
+        >
           <table className="w-full border-collapse text-left">
-            <thead>
+            <thead className="sticky top-0 z-10">
               <tr className="border-b border-border-subtle bg-surface-base text-micro font-medium text-text-muted">
                 <th scope="col" className="w-9 px-tight py-tight" aria-label="勾选" />
                 <th scope="col" className="px-tight py-tight">封面</th>
@@ -491,26 +587,20 @@ export function ComposeGrid(): JSX.Element | null {
                 <th scope="col" className="px-tight py-tight">旁白</th>
               </tr>
             </thead>
-            <tbody>
-              {rows.map((row) => (
-                <ComposeRow
-                  key={row.no}
-                  row={row}
-                  picked={selectedSet.has(row.no)}
-                  playing={playingNo === row.no}
-                  generating={generating}
-                  frameUrl={frameUrls[frameKey(row.item.startEpisode, row.item.startMs / 1000)]}
-                  onToggle={toggleOne}
-                  onDragStart={() => {
-                    dragNoRef.current = row.no;
-                  }}
-                  onDragOver={(event) => {
-                    if (dragNoRef.current !== null) event.preventDefault();
-                  }}
-                  onDrop={() => onRowDrop(row.no)}
-                />
-              ))}
-            </tbody>
+            {virtual ? (
+              <tbody>
+                {/* W6.2 虚拟滚动:上下 spacer 撑起未渲染行的总高,只渲染可见窗口 */}
+                <tr aria-hidden="true" style={{ height: vis.start * VIRTUAL_ROW_HEIGHT }}>
+                  <td colSpan={8} className="p-0" />
+                </tr>
+                {visibleRows.map(renderRow)}
+                <tr aria-hidden="true" style={{ height: (rows.length - vis.end) * VIRTUAL_ROW_HEIGHT }}>
+                  <td colSpan={8} className="p-0" />
+                </tr>
+              </tbody>
+            ) : (
+              <tbody>{rows.map(renderRow)}</tbody>
+            )}
           </table>
         </div>
       )}
@@ -521,8 +611,9 @@ export function ComposeGrid(): JSX.Element | null {
   );
 }
 
-/** 行组件:表格一行 = 勾选 + 封面帧 + 序号 + 分集 + 时长 + 梯队 + 结尾标签 + 旁白摘要 */
-function ComposeRow({
+/** 行组件:表格一行 = 勾选 + 封面帧 + 序号 + 分集 + 时长 + 梯队 + 结尾标签 + 旁白摘要
+ *  (W6.2 memo 化:配合稳定回调,滚动/勾选时只重渲染受影响的行) */
+const ComposeRow = memo(function ComposeRow({
   row,
   picked,
   playing,
@@ -539,9 +630,9 @@ function ComposeRow({
   generating: boolean;
   frameUrl: string | null | undefined;
   onToggle: (no: number) => void;
-  onDragStart: () => void;
+  onDragStart: (no: number) => void;
   onDragOver: (event: React.DragEvent<HTMLTableRowElement>) => void;
-  onDrop: () => void;
+  onDrop: (no: number) => void;
 }): JSX.Element {
   return (
     <tr
@@ -549,9 +640,9 @@ function ComposeRow({
       data-selected={picked ? 'true' : 'false'}
       onClick={() => onToggle(row.no)}
       draggable={!generating}
-      onDragStart={onDragStart}
+      onDragStart={() => onDragStart(row.no)}
       onDragOver={onDragOver}
-      onDrop={onDrop}
+      onDrop={() => onDrop(row.no)}
       className={`cursor-grab border-b border-border-subtle/60 text-caption text-text-primary u-t-hover last:border-b-0 ${
         picked ? 'bg-brand-primary/5' : 'bg-surface-raised hover:bg-surface-elevated'
       } ${playing ? 'ring-2 ring-focus-ring' : ''}`}
@@ -621,7 +712,7 @@ function ComposeRow({
       </td>
     </tr>
   );
-}
+});
 
 /** 摘要梯队徽章配色(与 hook-tiers TIER_META 同源语义) */
 function rowTierClass(tier: 'surge' | 'steady' | 'probe'): string {

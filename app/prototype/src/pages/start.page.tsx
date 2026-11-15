@@ -6,7 +6,7 @@
  * - 新建 = 选素材目录 → projectCreate；打开 = projectOpen 成功后才写状态。
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 // 浏览器预览专用桌面桥 mock：必须在任何页面模块求值前装好（bridge.ts 的 desktop 是模块级快照）
@@ -300,6 +300,24 @@ export default function StartPage() {
   const [batchRunning, setBatchRunning] = useState(false);
   const openOnboarding = useOnboardingStore((s) => s.open);
   const onboardingDone = useOnboardingDone();
+
+  // W6.2:列表行回调稳定化(memo 行组件跳过无关重渲染,批量工厂勾选不再整表重渲染)
+  const handleRowAction = useCallback(
+    (project: ProjectSummary, status: ProjectRowStatus) => {
+      void runRowAction(project, status);
+    },
+    // runRowAction 闭包只依赖 store 常量与 toast,行为等价;引用稳定即可
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const handleRowToggle = useCallback((projectId: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(projectId);
+      else next.delete(projectId);
+      return next;
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!desktop?.projectList) {
@@ -671,16 +689,9 @@ export default function StartPage() {
                 key={project.id}
                 project={project}
                 first={index === 0}
-                onAction={runRowAction}
+                onAction={handleRowAction}
                 selected={selectedIds.has(project.id)}
-                onToggle={(checked) =>
-                  setSelectedIds((prev) => {
-                    const next = new Set(prev);
-                    if (checked) next.add(project.id);
-                    else next.delete(project.id);
-                    return next;
-                  })
-                }
+                onToggle={handleRowToggle}
               />
             ))}
           </section>
@@ -701,8 +712,9 @@ export default function StartPage() {
   );
 }
 
-/** 单行工程：勾选(批量工厂) + 封面 + 标题/摘要 + 迷你产线 + 语境化按钮；整行可点进入，按钮阻止冒泡 */
-function ProjectRow({
+/** 单行工程：勾选(批量工厂) + 封面 + 标题/摘要 + 迷你产线 + 语境化按钮；整行可点进入，按钮阻止冒泡
+ *  W6.2 memo 化:onAction/onToggle 稳定后,任务状态变化只重渲染受影响行 */
+const ProjectRow = memo(function ProjectRow({
   project,
   first,
   onAction,
@@ -713,7 +725,7 @@ function ProjectRow({
   first: boolean;
   onAction: (project: ProjectSummary, status: ProjectRowStatus) => void;
   selected: boolean;
-  onToggle: (checked: boolean) => void;
+  onToggle: (projectId: string, checked: boolean) => void;
 }) {
   const status = useProjectAnalyzing(project);
   const [acting, setActing] = useState(false);
@@ -742,7 +754,7 @@ function ProjectRow({
       <input
         type="checkbox"
         checked={selected}
-        onChange={(event) => onToggle(event.target.checked)}
+        onChange={(event) => onToggle(project.id, event.target.checked)}
         aria-label={`勾选 ${project.title} 进批量工厂`}
         data-testid="project-select"
         className="h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--color-brand-primary))] u-focus"
@@ -795,4 +807,4 @@ function ProjectRow({
       </span>
     </div>
   );
-}
+});

@@ -4,7 +4,7 @@
  * + 增量分析按钮(三态提示,文案照 ui-upgrade-plan §5 原文)。
  */
 import { FolderOpen, Loader2, Sparkles } from 'lucide-react';
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   analyzeHintText,
   demoMaterialDir,
@@ -194,6 +194,32 @@ export function MaterialGrid() {
     return () => window.removeEventListener('muxi:analyze', handler);
   });
 
+  // W6.2:打开分集卡回调稳定化(行组件 memo 后滚动/分析态刷新只重渲染受影响卡片)
+  const openEpisode = useCallback((episode: number) => {
+    const s = useOneclickStore.getState();
+    s.setActiveEpisode(episode);
+    s.setStage(2);
+  }, []);
+
+  // W6.2:行数据 useMemo( tags 引用不变时跳过重算)
+  const rows = React.useMemo(
+    () => gridRowsFromTags(tags ?? { ok: false, episodes: [], totalPoints: 0 }),
+    [tags],
+  );
+  const analyzedCount = rows.filter((r) => r.pointCount > 0).length;
+  const isDemo = demoId !== '';
+  const hint = analyzeHintText(analyzeResult);
+  // 台词表(subs_abs.tsv)是第 2 步理解阶段的产物;缺表时把提示变成可跳转的引导
+  const reasonText = tags?.reason || analyzeResult?.reason || '';
+  const needsSubtitles = reasonText.includes('台词表');
+  const analyzeLabel = (() => {
+    if (analyzing) return '分析中…';
+    const cached = analyzeResult?.batchesCached ?? 0;
+    const total = analyzeResult?.batchesTotal ?? 0;
+    if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `分析剩余 ${total - cached} 批`;
+    return '开始 AI 分析';
+  })();
+
   if (!materialDir) {
     return (
       <section
@@ -288,21 +314,6 @@ export function MaterialGrid() {
     );
   }
 
-  const rows = gridRowsFromTags(tags ?? { ok: false, episodes: [], totalPoints: 0 });
-  const analyzedCount = rows.filter((r) => r.pointCount > 0).length;
-  const isDemo = demoId !== '';
-  const hint = analyzeHintText(analyzeResult);
-  // 台词表(subs_abs.tsv)是第 2 步理解阶段的产物;缺表时把提示变成可跳转的引导
-  const reasonText = tags?.reason || analyzeResult?.reason || '';
-  const needsSubtitles = reasonText.includes('台词表');
-  const analyzeLabel = (() => {
-    if (analyzing) return '分析中…';
-    const cached = analyzeResult?.batchesCached ?? 0;
-    const total = analyzeResult?.batchesTotal ?? 0;
-    if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `分析剩余 ${total - cached} 批`;
-    return '开始 AI 分析';
-  })();
-
   return (
     <section
       className="flex flex-col gap-base u-glass rounded-xl p-base"
@@ -344,53 +355,9 @@ export function MaterialGrid() {
             )}
           </div>
           <div className="grid grid-cols-2 gap-snug sm:grid-cols-3 lg:grid-cols-4">
-            {rows.map((row) => {
-              // v5:封面色相条(8 色轮)+ 徽章计数(高光=琥珀 / 钩子=type-hook 语义紫)+ 直书文字兜底
-              const hue = episodeHue(row.episode);
-              return (
-                <div
-                  key={row.episode}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`进入第 ${row.episode} 集打点`}
-                  onClick={() => {
-                    const s = useOneclickStore.getState();
-                    s.setActiveEpisode(row.episode);
-                    s.setStage(2);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      const s = useOneclickStore.getState();
-                      s.setActiveEpisode(row.episode);
-                      s.setStage(2);
-                    }
-                  }}
-                  className="u-card-hover flex cursor-pointer flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="-mx-snug -mt-snug mb-micro h-1.5 w-[calc(100%+16px)] rounded-t-md"
-                    style={{ backgroundColor: `hsl(${hue} 70% 55% / 0.45)` }}
-                  />
-                  <div className="flex items-baseline justify-between gap-micro">
-                    <span className="text-body-sm font-semibold text-text-primary">第 {row.episode} 集</span>
-                    <span className="text-micro text-text-muted">{row.durationText}</span>
-                  </div>
-                  {row.pointCount > 0 ? (
-                    <div className="flex flex-wrap gap-micro">
-                      <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
-                        高光 {row.highlightCount}
-                      </span>
-                      <span className="rounded-sm bg-type-hook/15 px-micro text-micro text-type-hook">
-                        钩子 {row.hookCount}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-micro text-text-muted">待分析</span>
-                  )}
-                </div>
-              );
-            })}
+            {rows.map((row) => (
+              <EpisodeCard key={row.episode} row={row} onOpen={openEpisode} />
+            ))}
           </div>
           <p className="text-micro text-text-muted">点卡片进入该集打点；徽章计数 = 已识别的高光 / 钩子数量</p>
         </>
@@ -433,3 +400,51 @@ export function MaterialGrid() {
     </section>
   );
 }
+
+/** W6.2 memo 化分集卡:色相条(8 色轮)+ 徽章计数 + 直书文字兜底;onOpen 稳定后滚动/分析刷新不重渲染 */
+const EpisodeCard = React.memo(function EpisodeCard({
+  row,
+  onOpen,
+}: {
+  row: ReturnType<typeof gridRowsFromTags>[number];
+  onOpen: (episode: number) => void;
+}) {
+  const hue = episodeHue(row.episode);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`进入第 ${row.episode} 集打点`}
+      onClick={() => onOpen(row.episode)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onOpen(row.episode);
+        }
+      }}
+      className="u-card-hover flex cursor-pointer flex-col gap-micro rounded-md border border-border-subtle bg-surface-base p-snug"
+    >
+      <span
+        aria-hidden="true"
+        className="-mx-snug -mt-snug mb-micro h-1.5 w-[calc(100%+16px)] rounded-t-md"
+        style={{ backgroundColor: `hsl(${hue} 70% 55% / 0.45)` }}
+      />
+      <div className="flex items-baseline justify-between gap-micro">
+        <span className="text-body-sm font-semibold text-text-primary">第 {row.episode} 集</span>
+        <span className="text-micro text-text-muted">{row.durationText}</span>
+      </div>
+      {row.pointCount > 0 ? (
+        <div className="flex flex-wrap gap-micro">
+          <span className="rounded-sm bg-brand-primary/15 px-micro text-micro text-brand-primary">
+            高光 {row.highlightCount}
+          </span>
+          <span className="rounded-sm bg-type-hook/15 px-micro text-micro text-type-hook">
+            钩子 {row.hookCount}
+          </span>
+        </div>
+      ) : (
+        <span className="text-micro text-text-muted">待分析</span>
+      )}
+    </div>
+  );
+});

@@ -178,20 +178,38 @@ export function installBrowserMock() {
     getProjectConfig: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
     setProjectConfig: async (patch) => ({ ok: true, config: patch ?? {}, schema: [], groups: [], presets: {} }),
     applyPreset: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
-    /** 组合预估:有勾选/参数即可给出 3 条组合,导出配置页有可勾选清单 */
-    comboEstimate: async () => ({
-      ok: true,
-      total: 3,
-      available: 3,
-      headQuota: 3,
-      tailQuota: 3,
-      warnings: [],
-      combos: [
-        { no: 1, startMs: 12_000, endMs: 96_000, startEpisode: 1, endEpisode: 1, openType: 'conflict', endType: 'hook', endHookScore: 88, endingHook: 'hook', goldenOpen: true },
-        { no: 2, startMs: 64_000, endMs: 150_000, startEpisode: 1, endEpisode: 1, openType: 'suspense', endType: 'highlight', endHookScore: 72, endingHook: 'highlight_fallback', goldenOpen: false },
-        { no: 3, startMs: 96_000, endMs: 180_000, startEpisode: 1, endEpisode: 2, openType: 'conflict', endType: 'hook', endHookScore: 64, endingHook: 'hook', goldenOpen: false },
-      ],
-    }),
+    /** 组合预估:有勾选/参数即可给出组合清单;E2E 可经 sessionStorage 'mockSeedCombos'
+     *  或 window.__muxiSeedCombos 注入大批量组合(性能走查;后者不受页面内导航清库影响)。
+     *  mock 不再实现组合数上限钳制(maxTotal 语义由真实产线负责),种子多少条就返回多少条。 */
+    comboEstimate: async () => {
+      let combos = null;
+      try {
+        const global = window.__muxiSeedCombos;
+        if (Array.isArray(global) && global.length > 0) combos = global;
+      } catch { /* 忽略非法种子 */ }
+      if (!combos) {
+        try {
+          const seeded = JSON.parse(window.sessionStorage.getItem('mockSeedCombos') || 'null');
+          if (Array.isArray(seeded) && seeded.length > 0) combos = seeded;
+        } catch { /* 忽略非法种子 */ }
+      }
+      if (!combos) {
+        combos = [
+          { no: 1, startMs: 12_000, endMs: 96_000, startEpisode: 1, endEpisode: 1, openType: 'conflict', endType: 'hook', endHookScore: 88, endingHook: 'hook', goldenOpen: true },
+          { no: 2, startMs: 64_000, endMs: 150_000, startEpisode: 1, endEpisode: 1, openType: 'suspense', endType: 'highlight', endHookScore: 72, endingHook: 'highlight_fallback', goldenOpen: false },
+          { no: 3, startMs: 96_000, endMs: 180_000, startEpisode: 1, endEpisode: 2, openType: 'conflict', endType: 'hook', endHookScore: 64, endingHook: 'hook', goldenOpen: false },
+        ];
+      }
+      return {
+        ok: true,
+        total: combos.length,
+        available: combos.length,
+        headQuota: Math.min(combos.length, 3),
+        tailQuota: Math.min(combos.length, 3),
+        warnings: [],
+        combos,
+      };
+    },
     getLlmKeyMasked: async () => '',
     setLlmKey: async () => ({ ok: true, masked: '' }),
     llmTest: async () => ({ ok: false, reason: '预览模式' }),
