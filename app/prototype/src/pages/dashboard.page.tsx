@@ -8,6 +8,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowLeft, Gauge } from 'lucide-react';
 import { desktop, type AiPoint, type PerfRow } from '../desktop/bridge';
+// 浏览器预览专用桌面桥 mock：必须在任何页面模块求值前装好（bridge.ts 的 desktop 是模块级快照）
+import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
+installBrowserMock();
 import { navigateTo } from '../core/navigation';
 import { EmptyState } from '../components/ui/empty-state';
 import { SectionCard } from '../components/settings/help';
@@ -15,6 +18,7 @@ import { TierBoard } from '../components/dashboard/tier-board';
 import { ScoreDist } from '../components/dashboard/score-dist';
 import { RefluxPanel } from '../components/dashboard/reflux-panel';
 import { LlmCostPanel } from '../components/dashboard/llm-cost-panel';
+import { AbPanel } from '../components/dashboard/ab-panel';
 import { histogramOfScores, tierAggregate } from '../utils/dashboard-data';
 
 export default function DashboardPage(): JSX.Element {
@@ -187,6 +191,14 @@ export default function DashboardPage(): JSX.Element {
             </SectionCard>
           </>
         )}
+
+        {/* W5.4 A/B 实验对比：数据源是投放报表而非钩子点，钩子点为空也要能看到，故常驻挂载 */}
+        <SectionCard
+          title="A/B 实验对比"
+          desc="同剧多变体按实验组聚合 CTR 差异，Welch t 检验给显著性(p<0.05)与 95% 置信区间；数据与投放回流同源。"
+        >
+          <AbPanel />
+        </SectionCard>
       </main>
     </div>
   );

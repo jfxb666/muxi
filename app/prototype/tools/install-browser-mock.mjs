@@ -26,6 +26,7 @@ export function installBrowserMock() {
     window.dispatchEvent(new CustomEvent('desktop:progress', { detail: { task, percent } }));
   };
   window.desktop = {
+    __isBrowserMock: true,
     projectList: async () => ({ currentId, projects }),
     projectCurrent: async () => projects.find((p) => p.id === currentId) ?? null,
     projectOpen: async ({ projectId }) => {
@@ -56,6 +57,20 @@ export function installBrowserMock() {
     },
     pipelineCancel: async () => true,
     materialTags: async () => ({ ok: true, episodes: [], totalPoints: 0 }),
+    getAiPoints: async () => [],
+    setAiPoints: async () => true,
+    perfList: async () => {
+      // 走查钩子:sessionStorage.abMockRows 可注入实验回流行(reload 后仍生效)
+      let rows = [];
+      try {
+        rows = JSON.parse(window.sessionStorage.getItem('abMockRows') || '[]');
+      } catch {
+        rows = [];
+      }
+      return { ok: true, platform: 'browser-mock', importedAt: '', rows: Array.isArray(rows) ? rows : [] };
+    },
+    perfImport: async () => ({ ok: false, reason: '预览模式不支持导入', rows: [] }),
+    llmUsageSummary: async () => ({ ok: true, hasData: false, project: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 }, total: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 } }),
     loadState: async () => null,
     saveState: async () => true,
     appInfo: async () => ({ sampleDir: '', sampleReady: false, version: 'browser-mock' }),

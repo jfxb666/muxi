@@ -9,8 +9,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
-// 浏览器预览专用桌面桥 mock（Electron 内 window.desktop 已存在时自动让位）
+// 浏览器预览专用桌面桥 mock：必须在任何页面模块求值前装好（bridge.ts 的 desktop 是模块级快照）
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
+installBrowserMock();
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useTaskStore } from '../stores/task.store';
@@ -299,12 +300,6 @@ export default function StartPage() {
   const [batchRunning, setBatchRunning] = useState(false);
   const openOnboarding = useOnboardingStore((s) => s.open);
   const onboardingDone = useOnboardingDone();
-
-  // 浏览器预览（无 Electron 主进程）注入 mock 桥，仅补齐批量工厂联调所需方法；
-  // Electron 桌面端 window.desktop 已存在时 mock 自动让位。
-  useEffect(() => {
-    installBrowserMock();
-  }, []);
 
   const refresh = useCallback(async () => {
     if (!desktop?.projectList) {
