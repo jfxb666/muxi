@@ -5,6 +5,7 @@ import { useOneclickStore } from '../../stores/oneclick.store';
 import { pushToast } from '../ui/toast';
 import { composeSelectionToSpec, stageFromProgress } from '../../utils/oneclick-compose';
 import { preRunConfigPatch } from '../../utils/oneclick-estimate';
+import { comboTier, tierMeta, tierCounts } from '../../utils/hook-tiers';
 import { ENUM_LABEL, pipelineStepPlain, plainJargon, splitErrorCode } from '../settings/plain-copy';
 import { useProjectConfig } from '../settings/project-config';
 import { PipelineProgress } from '../ui/pipeline-progress';
@@ -118,8 +119,37 @@ export function GenerateBar(): JSX.Element {
       : '';
   const errorPlain = runResult?.error ? splitErrorCode(runResult.error) : null;
 
+  // W2.4 本批摘要:勾选组合的条数/总时长/预计转码时间/梯队分布
+  const combos = estimate?.combos ?? [];
+  const picked = combos.filter((item) => selection.includes(item.no));
+  const totalMs = picked.reduce((sum, item) => sum + (item.endMs - item.startMs), 0);
+  const totalMin = totalMs / 60_000;
+  // 预计转码:经验值约 0.6×实时时长(软编码 + 硬件差异大,只做量级提示)
+  const encodeMin = Math.max(1, Math.round(totalMin * 0.6));
+  const counts = tierCounts(picked.map((item) => ({ tier: comboTier(item) })));
+
   return (
     <div data-testid="generate-bar" className="flex flex-col gap-tight u-glass rounded-xl p-base">
+      {!busy && picked.length > 0 ? (
+        <div
+          data-testid="batch-summary"
+          className="flex flex-wrap items-center gap-x-snug gap-y-micro rounded-md border border-border-subtle/60 bg-surface-base px-snug py-tight text-micro text-text-secondary"
+        >
+          <span className="u-num font-medium text-text-primary">{picked.length}</span> 条 ·
+          总时长 <span className="u-num font-medium text-text-primary">{Math.round(totalMin)} 分钟</span> ·
+          预计转码约 <span className="u-num">{encodeMin} 分钟</span>
+          <span className="inline-flex items-center gap-micro">
+            {(['surge', 'steady', 'probe'] as const).map((tier) => (
+              <span
+                key={tier}
+                className={`rounded-sm border px-micro py-[1px] font-semibold ${tierMeta(tier).className}`}
+              >
+                {tierMeta(tier).label} {counts[tier]}
+              </span>
+            ))}
+          </span>
+        </div>
+      ) : null}
       {busy ? (
         <>
           <PipelineProgress

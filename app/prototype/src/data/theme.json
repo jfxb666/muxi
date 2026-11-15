@@ -138,7 +138,7 @@
       "border-control": "hsl(20 10% 54%)",
       "progress-track": "hsl(20 10% 46%)",
       "status-success": "hsl(142 60% 45%)",
-      "status-warning": "hsl(38 92% 50%)",
+      "status-warning": "hsl(28 92% 58%)",
       "status-error": "hsl(0 72% 72%)",
       "error-solid": "hsl(0 72% 46%)",
       "focus-ring": "hsl(38 92% 50%)",

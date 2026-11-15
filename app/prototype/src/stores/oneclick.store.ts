@@ -97,8 +97,8 @@ export type OneclickRunPhase = 'idle' | 'running' | 'done' | 'error';
 
 /** v5:成片网格结尾类型筛选 */
 export type ComposeFilter = 'all' | 'hook' | 'original';
-/** v5:成片网格四种排序 */
-export type ComposeSort = 'default' | 'duration-desc' | 'episode-asc' | 'episode-desc';
+/** v5:成片网格四种排序;W2.4 增梯队排序(冲量优先) */
+export type ComposeSort = 'default' | 'duration-desc' | 'episode-asc' | 'episode-desc' | 'tier';
 /** v5:快捷键命令(页面捕获层 emit → 时间轴组件消费) */
 export type ShortcutCmdKind = 'none' | 'add-highlight' | 'add-hook' | 'delete-point';
 /** v5:成片网格撤销条目(移除所选 / 拖拽排序的前一状态) */

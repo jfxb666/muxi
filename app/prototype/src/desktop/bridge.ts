@@ -491,6 +491,11 @@ export interface ComboItem {
   openType: string;
   endType: string;
   narration?: string;
+  /** W2.4 三梯队:结尾/开头钩子强度分 0-100(组合器透传,缺省未评定) */
+  endHookScore?: number;
+  startHookScore?: number;
+  /** W2.5 悬念卡点结尾:结尾卡点类型(hook=悬念点收尾;highlight_fallback=原片收尾) */
+  endingHook?: string;
 }
 
 export interface ComboEstimate {

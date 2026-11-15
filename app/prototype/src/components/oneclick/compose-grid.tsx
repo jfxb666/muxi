@@ -15,6 +15,7 @@ import {
   type ComposeSort,
 } from '../../stores/oneclick.store';
 import { smartPick } from '../../utils/smart-pick';
+import { comboTier, tierMeta, TIER_ORDER } from '../../utils/hook-tiers';
 import { EmptyState } from '../ui/empty-state';
 
 /** ms → m:ss(组合时长展示) */
@@ -49,10 +50,12 @@ const SORTS: { value: ComposeSort; label: string }[] = [
   { value: 'duration-desc', label: '时长降序' },
   { value: 'episode-asc', label: '起始集升序' },
   { value: 'episode-desc', label: '起始集降序' },
+  { value: 'tier', label: '梯队(冲量优先)' },
 ];
 
 function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
-  // openType 恒为 'highlight',不再重复展示;只保留结尾类型差异
+  // openType 恒为 'highlight',不再重复展示;保留结尾类型差异 + W2.4 梯队徽章
+  const meta = tierMeta(comboTier(item));
   return (
     <div className="flex flex-wrap gap-micro">
       <span
@@ -63,6 +66,9 @@ function ComboBadges({ item }: { item: ComboItem }): JSX.Element {
         }
       >
         {item.endType === 'hook' ? '钩子结尾' : '原片结尾'}
+      </span>
+      <span className={`rounded-sm border px-micro py-micro text-micro font-semibold ${meta.className}`}>
+        {meta.label}
       </span>
     </div>
   );
@@ -135,6 +141,11 @@ export function ComposeGrid(): JSX.Element | null {
       list = [...list].sort((a, b) => a.startEpisode - b.startEpisode || a.startMs - b.startMs);
     } else if (composeSort === 'episode-desc') {
       list = [...list].sort((a, b) => b.startEpisode - a.startEpisode || a.startMs - b.startMs);
+    } else if (composeSort === 'tier') {
+      // W2.4:梯队升序(冲量→稳健→测试),同梯队保持序号稳定
+      list = [...list].sort(
+        (a, b) => TIER_ORDER[comboTier(a)] - TIER_ORDER[comboTier(b)] || a.no - b.no,
+      );
     }
     if (composeOrder.length > 0) {
       const rank = new Map(composeOrder.map((no, index) => [no, index]));
@@ -251,7 +262,10 @@ export function ComposeGrid(): JSX.Element | null {
     if (view.filter === 'all' || view.filter === 'hook' || view.filter === 'original') {
       setComposeFilter(view.filter);
     }
-    if (view.sort === 'default' || view.sort === 'duration-desc' || view.sort === 'episode-asc' || view.sort === 'episode-desc') {
+    if (
+      view.sort === 'default' || view.sort === 'duration-desc' || view.sort === 'episode-asc'
+      || view.sort === 'episode-desc' || view.sort === 'tier'
+    ) {
       setComposeSort(view.sort);
     }
     if (Array.isArray(view.order)) setComposeOrder(view.order.map(Number).filter((no) => Number.isFinite(no)));
