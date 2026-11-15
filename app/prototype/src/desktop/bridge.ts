@@ -471,6 +471,10 @@ export interface AiPoint {
   /** W2.3:点在成片里的担当(用户快捷标记);空 = 未指定 */
   role_use?: 'opening' | 'ending' | '';
   source?: 'ai' | 'manual';
+  /** W5.2 评分模型数据化:题材×钩子类型权重(0.1~1.6);未选题材/旧产物无此键 */
+  hook_weight?: number;
+  /** W5.2 加权分 = 规则分 × hook_weight,钳位 0-100;llm_hooks 分析收尾烘焙落盘 */
+  hook_score_weighted?: number;
 }
 
 export interface AiAnalyzeResult {
@@ -494,6 +498,9 @@ export interface ComboItem {
   /** W2.4 三梯队:结尾/开头钩子强度分 0-100(组合器透传,缺省未评定) */
   endHookScore?: number;
   startHookScore?: number;
+  /** W5.2 评分模型数据化:结尾钩子加权分(规则分×题材钩子权重,0-100);
+   *  旧产物/未选题材时组合器回退为规则分,消费端无需判空分支 */
+  endHookScoreWeighted?: number;
   /** W2.5 悬念卡点结尾:结尾卡点类型(hook=悬念点收尾;highlight_fallback=原片收尾) */
   endingHook?: string;
   /** W2.6 黄金 3 秒重剪:开头已前置到钩子点起剪(前 3 秒冲突画面+标题) */

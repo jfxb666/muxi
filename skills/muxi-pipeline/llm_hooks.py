@@ -45,6 +45,15 @@ FALLBACK_CONFIG = {
     "language": "auto",
 }
 
+# W5.2 评分模型数据化:分析收尾从最新回流拟合「题材×钩子类型」权重并烘焙加权分。
+try:
+    from weight_model import apply_weight_model
+except ImportError:  # 打包态/脚本直跑兜底:同目录加入 path 再试
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
+    from weight_model import apply_weight_model
+
 HIGHLIGHT_WORDS = (
     "竟然", "居然", "原来", "真相", "身份", "总裁", "董事长", "打脸", "不可能",
     "凭什么", "开除", "收购", "破产", "跪", "道歉", "揭穿", "反转", "后悔",
@@ -436,6 +445,23 @@ def rule_candidates(rows: list[dict], cfg: dict) -> list[dict]:
 def write_outputs(work: Path, points: list[dict], cfg: dict, status: dict, prompt_hash: str,
                   usage: dict | None = None) -> None:
     provider = "%s/%s" % (cfg.get("llmProvider", "api"), cfg.get("llmModel") or "rule")
+    # W5.2 评分模型数据化:落盘前从最新回流拟合「题材×钩子类型」权重并烘焙
+    # hook_weight / hook_score_weighted 进钩子点;拟合摘要随 ai_status.json 如实记录。
+    # genre 未指定/拟合异常 → 不加权(旧产物形状零影响),产线不因权重失败中断。
+    try:
+        weight_table = apply_weight_model(work, cfg, points)
+    except Exception as exc:  # 权重是增强项,失败只记录不阻断
+        weight_table = None
+        status = {**status, "warnings": list(status.get("warnings") or [])
+                  + ["权重拟合失败(不影响评分): %s" % str(exc)[:120]]}
+    if weight_table is not None:
+        status = {**status, "weights": {
+            "key": weight_table["key"],
+            "genre": weight_table["genre"],
+            "samples": weight_table["samples"],
+            "fitted": True,
+            "weights": weight_table["weights"],
+        }}
     with open(work / "ai_highlight.json", "w", encoding="utf-8") as fp:
         json.dump({"provider_id": provider, "prompt_hash": prompt_hash, "points": points},
                   fp, ensure_ascii=False, indent=2)

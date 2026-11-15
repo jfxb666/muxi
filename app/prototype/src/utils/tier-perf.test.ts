@@ -96,3 +96,34 @@ test('rankPointsWithPerf:高光点不参与梯队排序', () => {
   const ranked = rankPointsWithPerf([hl], rows);
   assert.equal(ranked.length, 0);
 });
+
+// ── W5.2 评分模型数据化:加权分(hook_score_weighted)优先于规则分 ─────────
+
+test('rankPointsWithPerf:带加权分 → 以加权分为底,再按回流浮动', () => {
+  const rows = [row({ name: 'E01_雨夜追凶', spend: 5000, ctr: 4.5, conversions: 30 })];
+  // 规则分 60(稳健),模型加权后 84(冲量线附近);高 CTR 回流再上推
+  const weighted = point({ point_id: 'w', description: 'E01_雨夜追凶', hook_score: 60, hook_score_weighted: 84 });
+  const ranked = rankPointsWithPerf([weighted], rows);
+  assert.equal(ranked[0].ruleScore, 60);
+  assert.ok(ranked[0].tierScore > 84, `期望在加权分 84 之上浮动,实际 ${ranked[0].tierScore}`);
+  assert.equal(ranked[0].tier, 'surge');
+});
+
+test('rankPointsWithPerf:无回流时直接用加权分归档(评分=规则分×权重)', () => {
+  // 规则分 70 稳健,低权重钩子类型加权后 42 → 测试档
+  const p = point({ description: '无匹配', hook_score: 70, hook_score_weighted: 42 });
+  assert.equal(tierOfScoreWithPerf(p, []), 'probe');
+  assert.equal(tierOfScoreWithPerf(p, null), 'probe');
+});
+
+test('rankPointsWithPerf:无加权分 → 回退规则分(旧产物/未选题材零影响)', () => {
+  const p = point({ description: '无匹配', hook_score: 70 });
+  assert.equal(tierOfScoreWithPerf(p, []), 'steady');
+});
+
+test('rankPointsWithPerf:加权分越界收敛 0-100,非法回退规则分', () => {
+  const over = point({ description: '无匹配', hook_score: 60, hook_score_weighted: 150 });
+  assert.equal(tierOfScoreWithPerf(over, []), 'surge'); // 150 → 100
+  const bad = point({ description: '无匹配', hook_score: 70, hook_score_weighted: Number.NaN });
+  assert.equal(tierOfScoreWithPerf(bad, []), 'steady'); // NaN → 规则分 70
+});

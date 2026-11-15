@@ -115,7 +115,7 @@ def load_points(work: Path) -> list[dict]:
         if not isinstance(p, dict):
             continue
         try:
-            out.append({
+            item = {
                 "point_id": str(p.get("point_id") or ""),
                 "episode": int(p.get("episode") or 0),
                 "start_ms": float(p.get("start_ms") or 0),
@@ -130,7 +130,16 @@ def load_points(work: Path) -> list[dict]:
                 "end_point_reason": str(p.get("end_point_reason") or ""),
                 "hook_type": str(p.get("hook_type") or ""),
                 "hook_score": _hook_score_100(p.get("hook_score"), p.get("score")),
-            })
+            }
+            # W5.2 评分模型数据化:llm_hooks 烘焙的加权分随点透传(组合/梯队真实数据源);
+            # 旧产物无此键 → 不落 key,保持旧行为
+            weighted = p.get("hook_score_weighted")
+            if isinstance(weighted, (int, float)):
+                item["hook_score_weighted"] = float(weighted)
+            weight = p.get("hook_weight")
+            if isinstance(weight, (int, float)):
+                item["hook_weight"] = float(weight)
+            out.append(item)
         except (TypeError, ValueError):
             continue
     return [p for p in out if p["end_ms"] > p["start_ms"] >= 0]
@@ -399,6 +408,12 @@ def build_combos(cfg: dict, points: list[dict], genre: str | None = None) -> dic
                     s_hp = start.get("hook_score")
                     if s_hp is not None:
                         combo["startHookScore"] = s_hp
+                    # W5.2 评分模型数据化:加权分(规则分×题材钩子权重)优先透传,
+                    # 缺失(旧产物/未选题材)回退规则分,消费端永远有可用分
+                    if end.get("hook_score_weighted") is not None:
+                        combo["endHookScoreWeighted"] = end["hook_score_weighted"]
+                    elif end.get("hook_score") is not None:
+                        combo["endHookScoreWeighted"] = end["hook_score"]
                     # W2.5 卡点结尾:未解决冲突止点 → 结尾提到钩子起点前 1.5s
                     if _is_cliffhanger(end):
                         clip = _cliffhanger_end(end)

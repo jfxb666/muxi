@@ -33,7 +33,18 @@ export function tierOfScoreWithPerf(
   rows: ReadonlyArray<PerfRowLike> | null | undefined,
   options: TierPerfOptions = {},
 ): HookTier {
-  return rankPointsWithPerf(point ? [point] : [], rows, options)[0]?.tier ?? tierOfScore(point?.hook_score);
+  return rankPointsWithPerf(point ? [point] : [], rows, options)[0]?.tier ?? tierOfScore(baseScoreOf(point));
+}
+
+/** W5.2 基础分:优先取模型烘焙的加权分(规则分×题材钩子权重),缺省回退规则分 */
+function baseScoreOf(point: AiPoint | null | undefined): number {
+  if (!point) return 0;
+  if (typeof point.hook_score_weighted === 'number' && Number.isFinite(point.hook_score_weighted)) {
+    return Math.max(0, Math.min(100, point.hook_score_weighted));
+  }
+  return typeof point.hook_score === 'number' && Number.isFinite(point.hook_score)
+    ? Math.max(0, Math.min(100, point.hook_score))
+    : 0;
 }
 
 /** 点列表 → 排序条目(含回流列与最终梯队;高光点不参与;不改入参) */
@@ -51,8 +62,8 @@ export function rankPointsWithPerf<P extends AiPoint>(
       : 0;
     const perf = perfForPoint(point, rows);
     const tierScore = enabled && perf
-      ? perfWeightedTierScore(ruleScore, perf, perf.spend)
-      : ruleScore;
+      ? perfWeightedTierScore(baseScoreOf(point), perf, perf.spend)
+      : baseScoreOf(point);
     out.push({ point, ruleScore, tierScore, tier: tierOfScore(tierScore), perf });
   }
   return out;
