@@ -1,31 +1,52 @@
 /**
- * 项目库（PRD 5.5）：唯一的主入口。
- * - 一部剧一个工程，列表一行一条：这部剧是什么 / 到哪一步 / 能不能进去；
- * - 封面退回成静态缩略块，不再逐卡解码首帧（避免 N 次 IPC 与 N 个视频解码器）；
- * - 新建 = 选素材目录 → projectCreate；打开 = projectOpen 成功后才写状态（见 openProjectToWorkspace）。
+ * 项目库（PRD 5.5 / W1.3 E1）：唯一的主入口。
+ * - 一部剧一个工程，列表一行一条：封面缩略 + 剧名 + 四节点迷你进度 + 数据摘要 + 语境化按钮；
+ * - 行状态与按钮由 deriveProjectRowStatus 纯函数推导（与产线状态带同一套节点语义）；
+ * - 空态压缩为工具条 + 折叠三步引导（仅首启未完成时展开）；
+ * - 新建 = 选素材目录 → projectCreate；打开 = projectOpen 成功后才写状态。
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, FolderOpen, Layers, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useTaskStore } from '../stores/task.store';
 import { pushToast } from '../components/ui/toast';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
+import {
+  deriveProjectRowStatus,
+  type ProjectRowAction,
+  type ProjectRowStatus,
+} from '../utils/project-row-status';
 
-const STAGE_LABEL: Record<number, string> = { 1: '素材', 2: '打点', 3: '成片' };
-const STAGE_TONE: Record<number, string> = {
-  1: 'text-text-secondary',
-  2: 'text-brand-primary',
-  3: 'text-status-success',
+const NODE_LABEL: Record<ProjectRowStatus['nodes'][number]['key'], string> = {
+  import: '素材',
+  analyze: '分析',
+  mark: '打点',
+  compose: '成片',
+};
+
+/** 与 PipelineBanner 同一语义的配色；行内空间小，只渲染状态点 + tooltip */
+const NODE_DOT: Record<ProjectRowStatus['nodes'][number]['state'], string> = {
+  done: 'border-status-success/50 bg-status-success',
+  active: 'border-brand-primary/60 bg-brand-primary',
+  blocked: 'border-border-strong bg-surface-base',
+};
+
+/** 语境化按钮的视觉分级：主行动用实心，次行动用描边 */
+const ACTION_TONE: Record<ProjectRowAction, string> = {
+  analyze: 'ui-btn--primary',
+  queue: 'ui-btn--secondary',
+  continue: 'ui-btn--secondary',
+  export: 'ui-btn--primary',
 };
 
 const canvasText = (project: ProjectSummary) =>
   project.canvas ? `${project.canvas.width}×${project.canvas.height}` : '画布未探测';
 
 const openedText = (project: ProjectSummary) =>
-  project.lastOpenedAt ? `上次打开 ${project.lastOpenedAt.slice(0, 10)}` : '还没打开过';
+  project.lastOpenedAt ? `最后打开 ${project.lastOpenedAt.slice(0, 10)}` : '还没打开过';
 
 /**
  * 封面取图：每个素材目录只解析一次（缓存 '' 表示取不到）。
@@ -62,7 +83,8 @@ function ProjectThumb({ project }: { project: ProjectSummary }) {
       let resolved = '';
       try {
         const api = desktop;
-        const listed = await api?.listEpisodes?.(project.sourceDir);
+        // adopt:false —— 封面探测只读，不把该目录采纳为当前片尾库目录
+        const listed = await api?.listEpisodes?.(project.sourceDir, { adopt: false });
         if (listed?.ok && listed.episodes.length > 0) {
           const media = await api?.mediaUrl(listed.episodes[0].path);
           if (media?.ok && media.url) resolved = media.url;
@@ -105,7 +127,8 @@ function ProjectThumb({ project }: { project: ProjectSummary }) {
 }
 
 const openProjectToWorkspace = async (
-  project: ProjectSummary
+  project: ProjectSummary,
+  targetStage?: OneclickStage
 ): Promise<{ ok: boolean; error?: string }> => {
   const opened = await desktop?.projectOpen({ projectId: project.id });
   // 打开失败必须停在这里：以前吞掉结果继续写状态，工作台显示的是"上一次的工程"
@@ -117,47 +140,56 @@ const openProjectToWorkspace = async (
   // 只应用一次：先进工作台，再由页面按 store 状态渲染，避免外壳与页面各推一次来回跳阶段
   navigateTo('oneclick');
   store.loadProject(target.sourceDir, target.title);
-  const stage = Math.min(3, Math.max(1, Number(target.stage) || 1)) as OneclickStage;
+  const stage = Math.min(
+    3,
+    Math.max(1, Number(targetStage ?? target.stage) || 1)
+  ) as OneclickStage;
   store.setStage(stage);
   return { ok: true };
 };
 
-/**
- * 项目行状态徽标（P7 批量导入配套）：待分析 / 排队 / 分析中 / 可打开。
- * 数据只认真实状态：工程 stage ≥2 即「已分析」；分析任务在 task.store 里 running 才显示排队/分析中。
- */
-function ProjectStatusBadge({ project }: { project: ProjectSummary }) {
+/** 分析任务按工程标题归属：material-grid 启动任务时 label 记剧名（W1.3 起约定） */
+const useProjectAnalyzing = (project: ProjectSummary): ProjectRowStatus => {
   const tasks = useTaskStore((s) => s.tasks);
-  const analysisTask = tasks.find(
-    (task) => task.kind === 'analysis' && task.status === 'running' && task.label === project.title,
+  const analysisRunning = tasks.some(
+    (task) => task.kind === 'analysis' && task.status === 'running' && task.label === project.title
   );
-  if (analysisTask) {
-    const queued = analysisTask.phase === 'queued' || analysisTask.percent === 0;
-    return (
-      <span
-        data-testid={`project-badge-${queued ? 'queued' : 'running'}`}
-        className="inline-flex shrink-0 items-center gap-micro rounded-full border border-brand-primary/40 bg-brand-primary/10 px-micro py-[1px] text-micro font-medium text-brand-primary"
-      >
-        {queued ? '排队中' : '分析中'}
-      </span>
-    );
-  }
-  if (Number(project.stage) >= 2) {
-    return (
-      <span
-        data-testid="project-badge-ready"
-        className="inline-flex shrink-0 items-center rounded-full border border-status-success/40 bg-status-success/10 px-micro py-[1px] text-micro font-medium text-status-success"
-      >
-        可打开
-      </span>
-    );
-  }
+  return deriveProjectRowStatus({
+    stage: Number(project.stage) || 1,
+    analysisRunning,
+  });
+};
+
+/** 行内迷你四节点：素材→分析→打点→成片，状态点即可判读，悬停出全名 */
+function ProjectMiniPipeline({ status }: { status: ProjectRowStatus }) {
   return (
     <span
-      data-testid="project-badge-pending"
-      className="inline-flex shrink-0 items-center rounded-full border border-border-subtle bg-surface-base px-micro py-[1px] text-micro text-text-muted"
+      className="flex items-center gap-micro"
+      role="img"
+      aria-label={`产线进度：${status.nodes
+        .map((node) => `${NODE_LABEL[node.key]}${
+          node.state === 'done' ? '完成' : node.state === 'active' ? '进行中' : '未开始'
+        }`)
+        .join('，')}`}
+      data-testid="project-mini-pipeline"
     >
-      待分析
+      {status.nodes.map((node, index) => (
+        <span key={node.key} className="flex items-center gap-micro">
+          {index > 0 ? (
+            <span aria-hidden="true" className="h-px w-3 bg-border-subtle" />
+          ) : null}
+          <span
+            data-node={node.key}
+            data-state={node.state}
+            title={`${NODE_LABEL[node.key]}${
+              node.state === 'done' ? ' · 已完成' : node.state === 'active' ? ' · 进行中' : ' · 未开始'
+            }`}
+            className={`h-2 w-2 rounded-full border ${NODE_DOT[node.state]} ${
+              node.state === 'active' ? 'u-breath' : ''
+            }`}
+          />
+        </span>
+      ))}
     </span>
   );
 }
@@ -175,12 +207,90 @@ function SkeletonRow() {
   );
 }
 
+/** 折叠三步引导：首启未完成默认展开，看过即收起，点标题可再展开 */
+function CollapsibleGuide({ defaultOpen }: { defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const steps: [string, string][] = [
+    ['选素材目录', '一部剧一个文件夹，新建后得到独立工作目录'],
+    ['一键分析', '探测、字幕识别、AI 高光一次跑完，进度在任务中心可见'],
+    ['出片', '打点确认后勾选组合，一键导出剪映草稿'],
+  ];
+  return (
+    <section
+      className="u-glass overflow-hidden rounded-xl"
+      aria-label="三步上手引导"
+      data-testid="start-guide"
+      data-open={open}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-snug px-base py-snug text-left u-focus"
+      >
+        <span className="flex items-center gap-snug text-body-sm font-medium text-text-secondary">
+          三步上手：选目录 → 分析 → 出片
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className={`h-4 w-4 shrink-0 text-text-muted transition-transform duration-200 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {open ? (
+        <ol className="flex flex-col gap-tight px-base pb-base">
+          {steps.map(([title, desc], index) => (
+            <li key={title} className="flex items-start gap-snug">
+              <span
+                aria-hidden="true"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-primary/40 bg-brand-primary/10 text-micro font-semibold text-brand-primary"
+              >
+                {index + 1}
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-body-sm font-medium text-text-primary">{title}</span>
+                <span className="text-caption text-text-muted">{desc}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  );
+}
+
+/** 首启判定：桌面壳读持久化 onboarding 标记，浏览器预览退回 localStorage */
+const useOnboardingDone = (): boolean | null => {
+  const [done, setDone] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        if (desktop?.loadState) {
+          const saved = (await desktop.loadState('onboarding')) as { done?: boolean } | null;
+          if (alive) setDone(Boolean(saved?.done));
+        } else {
+          if (alive) setDone(window.localStorage.getItem('muxi.onboarding.done') === '1');
+        }
+      } catch {
+        if (alive) setDone(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return done;
+};
+
 export default function StartPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'create' | 'refresh' | 'batch' | ''>('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
   const openOnboarding = useOnboardingStore((s) => s.open);
+  const onboardingDone = useOnboardingDone();
 
   const refresh = useCallback(async () => {
     if (!desktop?.projectList) {
@@ -226,14 +336,26 @@ export default function StartPage() {
     }
   };
 
-  const resume = async (project: ProjectSummary) => {
-    const opened = await openProjectToWorkspace(project);
-    if (!opened.ok) pushToast(opened.error || '打开工程失败', 'error');
+  /** 语境化按钮统一入口：先开工程到目标阶段，分析动作再触发工作台的分析闭环 */
+  const runRowAction = async (project: ProjectSummary, status: ProjectRowStatus) => {
+    const opened = await openProjectToWorkspace(project, status.targetStage);
+    if (!opened.ok) {
+      pushToast(opened.error || '打开工程失败', 'error');
+      return;
+    }
+    if (status.action === 'analyze') {
+      // 等 MaterialGrid 挂上 muxi:analyze 监听后再触发（与任务中心重试同一节奏）
+      window.setTimeout(() => window.dispatchEvent(new Event('muxi:analyze')), 50);
+    }
+    if (status.action === 'queue') {
+      // 查看队列：进工作台后打开任务中心抽屉
+      window.setTimeout(() => window.dispatchEvent(new Event('muxi:open-tasks')), 50);
+    }
   };
 
   /**
    * 批量导入（P7/P8）：一次选多个素材目录 → 逐个 projectCreate → 全部注册后回列表。
-   * 不自动进工作台；分析任务由主进程队列按并发度排队，列表徽标显示各自状态。
+   * 不自动进工作台；分析任务由主进程队列按并发度排队，列表节点显示各自状态。
    */
   const batchImport = async () => {
     if (!desktop?.pickDirectory || !desktop.projectCreate) {
@@ -306,6 +428,7 @@ export default function StartPage() {
               </p>
             </div>
           </div>
+          {/* 工具条：空态也不消失，入口永远在首屏 */}
           <div className="flex items-center gap-tight">
             <button
               type="button"
@@ -325,13 +448,13 @@ export default function StartPage() {
               className="ui-btn ui-btn--ghost ui-btn--md u-focus"
               title="一次选择多个素材目录，逐个建立工程；分析任务按本机并发配置排队"
             >
-              {busy === 'batch' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-              {busy === 'batch' ? '导入中…' : '批量导入'}
+              批量导入
             </button>
             <button
               type="button"
               onClick={() => void createProject()}
               disabled={busy === 'create'}
+              data-testid="create-project"
               className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
             >
               {busy === 'create' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -350,93 +473,50 @@ export default function StartPage() {
             <SkeletonRow />
           </section>
         ) : projects.length === 0 ? (
-          <section
-            className="u-glass flex min-h-[calc(100vh-240px)] flex-col items-center justify-center gap-snug rounded-xl py-section-y text-center"
-            aria-label="空工程库"
-          >
-            <span
-              aria-hidden="true"
-              className="u-hero-badge flex h-24 w-24 items-center justify-center rounded-3xl"
+          <>
+            <CollapsibleGuide defaultOpen={onboardingDone === false} />
+            <section
+              className="u-glass flex min-h-[280px] flex-col items-center justify-center gap-snug rounded-xl py-loose text-center"
+              aria-label="空工程库"
             >
-              <FolderOpen className="h-11 w-11 text-brand-primary" />
-            </span>
-            <h2 className="mt-tight text-title font-bold tracking-tight text-text-primary">
-              从一部剧开始
-            </h2>
-            <p className="max-w-[48ch] text-body-sm leading-relaxed text-text-secondary">
-              选一个整季素材目录就能开工。新建后会得到一个独立工作目录；
-              同一部剧再次打开会复用同一个工程，不会重复占空间。
-            </p>
-            <div className="mt-snug flex flex-wrap items-center justify-center gap-base">
-              <button
-                type="button"
-                onClick={() => void createProject()}
-                className="ui-btn ui-btn--primary ui-btn--lg u-press u-focus"
-              >
-                <Plus className="h-4 w-4" />
-                选择素材目录
-              </button>
-              {appInfo?.sampleReady && appInfo.sampleDir ? (
+              <h2 className="text-h3 font-bold tracking-tight text-text-primary">还没有工程</h2>
+              <p className="max-w-[48ch] text-body-sm leading-relaxed text-text-secondary">
+                选一个整季素材目录就能开工；同一部剧再次打开会复用同一个工程，不会重复占空间。
+              </p>
+              <div className="mt-tight flex flex-wrap items-center justify-center gap-base">
                 <button
                   type="button"
-                  onClick={() => void openSample()}
-                  className="text-body-sm font-medium text-text-secondary underline-offset-4 hover:text-text-primary hover:underline u-focus"
+                  onClick={() => void createProject()}
+                  className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
                 >
-                  或先打开示例工程试一遍
+                  <Plus className="h-4 w-4" />
+                  选择素材目录
                 </button>
-              ) : null}
-            </div>
-            <div className="mt-loose flex items-center gap-loose text-micro text-text-muted" aria-hidden="true">
-              <span className="flex items-center gap-micro"><span className="h-1.5 w-1.5 rounded-full bg-brand-primary" />素材导入</span>
-              <span className="h-px w-8 bg-border-subtle" />
-              <span className="flex items-center gap-micro"><span className="h-1.5 w-1.5 rounded-full bg-type-hook" />AI 打点</span>
-              <span className="h-px w-8 bg-border-subtle" />
-              <span className="flex items-center gap-micro"><span className="h-1.5 w-1.5 rounded-full bg-status-success" />剪映草稿</span>
-            </div>
-          </section>
+                {appInfo?.sampleReady && appInfo.sampleDir ? (
+                  <button
+                    type="button"
+                    onClick={() => void openSample()}
+                    className="text-body-sm font-medium text-text-secondary underline-offset-4 hover:text-text-primary hover:underline u-focus"
+                  >
+                    或先打开示例工程试一遍
+                  </button>
+                ) : null}
+              </div>
+            </section>
+          </>
         ) : (
           <section
             className="u-glass flex flex-col overflow-hidden rounded-xl"
             aria-label="工程列表"
           >
-            {projects.map((project, index) => {
-              const stage = Math.min(3, Math.max(1, Number(project.stage) || 1));
-              return (
-                <button
-                  key={project.id}
-                  type="button"
-                  onClick={() => void resume(project)}
-                  title={`${project.title}\n${project.sourceDir}`}
-                  className={`u-project-row group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-base px-base py-snug text-left focus-visible:bg-surface-base focus-visible:outline-none u-focus ${
-                    index > 0 ? 'border-t border-border-subtle/70' : ''
-                  }`}
-                >
-                  <ProjectThumb project={project} />
-                  <span className="flex min-w-0 flex-col gap-micro">
-                    <span className="flex items-center gap-snug">
-                      <span className="truncate text-h3 font-semibold text-text-primary">{project.title}</span>
-                      <ProjectStatusBadge project={project} />
-                    </span>
-                    <span className="flex flex-wrap items-center gap-tight text-body-sm text-text-secondary">
-                      <span className="u-num">{canvasText(project)}</span>
-                      <span aria-hidden="true" className="text-text-muted">
-                        ·
-                      </span>
-                      <span className="u-num">{openedText(project)}</span>
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-snug">
-                    <span className={`text-body-sm font-medium ${STAGE_TONE[stage]}`}>
-                      {STAGE_LABEL[stage]}
-                    </span>
-                    <ChevronRight
-                      className="h-4 w-4 text-text-muted u-t-hover group-hover:translate-x-0.5 group-hover:text-brand-primary"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </button>
-              );
-            })}
+            {projects.map((project, index) => (
+              <ProjectRow
+                key={project.id}
+                project={project}
+                first={index === 0}
+                onAction={runRowAction}
+              />
+            ))}
           </section>
         )}
 
@@ -451,6 +531,89 @@ export default function StartPage() {
           </button>
         </p>
       </main>
+    </div>
+  );
+}
+
+/** 单行工程：封面 + 标题/摘要 + 迷你产线 + 语境化按钮；整行可点进入，按钮阻止冒泡 */
+function ProjectRow({
+  project,
+  first,
+  onAction,
+}: {
+  project: ProjectSummary;
+  first: boolean;
+  onAction: (project: ProjectSummary, status: ProjectRowStatus) => void;
+}) {
+  const status = useProjectAnalyzing(project);
+  const [acting, setActing] = useState(false);
+  const primary = status.action !== 'queue';
+
+  const handleAction = async () => {
+    if (acting) return;
+    setActing(true);
+    try {
+      onAction(project, status);
+    } finally {
+      // 打开工程即跳页；若打开失败，本行按钮应恢复可点
+      setActing(false);
+    }
+  };
+
+  return (
+    <div
+      className={`u-project-row group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-base px-base py-snug ${
+        first ? '' : 'border-t border-border-subtle/70'
+      }`}
+      data-testid="project-row"
+      data-action={status.action}
+    >
+      <ProjectThumb project={project} />
+      <button
+        type="button"
+        onClick={() => onAction(project, status)}
+        title={`${project.title}\n${project.sourceDir}`}
+        className="flex min-w-0 flex-col gap-micro text-left u-focus focus-visible:outline-none"
+      >
+        <span className="flex items-center gap-snug">
+          <span className="truncate text-h3 font-semibold text-text-primary">{project.title}</span>
+          {status.analyzing ? (
+            <span
+              data-testid="project-badge-running"
+              className="inline-flex shrink-0 items-center gap-micro rounded-full border border-brand-primary/40 bg-brand-primary/10 px-micro py-[1px] text-micro font-medium text-brand-primary"
+            >
+              分析中
+            </span>
+          ) : null}
+        </span>
+        <span className="flex flex-wrap items-center gap-tight text-body-sm text-text-secondary">
+          <span className="u-num">{canvasText(project)}</span>
+          <span aria-hidden="true" className="text-text-muted">·</span>
+          <span className="u-num">{openedText(project)}</span>
+        </span>
+      </button>
+      <ProjectMiniPipeline status={status} />
+      <span className="flex shrink-0 items-center gap-snug">
+        <button
+          type="button"
+          onClick={() => void handleAction()}
+          disabled={acting}
+          data-testid={`project-action-${status.action}`}
+          aria-label={`${project.title}：${status.actionLabel}`}
+          className={`ui-btn ${ACTION_TONE[status.action]} ui-btn--md u-press u-focus`}
+        >
+          {acting ? <Loader2 className="h-4 w-4 animate-spin" /> : primary ? <Play className="h-4 w-4" /> : null}
+          {status.actionLabel}
+        </button>
+        <button
+          type="button"
+          onClick={() => onAction(project, status)}
+          aria-label={`打开工程 ${project.title}`}
+          className="flex h-8 w-8 items-center justify-center rounded-sm text-text-muted u-t-hover hover:bg-surface-elevated hover:text-brand-primary u-focus"
+        >
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </span>
     </div>
   );
 }

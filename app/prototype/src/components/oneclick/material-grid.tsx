@@ -161,7 +161,8 @@ export function MaterialGrid() {
     try {
       // 首启闭环:缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 高光识别
       if (desktop.analysisRun && needsSubtitles) {
-        const taskId = useTaskStore.getState().start('analysis', '素材分析');
+        // 任务标签记剧名：项目库行按 label===工程标题 判定「分析中/查看队列」(W1.3)
+        const taskId = useTaskStore.getState().start('analysis', s.projectName || '素材分析');
         const analysis = await desktop.analysisRun();
         if (!analysis.ok) {
           const cancelled = /取消|cancel/i.test(analysis.reason || '');

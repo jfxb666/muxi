@@ -52,6 +52,13 @@ export default function OneclickPage() {
     return () => unsubscribe?.();
   }, [applyProgress]);
 
+  // 项目库「查看队列」入口：从项目库跳转过来后打开任务中心抽屉（W1.3 E1）
+  useEffect(() => {
+    const openTasks = () => setTasksOpen(true);
+    window.addEventListener('muxi:open-tasks', openTasks);
+    return () => window.removeEventListener('muxi:open-tasks', openTasks);
+  }, []);
+
   // 帮助弹层焦点管理(ui-design-brain:焦点圈定+归还焦点):打开即聚焦关闭钮,Tab 锁在弹层内,关闭归还触发处焦点
   const helpPanelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
