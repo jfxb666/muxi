@@ -52,7 +52,7 @@ export function MaterialGrid() {
   React.useEffect(() => {
     let alive = true;
     desktop
-      ?.appInfo()
+      ?.appInfo?.()
       .then((info) => {
         if (alive) setAppInfo(info);
       })
