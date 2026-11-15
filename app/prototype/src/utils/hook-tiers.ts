@@ -68,3 +68,53 @@ export function tierCountsFromPoints(points: readonly AiPoint[]): Record<HookTie
   }
   return out;
 }
+
+// ── W4.4 回流评分接入排序(数据驱动 v1) ─────────────────────────────────
+// 口径:规则分(模型/打点分)为底,平台回流 CTR 做有界浮动;消耗越大越信回流,
+// 无回流数据的素材保持规则分不动(验收口径)。
+
+/** 回流行(bridge.PerfRow 的最窄结构子集,便于纯函数测试) */
+export interface PerfLike {
+  name: string;
+  spend: number;
+  ctr: number;
+  conversions: number;
+}
+
+/** 基准 CTR(%):短剧信息流投放的经验中位;CTR 高于它加分、低于它减分 */
+export const PERF_CTR_BASELINE = 1.5;
+/** CTR 每高出基准 1 倍 → 规则分 ±20 分(有界浮动,不喧宾夺主) */
+export const PERF_CTR_GAIN = 20;
+/** 消耗置信半饱和常数(元):花到 250 元时回流权重 0.5,1000 元≈0.8 */
+export const PERF_SPEND_HALF = 250;
+
+/** CTR 加成:rule + GAIN×(ctr/BASELINE − 1),钳位 0-100;ctr 非法/≤0 → 原分 */
+export function perfLiftedScore(ruleScore: number, ctr: number): number {
+  const base = Number.isFinite(ruleScore) ? ruleScore : 0;
+  const c = Number(ctr);
+  if (!Number.isFinite(c) || c <= 0) return clamp100(base);
+  return clamp100(base + PERF_CTR_GAIN * (c / PERF_CTR_BASELINE - 1));
+}
+
+const clamp100 = (n: number): number => Math.max(0, Math.min(100, n));
+
+/** 消耗置信(0~1):spend/(spend+HALF);无消耗 → 0(完全不信回流) */
+export function perfConfidence(spend: number): number {
+  const s = Number(spend);
+  if (!Number.isFinite(s) || s <= 0) return 0;
+  return s / (s + PERF_SPEND_HALF);
+}
+
+/** 回流加权分 = 置信×CTR 加成分 + (1−置信)×规则分;无回流/无消耗 → 规则分 */
+export function perfWeightedTierScore(
+  ruleScore: number,
+  perf: PerfLike | null | undefined,
+  totalSpend: number,
+): number {
+  const base = Number.isFinite(ruleScore) ? ruleScore : 0;
+  if (!perf || typeof perf.ctr !== 'number') return clamp100(base);
+  const confidence = perfConfidence(totalSpend);
+  if (confidence <= 0) return clamp100(base);
+  const lifted = perfLiftedScore(base, perf.ctr);
+  return clamp100(confidence * lifted + (1 - confidence) * base);
+}

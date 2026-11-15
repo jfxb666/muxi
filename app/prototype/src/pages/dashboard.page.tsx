@@ -1,13 +1,13 @@
 /**
- * 数据驾驶舱（W3.1）：当前工程的钩子资产总览。
+ * 数据驾驶舱（W3.1 → W4.4）：当前工程的钩子资产总览。
  * - 数据源：desktop.getAiPoints()（ai_highlight.json 真实标记点）；浏览器无桥 → 如实空态；
- * - 两块看板：素材梯队看板（三列卡片流）+ 钩子评分分布（SVG 直方图，先图后数）；
+ * - 三块看板：钩子评分分布 + 素材梯队看板（W4.4 起可按平台回流加权浮动）+ 投放回流面板；
  * - 验收口径：3 秒看出本批素材冲量潜力（梯队聚合 + 冲量占比），双主题可读。
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowLeft, Gauge } from 'lucide-react';
-import { desktop, type AiPoint } from '../desktop/bridge';
+import { desktop, type AiPoint, type PerfRow } from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
 import { EmptyState } from '../components/ui/empty-state';
 import { SectionCard } from '../components/settings/help';
@@ -18,6 +18,8 @@ import { histogramOfScores, tierAggregate } from '../utils/dashboard-data';
 
 export default function DashboardPage(): JSX.Element {
   const [points, setPoints] = useState<AiPoint[] | null>(null);
+  const [perfRows, setPerfRows] = useState<PerfRow[] | null>(null);
+  const [perfEnabled, setPerfEnabled] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -45,6 +47,23 @@ export default function DashboardPage(): JSX.Element {
       alive = false;
     };
   }, []);
+
+  const loadPerf = useCallback(async () => {
+    if (!desktop?.perfList) {
+      setPerfRows(null);
+      return;
+    }
+    try {
+      const result = await desktop.perfList();
+      setPerfRows(result?.ok && Array.isArray(result.rows) && result.rows.length > 0 ? result.rows : null);
+    } catch {
+      setPerfRows(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPerf();
+  }, [loadPerf]);
 
   const agg = useMemo(() => tierAggregate(points ?? []), [points]);
   const histogram = useMemo(
@@ -129,16 +148,34 @@ export default function DashboardPage(): JSX.Element {
 
             <SectionCard
               title="素材梯队看板"
-              desc="按 W2.4 梯队口径分三列：冲量(≥75) / 稳健(55-74) / 测试(<55)，同列按强度分从高到低。"
+              desc={
+                perfRows
+                  ? '按 W2.4 梯队口径分三列：冲量(≥75) / 稳健(55-74) / 测试(<55)。已接平台回流：命中素材按真实 CTR/消耗浮动(可开关)。'
+                  : '按 W2.4 梯队口径分三列：冲量(≥75) / 稳健(55-74) / 测试(<55)，同列按强度分从高到低。'
+              }
+              actions={
+                perfRows ? (
+                  <label className="flex cursor-pointer select-none items-center gap-tight text-caption text-text-secondary" data-testid="perf-toggle-wrap">
+                    <input
+                      type="checkbox"
+                      checked={perfEnabled}
+                      onChange={(event) => setPerfEnabled(event.target.checked)}
+                      className="h-3.5 w-3.5 accent-[color:var(--brand-primary,#f59e0b)]"
+                      data-testid="perf-toggle"
+                    />
+                    按回流浮动梯队
+                  </label>
+                ) : null
+              }
             >
-              <TierBoard points={points ?? []} />
+              <TierBoard points={points ?? []} perfRows={perfRows} perfEnabled={perfEnabled} />
             </SectionCard>
 
             <SectionCard
               title="投放回流"
               desc="导入平台报表 CSV(素材名称/消耗/点击率/转化数)，素材行显示真实投放数据；本机落盘不出网。"
             >
-              <RefluxPanel />
+              <RefluxPanel onImported={() => void loadPerf()} />
             </SectionCard>
           </>
         )}

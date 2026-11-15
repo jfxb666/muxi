@@ -165,4 +165,45 @@ const perfSummary = (rows) => {
   };
 };
 
-module.exports = { parsePerfCsv, savePerfRows, loadPerfRows, matchByName, perfSummary };
+// ── W4.4 回流评分接入排序(与前端 hook-tiers.ts 同口径的镜像实现) ────────
+const PERF_CTR_BASELINE = 1.5;
+const PERF_CTR_GAIN = 20;
+const PERF_SPEND_HALF = 250;
+
+const clamp100 = (n) => Math.max(0, Math.min(100, n));
+
+/** CTR 加成:rule + GAIN×(ctr/BASELINE − 1),钳位 0-100;ctr 非法/≤0 → 原分 */
+const perfLiftedScore = (ruleScore, ctr) => {
+  const base = Number.isFinite(ruleScore) ? ruleScore : 0;
+  const c = Number(ctr);
+  if (!Number.isFinite(c) || c <= 0) return clamp100(base);
+  return clamp100(base + PERF_CTR_GAIN * (c / PERF_CTR_BASELINE - 1));
+};
+
+/** 消耗置信(0~1):spend/(spend+HALF);无消耗 → 0(完全不信回流) */
+const perfConfidence = (spend) => {
+  const s = Number(spend);
+  if (!Number.isFinite(s) || s <= 0) return 0;
+  return s / (s + PERF_SPEND_HALF);
+};
+
+/** 回流加权分 = 置信×CTR 加成分 + (1−置信)×规则分;无回流/无消耗 → 规则分 */
+const perfWeightedTierScore = (ruleScore, perf, totalSpend) => {
+  const base = Number.isFinite(ruleScore) ? ruleScore : 0;
+  if (!perf || typeof perf.ctr !== 'number') return clamp100(base);
+  const confidence = perfConfidence(totalSpend);
+  if (confidence <= 0) return clamp100(base);
+  const lifted = perfLiftedScore(base, perf.ctr);
+  return clamp100(confidence * lifted + (1 - confidence) * base);
+};
+
+module.exports = {
+  parsePerfCsv,
+  savePerfRows,
+  loadPerfRows,
+  matchByName,
+  perfSummary,
+  perfLiftedScore,
+  perfConfidence,
+  perfWeightedTierScore,
+};

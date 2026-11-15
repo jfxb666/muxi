@@ -156,3 +156,23 @@ test('perfSummary:总消耗/平均CTR(加权)/总转化/覆盖素材数', () => 
   assert.equal(s.conversions, 10);
   assert.deepEqual(perfSummary([]), { count: 0, spend: 0, ctr: 0, conversions: 0 });
 });
+
+// ── W4.4 回流评分接入排序(主进程镜像口径) ──────────────────────────────
+const { perfLiftedScore, perfWeightedTierScore, perfConfidence } = require('./perf-store.cjs');
+
+test('perfLiftedScore(镜像):CTR 加成与钳位,和前端 hook-tiers 同口径', () => {
+  assert.equal(perfLiftedScore(70, 3), 90); // 70+20×(3/1.5-1)
+  assert.equal(perfLiftedScore(70, 0.75), 60);
+  assert.equal(perfLiftedScore(70, 0), 70);
+  assert.equal(perfLiftedScore(95, 6), 100);
+  assert.equal(perfLiftedScore(5, 0.1), 0);
+});
+
+test('perfWeightedTierScore(镜像):消耗置信加权;无回流/无消耗 → 规则分', () => {
+  assert.equal(perfConfidence(1000), 0.8);
+  assert.equal(perfConfidence(0), 0);
+  assert.equal(perfWeightedTierScore(60, null, 5000), 60);
+  assert.equal(perfWeightedTierScore(60, { name: 'A', spend: 1000, ctr: 3, conversions: 1 }, 0), 60);
+  const lifted = perfLiftedScore(60, 3); // 80
+  assert.equal(perfWeightedTierScore(60, { name: 'A', spend: 1000, ctr: 3, conversions: 1 }, 1000), 0.8 * lifted + 0.2 * 60);
+});
