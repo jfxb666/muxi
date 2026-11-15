@@ -18,6 +18,7 @@ const { registerTemplateRoutes, templateLibraryRoot } = require('./lib/ipc/templ
 const { registerDialogRoutes } = require('./lib/ipc/dialog-routes.cjs');
 const { registerProjectLibraryRoutes } = require('./lib/ipc/project-library-routes.cjs');
 const { registerPlatformPackRoutes } = require('./lib/ipc/platform-pack-routes.cjs');
+const { registerPerfRoutes } = require('./lib/ipc/perf-routes.cjs');
 const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs');
 const { createUpdateService } = require('./lib/update-service.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
@@ -184,6 +185,8 @@ const registerIpc = () => {
     taskQueue,
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
   });
+  // W4.3 投放回流:平台 CSV 报表解析 + 落盘 + 驾驶舱读取
+  registerPerfRoutes({ ipcMain, registry: getRegistry() });
   registerTemplateRoutes({ ipcMain, dialog, repoRoot: REPO_ROOT });
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });

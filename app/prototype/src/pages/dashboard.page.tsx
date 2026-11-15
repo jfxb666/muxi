@@ -13,6 +13,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { SectionCard } from '../components/settings/help';
 import { TierBoard } from '../components/dashboard/tier-board';
 import { ScoreDist } from '../components/dashboard/score-dist';
+import { RefluxPanel } from '../components/dashboard/reflux-panel';
 import { histogramOfScores, tierAggregate } from '../utils/dashboard-data';
 
 export default function DashboardPage(): JSX.Element {
@@ -131,6 +132,13 @@ export default function DashboardPage(): JSX.Element {
               desc="按 W2.4 梯队口径分三列：冲量(≥75) / 稳健(55-74) / 测试(<55)，同列按强度分从高到低。"
             >
               <TierBoard points={points ?? []} />
+            </SectionCard>
+
+            <SectionCard
+              title="投放回流"
+              desc="导入平台报表 CSV(素材名称/消耗/点击率/转化数)，素材行显示真实投放数据；本机落盘不出网。"
+            >
+              <RefluxPanel />
             </SectionCard>
           </>
         )}

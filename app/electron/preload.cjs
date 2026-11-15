@@ -137,6 +137,9 @@ contextBridge.exposeInMainWorld('desktop', {
   previewResolve: (payload) => ipcRenderer.invoke('desktop:preview-resolve', payload),
   /** W4.1 平台适配出包:规格校验+标题话题模板+出包目录落盘 */
   platformPack: (payload) => ipcRenderer.invoke('desktop:platform-pack', payload),
+  /** W4.3 投放回流:平台 CSV 报表导入/读取 */
+  perfImport: (payload) => ipcRenderer.invoke('desktop:perf-import', payload),
+  perfList: () => ipcRenderer.invoke('desktop:perf-list'),
   diagnosticsExport: () => ipcRenderer.invoke('desktop:diagnostics-export'),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
   /** 本机硬件规格(批量并发自动建议):{cpuCores,totalMemGB,freeMemGB,suggested} */

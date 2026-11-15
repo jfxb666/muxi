@@ -683,6 +683,40 @@ export interface PlatformPackResult {
   coverPlans?: Array<{ comboNo: number; fileName: string; templateId: string; titleText: string; topicText: string }>;
 }
 
+/** W4.3 投放回流：一行素材投放效果（平台报表解析产物） */
+export interface PerfRow {
+  name: string;
+  /** 消耗（元） */
+  spend: number;
+  /** 点击率（%） */
+  ctr: number;
+  /** 转化数 */
+  conversions: number;
+}
+
+/** W4.3 投放回流：汇总（素材数/总消耗/加权平均CTR/总转化） */
+export interface PerfSummary {
+  count: number;
+  spend: number;
+  ctr: number;
+  conversions: number;
+}
+
+/** W4.3 投放回流：报表读取结果 */
+export interface PerfListResult {
+  ok: boolean;
+  reason?: string;
+  rows: PerfRow[];
+  summary?: PerfSummary | null;
+  platform?: string;
+  importedAt?: string;
+}
+
+/** W4.3 投放回流：报表导入结果 */
+export interface PerfImportResult extends PerfListResult {
+  file?: string;
+}
+
 /** 自动更新状态（update-service.cjs publicState 的镜像） */
 export interface UpdateState {
   state: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -806,6 +840,10 @@ export interface DesktopBridge {
   previewResolve(payload: { episode: number; startMs: number; endMs: number }): Promise<PreviewResolveResult>;
   /** W4.1 平台适配出包：规格校验 + 标题/话题模板 + 出包目录落盘 */
   platformPack?(payload: PlatformPackRequest): Promise<PlatformPackResult>;
+  /** W4.3 投放回流：导入平台 CSV 报表（csv 文本或 file 路径二选一；解析 + 落盘 + 汇总） */
+  perfImport?(payload: { csv?: string; file?: string; platform?: string }): Promise<PerfImportResult>;
+  /** W4.3 投放回流：读取已落盘报表（驾驶舱回流面板数据源） */
+  perfList?(): Promise<PerfListResult>;
   /** 导出诊断包（日志 + 脱敏配置 + 工程索引） */
   diagnosticsExport(): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */
