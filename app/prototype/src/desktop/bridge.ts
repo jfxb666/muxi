@@ -441,6 +441,12 @@ export interface ProjectConfigResponse {
   presets: Record<string, Record<string, number | string | boolean>>;
 }
 
+/**
+ * v2.0 钩子类型枚举(W2.1 数据模型)。主进程/产线侧 hook_type 保留任意字符串以兼容
+ * 旧自由文本数据(如「悬念断点」);前端按本枚举消费,未知值原样展示不报错。
+ */
+export type HookType = 'conflict' | 'reversal' | 'suspense' | 'emotion' | 'spectacle';
+
 /** AI 标记点：时间码一律来自 subs_abs.tsv 实测，LLM 不产时间码 */
 export interface AiPoint {
   point_id: string;
@@ -456,7 +462,10 @@ export interface AiPoint {
   narration_candidates?: string[];
   assigned_narration?: string;
   end_point_reason?: string;
-  hook_type?: string;
+  /** 钩子类型:推荐取 HookType 枚举;历史数据可能是自由文本,展示侧需容忍 */
+  hook_type?: HookType | string;
+  /** 钩子强度 0~100(与 0~1 的 score 区分);缺省表示未评定 */
+  hook_score?: number;
   source?: 'ai' | 'manual';
 }
 

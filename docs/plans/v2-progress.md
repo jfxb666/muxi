@@ -10,7 +10,7 @@
 - [x] W1.5 EmptyState 空态统一
 - [x] W1.6 产线语义 token + 卡片体系统一
 ### W2 钩子引擎 + 梯队输出
-- [ ] W2.1 钩子数据模型 hook_type/hook_score
+- [x] W2.1 钩子数据模型 hook_type/hook_score
 - [ ] W2.2 LLM 钩子链 v1（规则兜底）
 - [ ] W2.3 打点工位可视化升级
 - [ ] W2.4 三梯队输出

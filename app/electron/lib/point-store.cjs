@@ -36,6 +36,18 @@ function normalizePoint(raw, doc) {
   if (point.end_ms === undefined) point.end_ms = 0;
   if (point.score === undefined) point.score = 0;
   if (point.description === undefined) point.description = '';
+  // v2.0 W2.1 钩子字段:有值才归一(缺省不落 key,旧工程数据打开零影响);
+  // hook_score 有限数值收敛 0~100,非法丢弃;hook_type 保留任意字符串(旧自由文本兼容,枚举见前端 AiPoint 类型)
+  if (src.hook_score !== undefined) {
+    point.hook_score = typeof src.hook_score === 'number' && Number.isFinite(src.hook_score)
+      ? Math.min(100, Math.max(0, src.hook_score))
+      : undefined;
+    if (point.hook_score === undefined) delete point.hook_score;
+  }
+  if (src.hook_type !== undefined) {
+    if (typeof src.hook_type === 'string' && src.hook_type) point.hook_type = src.hook_type;
+    else delete point.hook_type;
+  }
   return point;
 }
 

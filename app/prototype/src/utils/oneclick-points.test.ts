@@ -37,7 +37,8 @@ function pt(overrides: Partial<AiPoint> = {}): AiPoint {
     narration_candidates: ['甲', '乙', '丙'],
     assigned_narration: '甲',
     end_point_reason: '情绪到位',
-    hook_type: '悬念',
+    hook_type: 'suspense',
+    hook_score: 82,
     source: 'ai',
     ...overrides,
   };
@@ -175,7 +176,8 @@ describe('createPointSync 乐观同步(Review Focus 1)', () => {
     assert.equal(body.content, '原始内容');
     assert.deepEqual(body.narration_candidates, ['甲', '乙', '丙']);
     assert.equal(body.end_point_reason, '情绪到位');
-    assert.equal(body.hook_type, '悬念');
+    assert.equal(body.hook_type, 'suspense');
+    assert.equal(body.hook_score, 82);
     assert.equal(body.score, 80);
     assert.equal(body.source, 'ai');
     assert.equal(snapshot()[0].start_ms, 7_777);

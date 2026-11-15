@@ -59,6 +59,42 @@ describe('point-store: 点级标记纯函数', () => {
   });
 });
 
+describe('point-store: v2 钩子字段透传 (W2.1)', () => {
+  it('新点带 hook_type/hook_score 原样透传，不丢不改', () => {
+    const point = normalizePoint({
+      episode: 1, start_ms: 100, end_ms: 4000, type: 'hook',
+      hook_type: 'suspense', hook_score: 87,
+    }, baseDoc());
+    assert.equal(point.hook_type, 'suspense');
+    assert.equal(point.hook_score, 87);
+  });
+
+  it('旧工程数据缺 hook 字段：undefined 不报错、不补默认值', () => {
+    const point = normalizePoint({
+      point_id: 'hk_1', episode: 1, start_ms: 0, end_ms: 3000, type: 'hook', score: 0.7,
+    }, baseDoc());
+    assert.equal(point.hook_type, undefined);
+    assert.equal(point.hook_score, undefined);
+    assert.ok(!('hook_type' in point), '缺省字段不应落 key');
+    assert.ok(!('hook_score' in point), '缺省字段不应落 key');
+  });
+
+  it('hook_score 越界收敛到 0~100，非有限数值丢弃', () => {
+    assert.equal(normalizePoint({ type: 'hook', hook_score: 150 }, baseDoc()).hook_score, 100);
+    assert.equal(normalizePoint({ type: 'hook', hook_score: -5 }, baseDoc()).hook_score, 0);
+    assert.equal(normalizePoint({ type: 'hook', hook_score: 'x' }, baseDoc()).hook_score, undefined);
+    assert.equal(normalizePoint({ type: 'hook', hook_score: Number.NaN }, baseDoc()).hook_score, undefined);
+  });
+
+  it('hook_type 保留任意字符串（旧自由文本兼容），非字符串丢弃', () => {
+    const legacy = normalizePoint({ type: 'hook', hook_type: '悬念断点' }, baseDoc());
+    assert.equal(legacy.hook_type, '悬念断点');
+    const bad = normalizePoint({ type: 'hook', hook_type: 42 }, baseDoc());
+    assert.equal(bad.hook_type, undefined);
+    assert.ok(!('hook_type' in bad), '非法 hook_type 不应落 key');
+  });
+});
+
 describe('point-store: 点级 IPC', () => {
   it('upsert/delete 两个 handler 落盘且不丢元数据', async () => {
     const { registerProjectRoutes } = require('./ipc/project-routes.cjs');
