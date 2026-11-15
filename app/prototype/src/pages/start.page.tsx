@@ -7,12 +7,13 @@
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderOpen, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useTaskStore } from '../stores/task.store';
 import { pushToast } from '../components/ui/toast';
+import { EmptyState } from '../components/ui/empty-state';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
 import {
   deriveProjectRowStatus,
@@ -475,33 +476,33 @@ export default function StartPage() {
         ) : projects.length === 0 ? (
           <>
             <CollapsibleGuide defaultOpen={onboardingDone === false} />
-            <section
-              className="u-glass flex min-h-[280px] flex-col items-center justify-center gap-snug rounded-xl py-loose text-center"
-              aria-label="空工程库"
-            >
-              <h2 className="text-h3 font-bold tracking-tight text-text-primary">还没有工程</h2>
-              <p className="max-w-[48ch] text-body-sm leading-relaxed text-text-secondary">
-                选一个整季素材目录就能开工；同一部剧再次打开会复用同一个工程，不会重复占空间。
-              </p>
-              <div className="mt-tight flex flex-wrap items-center justify-center gap-base">
-                <button
-                  type="button"
-                  onClick={() => void createProject()}
-                  className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
-                >
-                  <Plus className="h-4 w-4" />
-                  选择素材目录
-                </button>
-                {appInfo?.sampleReady && appInfo.sampleDir ? (
+            <section className="u-glass rounded-xl py-loose" aria-label="空工程库">
+              <EmptyState
+                icon={<FolderOpen className="h-8 w-8 text-brand-primary" />}
+                title="还没有工程"
+                description="选一个整季素材目录就能开工；同一部剧再次打开会复用同一个工程，不会重复占空间。"
+                action={
                   <button
                     type="button"
-                    onClick={() => void openSample()}
-                    className="text-body-sm font-medium text-text-secondary underline-offset-4 hover:text-text-primary hover:underline u-focus"
+                    onClick={() => void createProject()}
+                    className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
                   >
-                    或先打开示例工程试一遍
+                    <Plus className="h-4 w-4" />
+                    选择素材目录
                   </button>
-                ) : null}
-              </div>
+                }
+                secondaryAction={
+                  appInfo?.sampleReady && appInfo.sampleDir ? (
+                    <button
+                      type="button"
+                      onClick={() => void openSample()}
+                      className="text-body-sm font-medium text-text-secondary underline-offset-4 hover:text-text-primary hover:underline u-focus"
+                    >
+                      或先打开示例工程试一遍
+                    </button>
+                  ) : undefined
+                }
+              />
             </section>
           </>
         ) : (

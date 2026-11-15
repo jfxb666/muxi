@@ -9,6 +9,7 @@ import React from 'react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { pushToast } from '../ui/toast';
+import { EmptyState } from '../ui/empty-state';
 import { splitEndings, type AssignedEnding } from '../../utils/ending-split';
 
 /** 面板本地的片尾条目:目录导入的真探测产物,一个文件一条 */
@@ -166,9 +167,12 @@ export function EndingLibraryPanel() {
       </div>
 
       {slots.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border-strong bg-surface-base p-snug text-caption text-text-muted">
-          还没有片尾素材。点「从目录导入」选择片尾文件夹,会逐个探测时长。
-        </div>
+        <EmptyState
+          compact
+          icon={<FolderOpen className="h-4 w-4" />}
+          title="还没有片尾素材"
+          description="点「从目录导入」选择片尾文件夹，会逐个探测时长。"
+        />
       ) : (
         <div className="flex flex-col gap-micro">
           {slots.map((slot) => (

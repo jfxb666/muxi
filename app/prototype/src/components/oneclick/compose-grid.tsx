@@ -160,8 +160,18 @@ export function ComposeGrid(): JSX.Element | null {
   if (!estimate || combos.length === 0) {
     return (
       <EmptyState
+        compact
         title="还没有可勾选的成片组合"
         description="回阶段 2 完成识别与打点后,实时预估会在这里给出组合清单。"
+        action={
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary"
+            onClick={() => useOneclickStore.getState().setStage(2)}
+          >
+            去打点
+          </button>
+        }
       />
     );
   }

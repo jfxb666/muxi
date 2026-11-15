@@ -1,10 +1,11 @@
 /**
  * 任务中心抽屉（PRD F10）：运行中任务 + 历史，可取消、可清空已完成。
  */
-import { Loader2, RotateCcw, X } from 'lucide-react';
+import { Inbox, Loader2, RotateCcw, X } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { useTaskStore, type TaskItem } from '../../stores/task.store';
+import { EmptyState } from '../ui/empty-state';
 
 const STATUS_LABEL: Record<TaskItem['status'], string> = {
   running: '运行中', done: '已完成', failed: '失败', cancelled: '已取消',
@@ -56,7 +57,11 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
           </button>
         </div>
         {tasks.length === 0 ? (
-          <p className="rounded-md bg-surface-base p-base text-caption text-text-muted">还没有任务。素材分析或生成草稿时会在这里出现。</p>
+          <EmptyState
+            icon={<Inbox className="h-5 w-5" />}
+            title="还没有任务"
+            description="素材分析或生成草稿时会在这里出现，进度、取消、重试都在这一处。"
+          />
         ) : (
           <ul className="flex flex-1 flex-col gap-snug overflow-y-auto">
             {tasks.map((task) => (
