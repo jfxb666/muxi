@@ -7,7 +7,7 @@
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderOpen, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
@@ -431,6 +431,16 @@ export default function StartPage() {
           </div>
           {/* 工具条：空态也不消失，入口永远在首屏 */}
           <div className="flex items-center gap-tight">
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              data-testid="open-dashboard"
+              className="ui-btn ui-btn--ghost ui-btn--md u-focus"
+              title="看本批素材的钩子梯队与评分分布，判断冲量潜力"
+            >
+              <Gauge className="h-4 w-4" />
+              数据驾驶舱
+            </button>
             <button
               type="button"
               onClick={() => void refresh()}

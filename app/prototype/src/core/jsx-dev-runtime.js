@@ -181,7 +181,8 @@ export function jsxDEV(type, props, key, isStaticChildren, source, self) {
   };
 
   const isDomTag = typeof type === 'string' && HTML_TAGS.has(type);
-  if (isDomTag) {
+  const isFragmentTag = type === React.Fragment;
+  if (isDomTag && !isFragmentTag) {
     const sourceFingerprint = getSourceFingerprint(type, sourceObj);
     const parentStableId = restProps?.['data-source-id'];
     const scopeKey = parentStableId || 'root';

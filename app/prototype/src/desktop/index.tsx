@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 
 import OneclickPage from '../pages/oneclick.page';
 import StartPage from '../pages/start.page';
+import DashboardPage from '../pages/dashboard.page';
 import { SettingsDrawer } from '@components/settings-drawer';
 
 import { useUiMotionPresets } from '../components/ui/motion';
@@ -19,17 +20,19 @@ import { desktop } from './bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { Toast, pushToast } from '../components/ui/toast';
 
-const PAGE_IDS = ['oneclick', 'start'] as const;
+const PAGE_IDS = ['oneclick', 'start', 'dashboard'] as const;
 type DesktopPageId = (typeof PAGE_IDS)[number];
 
 const PAGE_COMPONENT: Record<DesktopPageId, React.ComponentType> = {
   oneclick: OneclickPage,
   start: StartPage,
+  dashboard: DashboardPage,
 };
 
 const PAGE_LABEL: Record<DesktopPageId, string> = {
   oneclick: '工作台',
   start: '项目库',
+  dashboard: '驾驶舱',
 };
 
 /** 旧页 → 工作台阶段（PRD 4.2 重定向） */

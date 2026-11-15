@@ -2,7 +2,7 @@
  * 工作台顶栏（PRD 4.3）：品牌 + 剧名 + 三阶段轨（带数量）+ 可出片条数 + 项目库/设置。
  * 旧版七页导航不再出现在主路径；切工程统一回项目库。
  */
-import { Settings } from 'lucide-react';
+import { Gauge, Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
 import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
@@ -110,6 +110,16 @@ export function OneclickTopbar({
               可生成 <b className="u-num text-text-primary">{estimateBadgeTotal(estimate)}</b> 条
             </span>
           ) : null}
+          <button
+            type="button"
+            onClick={() => navigateTo('dashboard')}
+            data-testid="topbar-dashboard"
+            title="数据驾驶舱：钩子梯队与评分分布"
+            className="flex items-center gap-micro rounded-sm px-snug py-micro text-caption text-text-muted u-t-hover u-focus hover:bg-surface-raised hover:text-text-secondary"
+          >
+            <Gauge aria-hidden="true" className="h-4 w-4" />
+            驾驶舱
+          </button>
           <button
             type="button"
             onClick={onOpenTasks}
