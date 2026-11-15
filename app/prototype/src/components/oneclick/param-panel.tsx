@@ -16,6 +16,7 @@ import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings
 import { AiConfigModal } from './ai-config-modal';
 import { StylePresetCards } from './style-preset-cards';
 import { EstimateBar } from './estimate-bar';
+import { StructurePanel } from './structure-panel';
 import { EmptyState } from '../ui/empty-state';
 import { pushToast } from '../ui/toast';
 
@@ -71,6 +72,8 @@ export function ParamPanel() {
   const api = useProjectConfig();
   const overrides = useOneclickStore((s) => s.paramOverrides);
   const setParamOverrides = useOneclickStore((s) => s.setParamOverrides);
+  // W5.1:结构建议读实时预估(150ms 防抖回传的同一份),不读 useProjectConfig 的静态预估
+  const estimate = useOneclickStore((s) => s.estimate);
   const setEstimate = useOneclickStore((s) => s.setEstimate);
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
   const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
@@ -163,6 +166,11 @@ export function ParamPanel() {
     <>
       <SectionCard title="组合预估" desc="改动即时预估,保存后写回工程参数。">
         <EstimateBar />
+      </SectionCard>
+
+      {/* W5.1 爆款结构库:题材结构建议(阶段1右栏体检位;数据随预估回传,不另发请求) */}
+      <SectionCard title="题材结构建议" desc="按题材给开场钩子 / 钩子类型序列 / 卡点位置建议;选择题材后组合排序优先贴合题材结尾钩子。">
+        <StructurePanel structure={estimate?.structure ?? null} />
       </SectionCard>
 
       <StylePresetCards api={api} />

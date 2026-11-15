@@ -1,7 +1,9 @@
 /**
  * W3.3 E5 参数分层(纯数据 + 纯函数,不碰参数语义与落盘):
  * 把 ParamPanel 原 5 组 11 键重排为三层——新手 3 组默认露出 / 进阶折叠 / 专家折叠。
- * 键集合与旧 GROUPS 完全一致(全覆盖、不重复、不新增),只改「露出策略」;
+ * W5.1 新增「题材结构」组(genre)进新手层:结构库入口,选择题材后结构建议 +
+ * 组合排序偏置随预估实时生效(白名单键)。
+ * 键集合 = 旧 11 键 + genre(全覆盖、不重复),只改「露出策略」;
  * 每组默认值仍取 PARAM_SCHEMA 原值(默认值即最优,不在本层改任何默认)。
  */
 
@@ -21,7 +23,7 @@ export const PARAM_TIER_LABEL: Record<ParamTier, string> = {
   expert: '专家',
 };
 
-/** 分层分组:与 ParamPanel 旧 GROUPS 同键集,仅按用户熟练度重排 */
+/** 分层分组:与 ParamPanel 旧 GROUPS 同键集 + W5.1 genre,仅按用户熟练度重排 */
 export const TIERED_PARAM_GROUPS: TieredParamGroup[] = [
   { title: '每条时长', tier: 'novice', keys: ['minTotal', 'maxTotal'], desc: '拉拽条 0–10 分钟,常用 2–8 分钟' },
   {
@@ -31,6 +33,12 @@ export const TIERED_PARAM_GROUPS: TieredParamGroup[] = [
     hint: '默认「指定 20 条」;素材不够时会少出几条并在结果里提示。',
   },
   { title: '整体偏好', tier: 'novice', keys: ['preferMode'], desc: '默认「丰富度优先」;改这里会连带影响好几项,新手保持默认即可。' },
+  {
+    title: '题材结构',
+    tier: 'novice',
+    keys: ['genre'],
+    hint: '按题材给钩子/卡点结构建议;选择题材后组合排序优先贴合题材的结尾钩子,不指定保持通用策略。',
+  },
   {
     title: '片头设置',
     tier: 'advanced',

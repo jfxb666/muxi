@@ -26,6 +26,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+# W5.1 爆款结构库:题材 → 钩子类型序列/卡点建议/同分偏置(本模块同目录,直接同包导入)
+try:
+    from structure_lib import structure_bias_for, structure_summary
+except ImportError:  # 打包态/脚本直跑兜底:同目录加入 path 再试
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
+    from structure_lib import structure_bias_for, structure_summary
+
 # W2.5 卡点结尾:钩子点收束前提前量(秒),收敛 1–2s;span 不足时钳留 0.5s 画面
 CLIFFHANGER_LEAD_S = 1.5
 # 「未解决冲突」判定词:事件链明确冲突且未收束(硬冲突 + 开放质问/僵持/未解)
@@ -50,14 +59,19 @@ FALLBACK_CONFIG = {
 # --override 允许临时覆盖的键；其余一律忽略（不落盘）。
 # preferMode 不参与 build_combos，收进白名单会造成「改了没反应」的假生效，故不收。
 # timelineCount 是参数中心的成片数量，映射到 customQuantity 才真的影响预估。
+# W5.1 genre：题材（逆袭/赘婿/甜宠/复仇/…），触发结构库偏置与 structure 摘要；
+# 不在 FALLBACK_CONFIG（缺省 = 无题材，旧行为），白名单单列。
 OVERRIDE_KEYS = frozenset({
     "timelineCount", "customQuantity", "quantityMode",
     "minTotal", "maxTotal", "headRangeEpisodes", "headSharePct",
     "openPerHead", "endMatch", "avoidSimilar", "firstEpisodeExtra",
+    "genre",
 })
 ENUM_OVERRIDES = {
     "quantityMode": ("custom", "max"),
     "endMatch": ("smart", "nearest"),
+    # W5.1 genre:自由字符串(未知题材由 structure_lib 回落「通用」),非空串即接受
+    "genre": None,
 }
 
 
@@ -225,7 +239,8 @@ def _end_candidates(highs: list[dict], hooks: list[dict]) -> list[dict]:
     return [dict(h, type="highlight_fallback") for h in highs]
 
 
-def _pair_for(start: dict, ends: list[dict], cfg: dict, used_pairs: set) -> list[dict]:
+def _pair_for(start: dict, ends: list[dict], cfg: dict, used_pairs: set,
+              bias_of: dict[str, float] | None = None) -> list[dict]:
     min_ms = float(cfg["minTotal"]) * 1000.0
     max_ms = float(cfg["maxTotal"]) * 1000.0
     found = []
@@ -241,20 +256,36 @@ def _pair_for(start: dict, ends: list[dict], cfg: dict, used_pairs: set) -> list
             "score": float(end.get("score") or 0) + float(start.get("score") or 0),
             "end": end,
         })
-    if cfg.get("endMatch") == "nearest":
+    if bias_of:
+        # W5.1 结构偏置:偏置降序优先,再按原口径(得分/就近)稳定次序
+        found.sort(key=lambda x: (-bias_of.get(x["end"]["point_id"], 0.0),
+                                  x["gap"] if cfg.get("endMatch") == "nearest" else -x["score"],
+                                  x["gap"]))
+    elif cfg.get("endMatch") == "nearest":
         found.sort(key=lambda x: x["gap"])
     else:
         found.sort(key=lambda x: (-x["score"], x["gap"]))
     return found[: max(1, int(float(cfg["openPerHead"])))]
 
 
-def build_combos(cfg: dict, points: list[dict]) -> dict:
+def build_combos(cfg: dict, points: list[dict], genre: str | None = None) -> dict:
+    """组合器。genre 传入题材（逆袭/赘婿/甜宠/复仇/…）时可选接入 W5.1 结构库偏置：
+    同分止点候选按「题材 × 钩子类型」偏好稳定重排（不改钩子分、不改配额、不改可组合数），
+    结果附 structure 块（题材结构摘要）供前端展示；genre 缺省 → 旧行为，无 structure 键。"""
     warnings: list[str] = []
     highs = sorted([p for p in points if p["type"] == "highlight"],
                    key=lambda p: (p["start_ms"], -p["score"]))
     hooks = sorted([p for p in points if p["type"] == "hook"],
                    key=lambda p: (p["end_ms"], -p["score"]))
     ends = _end_candidates(highs, hooks)
+
+    # W5.1 结构库偏置:仅当显式给 genre 时生效;bias 表按 point_id 查,0 = 不偏置
+    structure: dict | None = None
+    bias_of: dict[str, float] = {}
+    if genre is not None and str(genre).strip():
+        structure = structure_summary(genre)
+        bias_of = {b["point_id"]: float(b["bias"])
+                   for b in structure_bias_for(genre, ends).get("scored", [])}
 
     if not highs:
         return {
@@ -272,7 +303,7 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
     # 每个起点的可用配对（先全量算，供「可用组合数」与配额分配）
     pool: dict[str, list[dict]] = {}
     for h in highs:
-        pairs = _pair_for(h, ends, cfg, set())
+        pairs = _pair_for(h, ends, cfg, set(), bias_of)
         if pairs:
             pool[h["point_id"]] = pairs
     available = sum(len(v) for v in pool.values())
@@ -330,7 +361,7 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
             for start in candidates:
                 if taken >= quota:
                     break
-                pairs = _pair_for(start, ends, cfg, used_pairs)
+                pairs = _pair_for(start, ends, cfg, used_pairs, bias_of)
                 chosen = None
                 for idx in range(round_no, len(pairs)):
                     cand = pairs[idx]
@@ -450,7 +481,7 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
     ending_fix = {str(c["no"]): c["endMs"] / 1000.0 for c in combos if c.get("endingHook")}
     if ending_fix:
         corrections["ending_fix"] = ending_fix
-    return {
+    result = {
         "total": len(combos),
         "available": available,
         "head_quota": got_head,
@@ -459,6 +490,9 @@ def build_combos(cfg: dict, points: list[dict]) -> dict:
         "combos": combos,
         "corrections": corrections,
     }
+    if structure is not None:
+        result["structure"] = structure
+    return result
 
 
 def main(argv=None) -> int:
@@ -516,11 +550,17 @@ def main(argv=None) -> int:
                     cfg["quantityMode"] = "custom"
 
     points = load_points(work)
-    result = build_combos(cfg, points)
+    # W5.1 结构库:genre 来自参数中心 project.json 或临时 override(显式给才偏置);
+    # 非法类型/空白 → None 走旧行为。
+    genre = cfg.get("genre")
+    genre = str(genre).strip() if isinstance(genre, str) and genre.strip() else None
+    result = build_combos(cfg, points, genre=genre)
     result["warnings"].extend(override_warnings)
 
-    estimate = {k: result[k] for k in
-                ("total", "available", "head_quota", "tail_quota", "warnings", "combos")}
+    estimate_keys = ("total", "available", "head_quota", "tail_quota", "warnings", "combos")
+    if "structure" in result:
+        estimate_keys += ("structure",)
+    estimate = {k: result[k] for k in estimate_keys}
     # 原子写:同目录临时文件写完后 os.replace,并发读者不会撞见半写文件
     fd, tmp_path = tempfile.mkstemp(dir=str(work), prefix=".combo_estimate-", suffix=".tmp")
     try:

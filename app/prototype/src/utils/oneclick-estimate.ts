@@ -3,6 +3,7 @@ import type { ComboEstimateResult, ComboItem } from '../desktop/bridge';
 /**
  * F4 实时预估白名单:与 spec §4 F4 逐字一致(11 键)。
  * preferMode 不在其中——它不参与 build_combos,变更须先 setProjectConfig 落盘再重算。
+ * W5.1 增补 genre:题材结构库入口,选题材后组合排序偏置与 structure 摘要随预估实时生效。
  */
 export const ONECLICK_ESTIMATE_KEYS = [
   'timelineCount',
@@ -16,6 +17,7 @@ export const ONECLICK_ESTIMATE_KEYS = [
   'endMatch',
   'avoidSimilar',
   'firstEpisodeExtra',
+  'genre',
 ] as const;
 
 export type OneclickEstimateKey = (typeof ONECLICK_ESTIMATE_KEYS)[number];

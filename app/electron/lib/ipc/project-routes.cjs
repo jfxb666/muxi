@@ -448,6 +448,8 @@ const registerProjectRoutes = ({
       tailQuota: Number(data.tail_quota) || 0,
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
       combos: Array.isArray(data.combos) ? data.combos : [],
+      // W5.1 结构库:给题材时组合器回传结构建议(题材/开场/钩子序列/卡点建议)
+      structure: data.structure && typeof data.structure === 'object' ? data.structure : undefined,
     };
   });
 

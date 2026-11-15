@@ -511,6 +511,16 @@ export interface ComboEstimate {
   tailQuota: number;
   warnings: string[];
   combos: ComboItem[];
+  /** W5.1 爆款结构库:显式给题材时组合器回传的结构建议摘要;无题材/旧产物无此键 */
+  structure?: StructureSummary;
+}
+
+/** W5.1 结构库摘要(combo_planner structure_lib.structure_summary 落盘形态,snake_case 直传) */
+export interface StructureSummary {
+  genre: string;
+  openingAdvice: string;
+  hook_flow: string[];
+  beat_lines: string[];
 }
 
 /** comboEstimate 返回类型的规格同名别名(§4 F4);形状与 ComboEstimate 一致,旧类型不动 */

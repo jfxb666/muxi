@@ -88,6 +88,16 @@ const PARAM_SCHEMA = [
     target: 'firstEpisodeExtra' },
 
   // ---- 成片 ----
+  // W5.1 爆款结构库:题材进参数中心,combo_planner 按 genre 接结构库偏置;auto=不偏置
+  { key: 'genre', group: '成片', label: '题材结构', type: 'enum', default: 'auto',
+    options: [
+      { value: 'auto', label: '不指定' },
+      { value: '逆袭', label: '逆袭' },
+      { value: '赘婿', label: '赘婿' },
+      { value: '甜宠', label: '甜宠' },
+      { value: '复仇', label: '复仇' },
+    ],
+    target: 'genre', hint: '按题材给钩子/卡点结构建议,并在组合排序时优先贴合题材的结尾钩子;不指定保持通用策略' },
   { key: 'quantityMode', group: '成片', label: '生成数量', type: 'enum', default: 'custom',
     options: [{ value: 'max', label: '最大数量' }, { value: 'custom', label: '指定数量' }],
     target: 'quantityMode' },

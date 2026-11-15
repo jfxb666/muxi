@@ -38,7 +38,7 @@ test('debouncedEstimate: cancel 取消未触发的调用', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('filterOverrides: 只放行 F4 白名单 11 键,preferMode 与未知键剔除', () => {
+test('filterOverrides: 只放行 F4 白名单 11 键 + W5.1 genre,preferMode 与未知键剔除', () => {
   const patch = {
     timelineCount: 8,
     customQuantity: 8,
@@ -51,6 +51,7 @@ test('filterOverrides: 只放行 F4 白名单 11 键,preferMode 与未知键剔�
     endMatch: 'nearest',
     avoidSimilar: true,
     firstEpisodeExtra: 2,
+    genre: '逆袭',
     preferMode: 'count',
     llmEnabled: false,
     unknownKey: 1,
@@ -61,6 +62,7 @@ test('filterOverrides: 只放行 F4 白名单 11 键,preferMode 与未知键剔�
     'customQuantity',
     'endMatch',
     'firstEpisodeExtra',
+    'genre',
     'headRangeEpisodes',
     'headSharePct',
     'maxTotal',
@@ -70,6 +72,7 @@ test('filterOverrides: 只放行 F4 白名单 11 键,preferMode 与未知键剔�
     'timelineCount',
   ]);
   assert.equal('preferMode' in out, false);
+  assert.equal(out.genre, '逆袭');
 });
 
 test('filterOverrides: 空补丁返回空对象', () => {

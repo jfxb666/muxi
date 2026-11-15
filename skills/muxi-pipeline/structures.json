@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "updated": "2026-11-15",
+  "note": "W5.1 爆款结构库 v1：四题材钩子类型序列 + 卡点位置模式。数据为运营经验先验（v1 静态），W5.2 起随回流数据拟合权重表进化。",
+  "hook_types": ["conflict", "reversal", "suspense", "emotion", "spectacle"],
+  "beat_slots": ["early", "mid", "late", "finale"],
+  "structures": {
+    "逆袭": {
+      "aliases": ["逆袭打脸", "打脸", "草根崛起", "逆袭翻盘"],
+      "opening_advice": "开场 3 秒给「被踩到底」的冲突画面或一句羞辱台词，先抑后扬；剧名+身份反差字幕压屏。",
+      "hook_sequence": ["conflict", "reversal", "conflict", "spectacle", "reversal", "suspense"],
+      "cliffhanger_beats": [
+        { "at": "early", "hook_type": "conflict", "why": "前段用正面冲突断点立住压迫感，观众代入憋屈" },
+        { "at": "mid", "hook_type": "reversal", "why": "中段第一次打脸/身份反转收在揭晓前一刻" },
+        { "at": "late", "hook_type": "spectacle", "why": "后段名场面（跪/道歉/当众揭穿）做到一半切断" },
+        { "at": "finale", "hook_type": "suspense", "why": "结尾留「下一巴掌什么时候打」的悬念而非收束" }
+      ],
+      "end_hook_preference": ["reversal", "conflict", "suspense", "spectacle", "emotion"]
+    },
+    "赘婿": {
+      "aliases": ["上门女婿", "龙王赘婿", "战神归来", "马甲"],
+      "opening_advice": "开场 3 秒直接「身份被质疑/被看不起」的羞辱场面，越快立「他们不知道我是谁」越好。",
+      "hook_sequence": ["conflict", "suspense", "reversal", "conflict", "reversal", "emotion"],
+      "cliffhanger_beats": [
+        { "at": "early", "hook_type": "conflict", "why": "前段 family/上门女婿受辱冲突断点，憋屈拉满" },
+        { "at": "mid", "hook_type": "suspense", "why": "中段身份将揭未揭，用悬念断点吊住" },
+        { "at": "late", "hook_type": "reversal", "why": "后段马甲掉落/身份揭露收在反转前一刻" },
+        { "at": "finale", "hook_type": "reversal", "why": "结尾用「更大的身份」再反转一层，不收束" }
+      ],
+      "end_hook_preference": ["reversal", "suspense", "conflict", "spectacle", "emotion"]
+    },
+    "甜宠": {
+      "aliases": ["甜宠撒糖", "恋爱", "偶像剧", "先婚后爱"],
+      "opening_advice": "开场 3 秒给高浓度情绪对视/意外身体接触/吃醋名场面，糖点前置，别铺垫设定。",
+      "hook_sequence": ["emotion", "suspense", "emotion", "reversal", "emotion", "suspense"],
+      "cliffhanger_beats": [
+        { "at": "early", "hook_type": "emotion", "why": "前段心动/吃醋情绪爆点切断，先给糖" },
+        { "at": "mid", "hook_type": "suspense", "why": "中段误会将说破未说破，悬念断点" },
+        { "at": "late", "hook_type": "emotion", "why": "后段告白/和解情绪高点收在说出口前" },
+        { "at": "finale", "hook_type": "suspense", "why": "结尾用「下一集会不会亲上去」的期待感卡断" }
+      ],
+      "end_hook_preference": ["emotion", "suspense", "reversal", "conflict", "spectacle"]
+    },
+    "复仇": {
+      "aliases": ["复仇爽剧", "归来复仇", "重生复仇", "手撕渣男"],
+      "opening_advice": "开场 3 秒给「仇人正得意」或「复仇者已就位」的对峙画面，目标感立刻立住。",
+      "hook_sequence": ["conflict", "spectacle", "reversal", "conflict", "suspense", "reversal"],
+      "cliffhanger_beats": [
+        { "at": "early", "hook_type": "conflict", "why": "前段正面宣战/当众对峙断点，恨意立住" },
+        { "at": "mid", "hook_type": "spectacle", "why": "中段第一步复仇动作（撕/砸/揭穿）做到一半切断" },
+        { "at": "late", "hook_type": "reversal", "why": "后段仇人反扑或真相反转，收在反转前" },
+        { "at": "finale", "hook_type": "suspense", "why": "结尾留「复仇还没完」的钩子，引下一集" }
+      ],
+      "end_hook_preference": ["conflict", "reversal", "spectacle", "suspense", "emotion"]
+    },
+    "通用": {
+      "aliases": [],
+      "opening_advice": "开场 3 秒给本剧最强冲突或最强悬念画面；拿不准题材时优先冲突断点。",
+      "hook_sequence": ["conflict", "suspense", "reversal", "emotion", "spectacle", "suspense"],
+      "cliffhanger_beats": [
+        { "at": "early", "hook_type": "conflict", "why": "前段用冲突断点立住钩子" },
+        { "at": "mid", "hook_type": "suspense", "why": "中段悬念将揭未揭时切断" },
+        { "at": "late", "hook_type": "reversal", "why": "后段反转前一刻切断" },
+        { "at": "finale", "hook_type": "suspense", "why": "结尾留悬念不收束" }
+      ],
+      "end_hook_preference": ["conflict", "suspense", "reversal", "spectacle", "emotion"]
+    }
+  }
+}
