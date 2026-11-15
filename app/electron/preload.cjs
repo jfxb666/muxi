@@ -140,6 +140,8 @@ contextBridge.exposeInMainWorld('desktop', {
   /** W4.3 投放回流:平台 CSV 报表导入/读取 */
   perfImport: (payload) => ipcRenderer.invoke('desktop:perf-import', payload),
   perfList: () => ipcRenderer.invoke('desktop:perf-list'),
+  /** W4.5 LLM 成本仪表盘:本剧/累计 token/费用/耗时汇总 */
+  llmUsageSummary: () => ipcRenderer.invoke('desktop:llm-usage-summary'),
   diagnosticsExport: () => ipcRenderer.invoke('desktop:diagnostics-export'),
   sampleFrames: (opts) => ipcRenderer.invoke('desktop:sample-frames', opts),
   /** 本机硬件规格(批量并发自动建议):{cpuCores,totalMemGB,freeMemGB,suggested} */

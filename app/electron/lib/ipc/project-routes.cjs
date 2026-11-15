@@ -9,6 +9,7 @@ const {
 } = require('../project-config.cjs');
 const pointStore = require('../point-store.cjs');
 const { buildMaterialTags, parseSubsTsv } = require('../material-tags.cjs');
+const llmMeter = require('../llm-meter.cjs');
 
 // ---------------------------------------------------------------- 域内小工具(自 registerIpc 平移)
 
@@ -43,7 +44,7 @@ const maskedKey = (key) => {
  */
 const registerProjectRoutes = ({
   ipcMain, getStore, repoRoot, resolveWorkDir, secretsFile, resolvePythonPath,
-  readSecret, writeSecret,
+  readSecret, writeSecret, getRegistry,
 }) => {
   const workDirOf = resolveWorkDir;
 
@@ -318,6 +319,19 @@ const registerProjectRoutes = ({
       };
     }
     const status = readJsonSafe(path.join(work, 'ai_status.json'), { used: false, reason: '未写出状态' });
+    // W4.5 成本仪表盘:本次分析的真实 token/耗时按剧落账(仅 used 时计;坏字段 meter 侧自防御)
+    if (status.used) {
+      const current = getRegistry()?.current?.();
+      llmMeter.recordLlmUsage(llmMeter.usageFileOf(getStore), {
+        projectId: current?.id || work,
+        projectTitle: current?.title || '',
+        model: status.usage_model,
+        promptTokens: status.usage_prompt_tokens,
+        completionTokens: status.usage_completion_tokens,
+        durationMs: status.usage_duration_ms,
+        batches: status.usage_batches,
+      });
+    }
     return {
       ok: true,
       used: Boolean(status.used),
@@ -434,6 +448,18 @@ const registerProjectRoutes = ({
       tailQuota: Number(data.tail_quota) || 0,
       warnings: Array.isArray(data.warnings) ? data.warnings : [],
       combos: Array.isArray(data.combos) ? data.combos : [],
+    };
+  });
+
+  // W4.5 成本仪表盘:本剧/累计 token/费用/耗时 + 单剧均价(驾驶舱成本卡数据源)
+  ipcMain.handle('desktop:llm-usage-summary', () => {
+    const current = getRegistry()?.current?.();
+    const summary = llmMeter.llmUsageSummary(llmMeter.usageFileOf(getStore), current?.id || '');
+    return {
+      ok: true,
+      project: summary.project,
+      total: summary.total,
+      hasData: summary.total.calls > 0,
     };
   });
 

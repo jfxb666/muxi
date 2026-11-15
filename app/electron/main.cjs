@@ -169,7 +169,9 @@ const registerIpc = () => {
     sendProgress: (sender, payload) => { if (sender && !sender.isDestroyed()) sender.send('desktop:progress', payload); } });
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
-  registerProjectRoutes({ ...shared, resolvePythonPath });
+  registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry() });
+  // W4.5 LLM 成本仪表盘:账本落 userData/llm-usage.json(与密钥/日志同层,不进工程目录)
+  require('./lib/llm-meter.cjs').setUsageFilePath(path.join(app.getPath('userData'), 'llm-usage.json'));
   // W4.1 平台适配出包:规格校验 + 标题话题模板 + 出包目录落盘
   registerPlatformPackRoutes({
     ipcMain, registry: getRegistry(),

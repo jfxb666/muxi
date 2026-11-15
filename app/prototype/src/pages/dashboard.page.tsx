@@ -14,6 +14,7 @@ import { SectionCard } from '../components/settings/help';
 import { TierBoard } from '../components/dashboard/tier-board';
 import { ScoreDist } from '../components/dashboard/score-dist';
 import { RefluxPanel } from '../components/dashboard/reflux-panel';
+import { LlmCostPanel } from '../components/dashboard/llm-cost-panel';
 import { histogramOfScores, tierAggregate } from '../utils/dashboard-data';
 
 export default function DashboardPage(): JSX.Element {
@@ -176,6 +177,13 @@ export default function DashboardPage(): JSX.Element {
               desc="导入平台报表 CSV(素材名称/消耗/点击率/转化数)，素材行显示真实投放数据；本机落盘不出网。"
             >
               <RefluxPanel onImported={() => void loadPerf()} />
+            </SectionCard>
+
+            <SectionCard
+              title="LLM 成本"
+              desc="按剧累计 token / 费用 / 耗时；跑完一次分析即可看到本次模型花费（本机记账，不出网）。"
+            >
+              <LlmCostPanel />
             </SectionCard>
           </>
         )}

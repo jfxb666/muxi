@@ -717,6 +717,30 @@ export interface PerfImportResult extends PerfListResult {
   file?: string;
 }
 
+/** W4.5 LLM 成本：一次/一剧的账目行 */
+export interface LlmUsageBucket {
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  /** 累计费用(元);未知模型单价 → null(前端如实显示「—」) */
+  cost: number | null;
+  durationMs: number;
+  batches: number;
+  /** 每千 token 均价(元);无费用数据 → 0 */
+  costPerKToken: number;
+  projectId?: string;
+  projectTitle?: string;
+  lastAt?: string;
+}
+
+/** W4.5 LLM 成本仪表盘:汇总结果 */
+export interface LlmUsageSummaryResult {
+  ok: boolean;
+  hasData: boolean;
+  project: LlmUsageBucket;
+  total: LlmUsageBucket;
+}
+
 /** 自动更新状态（update-service.cjs publicState 的镜像） */
 export interface UpdateState {
   state: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -844,6 +868,8 @@ export interface DesktopBridge {
   perfImport?(payload: { csv?: string; file?: string; platform?: string }): Promise<PerfImportResult>;
   /** W4.3 投放回流：读取已落盘报表（驾驶舱回流面板数据源） */
   perfList?(): Promise<PerfListResult>;
+  /** W4.5 LLM 成本仪表盘：本剧/累计 token/费用/耗时汇总 */
+  llmUsageSummary?(): Promise<LlmUsageSummaryResult>;
   /** 导出诊断包（日志 + 脱敏配置 + 工程索引） */
   diagnosticsExport(): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 建稿前合成预览：按切点表用本地 ffmpeg 抽真实帧 */

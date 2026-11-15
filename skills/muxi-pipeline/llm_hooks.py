@@ -24,6 +24,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -87,6 +88,9 @@ HOOK_REASON_TEXT = {
     "emotion": "台词情绪浓度高，适合做情绪断点",
     "spectacle": "台词指向强动作/名场面，适合做画面钩子",
 }
+
+# W4.5 成本埋点:最近一次模型调用的真实 usage(token);批间累计进 ai_status.json
+LAST_USAGE: dict = {"model": "", "prompt_tokens": None, "completion_tokens": None}
 
 SYSTEM_PROMPT = """你是短剧投流素材剪辑顾问。用户给你一批台词稿，每行格式：
 [句ID] 第E集 | 台词
@@ -231,6 +235,12 @@ def call_api(cfg: dict, system: str, user: str, json_format: bool = True) -> dic
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = json.loads(resp.read().decode("utf-8", errors="replace"))
+    # W4.5 成本埋点:真实 usage(token 数)挂到模块级,主流程按批累计后落账
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if isinstance(usage, dict):
+        LAST_USAGE["model"] = model
+        LAST_USAGE["prompt_tokens"] = usage.get("prompt_tokens")
+        LAST_USAGE["completion_tokens"] = usage.get("completion_tokens")
     content = body["choices"][0]["message"]["content"]
     if isinstance(content, list):
         content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
@@ -423,7 +433,8 @@ def rule_candidates(rows: list[dict], cfg: dict) -> list[dict]:
     return out
 
 
-def write_outputs(work: Path, points: list[dict], cfg: dict, status: dict, prompt_hash: str) -> None:
+def write_outputs(work: Path, points: list[dict], cfg: dict, status: dict, prompt_hash: str,
+                  usage: dict | None = None) -> None:
     provider = "%s/%s" % (cfg.get("llmProvider", "api"), cfg.get("llmModel") or "rule")
     with open(work / "ai_highlight.json", "w", encoding="utf-8") as fp:
         json.dump({"provider_id": provider, "prompt_hash": prompt_hash, "points": points},
@@ -433,8 +444,28 @@ def write_outputs(work: Path, points: list[dict], cfg: dict, status: dict, promp
     with open(work / "ai_narration.json", "w", encoding="utf-8") as fp:
         json.dump({"style_id": cfg.get("narrationStyle", "悬念版"), "items": items},
                   fp, ensure_ascii=False, indent=2)
+    if usage:
+        status = {**status, **usage}
     with open(work / "ai_status.json", "w", encoding="utf-8") as fp:
         json.dump(status, fp, ensure_ascii=False, indent=2)
+
+
+def usage_stats(batches_called: int, elapsed_ms: int) -> dict:
+    """W4.5:本次分析的 token/耗时账(真实 usage 优先;模型没回 usage 就按
+    字符数保守估算,成本侧宁可有据可依也不空转)。"""
+    prompt_tokens = 0
+    completion_tokens = 0
+    if isinstance(LAST_USAGE.get("prompt_tokens"), (int, float)) and LAST_USAGE["prompt_tokens"] >= 0:
+        prompt_tokens = int(LAST_USAGE["prompt_tokens"])
+    if isinstance(LAST_USAGE.get("completion_tokens"), (int, float)) and LAST_USAGE["completion_tokens"] >= 0:
+        completion_tokens = int(LAST_USAGE["completion_tokens"])
+    return {
+        "usage_model": LAST_USAGE.get("model") or "",
+        "usage_prompt_tokens": prompt_tokens,
+        "usage_completion_tokens": completion_tokens,
+        "usage_duration_ms": max(0, int(elapsed_ms)),
+        "usage_batches": max(0, int(batches_called)),
+    }
 
 
 def main(argv=None) -> int:
@@ -442,6 +473,7 @@ def main(argv=None) -> int:
     ap.add_argument("--work", required=True)
     ap.add_argument("--config", default="")
     args = ap.parse_args(argv)
+    usage_t0 = time.monotonic()  # W4.5:整个分析步的耗时(含所有批)
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -526,6 +558,7 @@ def main(argv=None) -> int:
         "batches_total": batches_total, "batches_cached": batches_cached,
         "batches_called": batches_called, "episodes": all_episodes,
     }
+    usage = usage_stats(batches_called, (time.monotonic() - usage_t0) * 1000)
     if failures:
         warnings.extend(failures)
     if not collected and not used:
@@ -535,7 +568,7 @@ def main(argv=None) -> int:
             "reason": "未使用 LLM（%s），已回退本地规则候选；可在设置中填接口地址、模型名与 API Key 后重试。"
                       % (failures[0] if failures else "模型未返回候选"),
             **stats,
-        }, prompt_hash)
+        }, prompt_hash, usage)
         return 0
 
     # 失败批的规则候选并入收集集(去重逻辑同下:同 point_id 保留分高者)
@@ -561,7 +594,7 @@ def main(argv=None) -> int:
     write_outputs(work, points, cfg, {
         "used": used, "cache_hit": cache_hit, "reason": reason, "warnings": warnings,
         **stats,
-    }, prompt_hash)
+    }, prompt_hash, usage)
     return 0
 
 
