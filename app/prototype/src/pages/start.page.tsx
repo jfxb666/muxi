@@ -7,14 +7,18 @@
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
+// 浏览器预览专用桌面桥 mock（Electron 内 window.desktop 已存在时自动让位）
+import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
 import { desktop, type DesktopAppInfo, type ProjectSummary } from '../desktop/bridge';
 import { useOneclickStore, type OneclickStage } from '../stores/oneclick.store';
 import { useTaskStore } from '../stores/task.store';
 import { pushToast } from '../components/ui/toast';
 import { EmptyState } from '../components/ui/empty-state';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
+import { confirmDialog } from '../core/native-dialog';
+import { buildBatchPlan, type BatchStep } from '../utils/batch-factory';
 import {
   deriveProjectRowStatus,
   type ProjectRowAction,
@@ -290,8 +294,17 @@ export default function StartPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'create' | 'refresh' | 'batch' | ''>('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
+  /** W5.3 批量工厂勾选集 */
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchRunning, setBatchRunning] = useState(false);
   const openOnboarding = useOnboardingStore((s) => s.open);
   const onboardingDone = useOnboardingDone();
+
+  // 浏览器预览（无 Electron 主进程）注入 mock 桥，仅补齐批量工厂联调所需方法；
+  // Electron 桌面端 window.desktop 已存在时 mock 自动让位。
+  useEffect(() => {
+    installBrowserMock();
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!desktop?.projectList) {
@@ -410,6 +423,133 @@ export default function StartPage() {
     if (!opened.ok) pushToast(opened.error || '打开示例工程失败', 'error');
   };
 
+  /**
+   * W5.3 批量工厂：勾选多剧 → 一键排队全流程(先分析后出片)。
+   * DAG 由 buildBatchPlan 生成；执行按剧推进:
+   *   projectOpen(切主进程 current) → analysisRun → aiAnalyze → pipelineRun。
+   * analysisRun/pipelineRun 在主进程分别经 taskQueue('analysis'/'pipeline') 排队,
+   * 多剧时自然“排满分析→出片队列”;本页仅按依赖顺序发起并精确跟踪任务条目。
+   */
+  const runBatchFactory = async () => {
+    if (!desktop?.projectOpen || !desktop.analysisRun || !desktop.aiAnalyze || !desktop.pipelineRun) {
+      pushToast('桌面端不可用，无法启动批量工厂', 'error');
+      return;
+    }
+    const selected = projects.filter((project) => selectedIds.has(project.id));
+    if (selected.length === 0) {
+      pushToast('先勾选要进工厂的剧（列表左侧复选框）');
+      return;
+    }
+    const plan = buildBatchPlan(
+      selected.map((project) => ({
+        projectId: project.id,
+        title: project.title,
+        sourceDir: project.sourceDir,
+        stage: Number(project.stage) || 1,
+      })),
+    );
+    const stepCount = plan.steps.length;
+    const analysisCount = plan.steps.filter((step) => step.kind === 'analysis').length;
+    const ok = await confirmDialog({
+      title: '启动批量工厂',
+      message: `已选 ${selected.length} 部剧，共 ${stepCount} 个任务（分析 ${analysisCount} + 出片 ${stepCount - analysisCount}）。将按“先分析后出片”自动排队，期间可随时打开任务中心查看进度。`,
+    });
+    if (!ok) return;
+
+    setBatchRunning(true);
+    setSelectedIds(new Set());
+    const taskStore = useTaskStore.getState();
+    /** 步骤 id → 任务条目 id（finishById 精确结算，不误伤同剧并行的其他任务） */
+    const taskIds = new Map<string, string>();
+    const track = (step: BatchStep): string => {
+      const id = useTaskStore.getState().start(step.kind, step.title);
+      taskIds.set(step.id, id);
+      return id;
+    };
+    const settle = (step: BatchStep, status: 'done' | 'failed' | 'cancelled', message?: string) => {
+      const id = taskIds.get(step.id);
+      if (id) useTaskStore.getState().finishById(id, status, message);
+    };
+
+    let okProjects = 0;
+    let failedProjects = 0;
+    try {
+      for (const item of plan.projects) {
+        // 打开工程：主进程 registry.current 切到该剧，后续 analysis/ai/pipeline 都作用于它
+        const opened = await desktop.projectOpen({ projectId: item.projectId });
+        if (!opened.ok) {
+          pushToast(`「${item.title}」打开失败：${opened.error || '未知错误'}`, 'error');
+          for (const step of item.steps) settle(step, 'failed', opened.error || '打开工程失败');
+          failedProjects += 1;
+          continue;
+        }
+        let analysisOk = item.skippedAnalysis; // 已到出片阶段视为分析已通过
+        for (const step of item.steps) {
+          if (step.kind === 'analysis') {
+            track(step);
+            try {
+              const result = await desktop.analysisRun();
+              const cancelled = result.canceled || /取消|cancel/i.test(result.reason || '');
+              if (!result.ok) {
+                settle(step, cancelled ? 'cancelled' : 'failed', result.reason || '素材分析失败');
+                pushToast(`「${item.title}」分析失败：${result.reason || '未知错误'}`, 'error');
+                break;
+              }
+              settle(step, 'done');
+              analysisOk = true;
+            } catch (error) {
+              settle(step, 'failed', String((error as Error)?.message || error));
+              break;
+            }
+          } else {
+            if (!analysisOk) {
+              settle(step, 'cancelled', '前序分析未完成，已跳过出片');
+              continue;
+            }
+            track(step);
+            try {
+              // 出片前跑 AI 高光识别（llm_hooks 烘焙加权分;失败如实提示,仍允许用规则分组合）
+              try {
+                await desktop.aiAnalyze();
+              } catch (aiError) {
+                pushToast(`「${item.title}」AI 识别失败：${String((aiError as Error)?.message || aiError)}`, 'error');
+              }
+              const result = await desktop.pipelineRun({
+                jobId: crypto.randomUUID(),
+                draftName: item.title.slice(0, 40) || '未命名作品',
+                materialDir: item.sourceDir,
+              });
+              if (!result.ok) {
+                const cancelled = Boolean(result.canceled) || /取消|cancel/i.test(result.error || '');
+                settle(step, cancelled ? 'cancelled' : 'failed', result.error || '出片失败');
+                pushToast(`「${item.title}」出片失败：${result.error || '未知错误'}`, 'error');
+                break;
+              }
+              settle(step, 'done');
+            } catch (error) {
+              settle(step, 'failed', String((error as Error)?.message || error));
+              break;
+            }
+          }
+        }
+        // 该剧全部步骤跑完（或失败跳出）：出片成功即计成功
+        const pipelineStep = item.steps.find((step) => step.kind === 'pipeline');
+        const pipelineTask = pipelineStep ? taskStore.tasks.find((t) => t.id === taskIds.get(pipelineStep.id)) : null;
+        if (pipelineTask?.status === 'done') okProjects += 1;
+        else failedProjects += 1;
+        await refresh();
+      }
+      pushToast(
+        failedProjects === 0
+          ? `批量工厂完成：${okProjects} 部剧已出片。`
+          : `批量工厂结束：${okProjects} 部成功，${failedProjects} 部未完成，详情见任务中心。`,
+        failedProjects === 0 ? 'success' : undefined,
+      );
+    } finally {
+      setBatchRunning(false);
+    }
+  };
+
   return (
     <div className="min-h-screen w-full bg-surface-base text-text-primary">
       {/* 顶栏与设置抽屉由外壳 desktop/index.tsx 统一挂载，页面内不再重复挂 */}
@@ -450,6 +590,17 @@ export default function StartPage() {
             >
               <RefreshCw className={`h-4 w-4 ${busy === 'refresh' ? 'animate-spin' : ''}`} />
               {busy === 'refresh' ? '读取中' : '刷新'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void runBatchFactory()}
+              disabled={batchRunning || selectedIds.size === 0}
+              data-testid="batch-factory"
+              className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
+              title="勾选多部剧后一键排队全流程：先批量分析，再批量出片；任务按依赖顺序排满队列"
+            >
+              {batchRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Factory className="h-4 w-4" />}
+              {batchRunning ? '工厂运行中' : `批量工厂${selectedIds.size > 0 ? `（${selectedIds.size}）` : ''}`}
             </button>
             <button
               type="button"
@@ -526,6 +677,15 @@ export default function StartPage() {
                 project={project}
                 first={index === 0}
                 onAction={runRowAction}
+                selected={selectedIds.has(project.id)}
+                onToggle={(checked) =>
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (checked) next.add(project.id);
+                    else next.delete(project.id);
+                    return next;
+                  })
+                }
               />
             ))}
           </section>
@@ -546,15 +706,19 @@ export default function StartPage() {
   );
 }
 
-/** 单行工程：封面 + 标题/摘要 + 迷你产线 + 语境化按钮；整行可点进入，按钮阻止冒泡 */
+/** 单行工程：勾选(批量工厂) + 封面 + 标题/摘要 + 迷你产线 + 语境化按钮；整行可点进入，按钮阻止冒泡 */
 function ProjectRow({
   project,
   first,
   onAction,
+  selected,
+  onToggle,
 }: {
   project: ProjectSummary;
   first: boolean;
   onAction: (project: ProjectSummary, status: ProjectRowStatus) => void;
+  selected: boolean;
+  onToggle: (checked: boolean) => void;
 }) {
   const status = useProjectAnalyzing(project);
   const [acting, setActing] = useState(false);
@@ -573,12 +737,21 @@ function ProjectRow({
 
   return (
     <div
-      className={`u-project-row group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-base px-base py-snug ${
+      className={`u-project-row group grid w-full grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] items-center gap-base px-base py-snug ${
         first ? '' : 'border-t border-border-subtle/70'
       }`}
       data-testid="project-row"
       data-action={status.action}
+      data-selected={selected}
     >
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={(event) => onToggle(event.target.checked)}
+        aria-label={`勾选 ${project.title} 进批量工厂`}
+        data-testid="project-select"
+        className="h-4 w-4 shrink-0 cursor-pointer accent-[hsl(var(--color-brand-primary))] u-focus"
+      />
       <ProjectThumb project={project} />
       <button
         type="button"

@@ -26,6 +26,8 @@ interface TaskState {
   start: (kind: TaskKind, label: string) => string;
   applyProgress: (payload: { task?: string; phase?: string; percent?: number; current?: number; total?: number; pipelineTask?: string }) => void;
   finish: (kind: TaskKind, status: TaskStatus, message?: string) => void;
+  /** 按任务 id 精确完成(批量工厂 W5.3: 同类多任务并行时不能只结束第一条) */
+  finishById: (id: string, status: TaskStatus, message?: string) => void;
   cancel: (id: string) => void;
   remove: (id: string) => void;
   clearFinished: () => void;
@@ -109,6 +111,12 @@ export const useTaskStore = create<TaskState>((set) => ({
   finish: (kind, status, message) =>
     set((state) => commit(state.tasks.map((task) =>
       task.kind === kind && task.status === 'running'
+        ? { ...task, status, message, percent: status === 'done' ? 100 : task.percent, updatedAt: Date.now() }
+        : task,
+    ))),
+  finishById: (id, status, message) =>
+    set((state) => commit(state.tasks.map((task) =>
+      task.id === id && task.status === 'running'
         ? { ...task, status, message, percent: status === 'done' ? 100 : task.percent, updatedAt: Date.now() }
         : task,
     ))),
