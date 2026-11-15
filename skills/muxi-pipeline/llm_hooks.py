@@ -56,6 +56,38 @@ HOOK_WORDS = (
 )
 EMOTION_RE = re.compile(r"[!?！？]")
 
+# ---- v2.0 W2.2 钩子链:五类枚举 + 0-100 强度分 + 一句话理由 ----
+HOOK_TYPE_ENUM = ("conflict", "reversal", "suspense", "emotion", "spectacle")
+HOOK_TYPE_LABEL = {
+    "conflict": "冲突", "reversal": "反转", "suspense": "悬念",
+    "emotion": "情绪", "spectacle": "名场面",
+}
+# 旧自由文本/中文标签 → 枚举(兼容历史 ai_highlight.json 与模型自由发挥)
+HOOK_FREE_TEXT_MAP = {
+    "冲突": "conflict", "冲突断点": "conflict", "冲突反转": "conflict",
+    "反转": "reversal", "反转前": "reversal", "反转前一刻": "reversal",
+    "悬念": "suspense", "悬念断点": "suspense", "身份悬念": "suspense",
+    "情绪": "emotion", "情绪爆点": "emotion", "情绪断点": "emotion",
+    "名场面": "spectacle", "场面": "spectacle",
+}
+CONFLICT_WORDS = ("凭什么", "开除", "滚", "配吗", "打脸", "破产", "跪", "道歉",
+                  "你敢", "废物", "滚出", "威胁", "完了")
+REVERSAL_WORDS = ("原来", "其实", "才是", "真相", "揭穿", "竟然是", "反转",
+                  "没想到", "身份", "总裁", "董事长", "秘密")
+SUSPENSE_WORDS = ("等等", "别走", "还没完", "且听", "下集", "门开了", "电话响",
+                  "突然", "就在这时", "谁知", "来不及", "你猜", "刚要走")
+EMOTION_WORDS = ("对不起", "原谅", "恨", "我爱你", "哭", "眼泪", "后悔",
+                 "心疼", "难过", "舍不得", "别哭")
+SPECTACLE_WORDS = ("爆炸", "车祸", "跳楼", "血", "杀", "救人", "救护车",
+                   "大火", "跳", "摔", "婚礼", "枪")
+HOOK_REASON_TEXT = {
+    "conflict": "台词含正面冲突/施压表达，适合做冲突断点",
+    "reversal": "台词指向身份或信息反转，适合在揭晓前切断",
+    "suspense": "台词留有未说完的悬念，适合切断留钩",
+    "emotion": "台词情绪浓度高，适合做情绪断点",
+    "spectacle": "台词指向强动作/名场面，适合做画面钩子",
+}
+
 SYSTEM_PROMPT = """你是短剧投流素材剪辑顾问。用户给你一批台词稿，每行格式：
 [句ID] 第E集 | 台词
 你的任务是找出适合做成片开头的「高光」和适合切断留悬念的「钩子」。
@@ -68,7 +100,8 @@ USER_TEMPLATE = """请分析以下台词，输出严格 JSON：
    "description":"一句画面描述","content":"标题式开场短句","tag":"冲突反转",
    "narration_candidates":["开场旁白1","开场旁白2","开场旁白3"]},
   {"sub_index":87,"type":"hook","score":0.88,
-   "end_point_reason":"为什么适合在这里断","hook_type":"身份悬念"}
+   "hook_type":"suspense","hook_score":86,"reason":"在真相揭晓前一刻切断留钩",
+   "end_point_reason":"为什么适合在这里断"}
 ]}
 
 规则：
@@ -79,6 +112,9 @@ __HIGHLIGHT_RULE__
 __HOOK_RULE__
 __NARRATION_RULE__
 4. 每批最多挑 12 个 highlight 与 4 个 hook，宁缺毋滥。
+5. 每个 hook 必须给 hook_type（五选一：conflict=冲突 / reversal=反转 / suspense=悬念 /
+   emotion=情绪 / spectacle=名场面）、hook_score（0–100 整数，钩子强度）、
+   reason（≤40 字，为什么在这里断）。
 
 台词：
 __LINES__
@@ -215,6 +251,69 @@ def parse_json_content(text: str) -> dict:
         raise ValueError("模型返回不是合法 JSON")
 
 
+def call_api_with_retry(cfg: dict, system: str, user: str) -> dict:
+    """W2.2 解析容错:坏 JSON 重试 1 次(第一次带 response_format,重试去掉),
+    两次都失败抛 RuntimeError,由批次循环回退规则候选。其余异常直接上抛。"""
+    try:
+        return call_api(cfg, system, user, json_format=True)
+    except Exception as first_error:
+        try:
+            return call_api(cfg, system, user, json_format=False)
+        except Exception as second_error:
+            raise RuntimeError("%s；重试仍失败：%s"
+                               % (str(first_error)[:100], str(second_error)[:100]))
+
+
+def normalize_hook_type(value) -> str | None:
+    """模型/落盘的 hook_type → 枚举;无法识别返回 None(由文本分类兜底)。"""
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    if v in HOOK_TYPE_ENUM:
+        return v
+    mapped = HOOK_FREE_TEXT_MAP.get(value.strip()) or HOOK_FREE_TEXT_MAP.get(v)
+    if mapped:
+        return mapped
+    for enum_v in HOOK_TYPE_ENUM:
+        if enum_v in v:
+            return enum_v
+    return None
+
+
+def hook_score_of(raw_score, base_score=None) -> int:
+    """hook_score 归一:0-100 直接用;0-1 小数放大;越界收敛;非法从 score(0-1)推导。"""
+    try:
+        s = float(raw_score)
+    except (TypeError, ValueError):
+        s = None
+    if s is None or s != s:  # NaN
+        s = float(base_score) if base_score is not None else 0.0
+    if 0 <= s <= 1:
+        s *= 100.0
+    return int(round(max(0.0, min(100.0, s))))
+
+
+def classify_hook(text: str) -> tuple[str, int, str]:
+    """事件链文本 → (枚举钩子类型, 0-100 强度分, 一句话理由)。规则版兜底。"""
+    t = text or ""
+    hits = {
+        "conflict": sum(1 for w in CONFLICT_WORDS if w in t),
+        "reversal": sum(1 for w in REVERSAL_WORDS if w in t),
+        "suspense": sum(1 for w in SUSPENSE_WORDS if w in t),
+        "emotion": sum(1 for w in EMOTION_WORDS if w in t),
+        "spectacle": sum(1 for w in SPECTACLE_WORDS if w in t),
+    }
+    if sum(hits.values()) == 0:
+        # 无特征词:按标点情绪给低档悬念兜底,不空转
+        emo = 1 if EMOTION_RE.search(t) else 0
+        return "suspense", 40 + emo * 10, "未命中特征词，按悬念断点保守兜底"
+    best = max(hits.items(), key=lambda kv: (kv[1], kv[0] == "suspense"))
+    htype = best[0]
+    # 命中词数 ×25 + 情绪标点 ×10,封顶 95(规则分不冒充满分)
+    score = min(95, best[1] * 25 + (10 if EMOTION_RE.search(t) else 0) + 40)
+    return htype, score, HOOK_REASON_TEXT[htype]
+
+
 def points_from_model(raw_points: list, rows: list[dict], cfg: dict) -> list[dict]:
     """只信 sub_index；时间码一律回查实测 a_abs/b_abs。"""
     by_idx = {r["idx"]: r for r in rows}
@@ -252,7 +351,19 @@ def points_from_model(raw_points: list, rows: list[dict], cfg: dict) -> list[dic
         }
         if ptype == "hook":
             point["end_point_reason"] = str(item.get("end_point_reason") or "")[:80]
-            point["hook_type"] = str(item.get("hook_type") or "")[:30]
+            # W2.2 钩子链:类型枚举化(模型自由文本→映射,识别不了用台词文本兜底分类),
+            # 强度分 0-100(兼容 0-1 小数),理由落盘——「为什么选它」的数据源
+            enum_type = normalize_hook_type(item.get("hook_type"))
+            reason = str(item.get("reason") or "")[:60]
+            if enum_type is None:
+                enum_type, text_score, text_reason = classify_hook(row["text"])
+                point["hook_score"] = hook_score_of(item.get("hook_score"), score)
+                if not reason:
+                    reason = text_reason
+            else:
+                point["hook_score"] = hook_score_of(item.get("hook_score"), score)
+            point["hook_type"] = enum_type
+            point["reason"] = reason
         else:
             point["narration_candidates"] = [str(c)[:60] for c in candidates[:6]]
             picks = point["narration_candidates"]
@@ -299,13 +410,15 @@ def rule_candidates(rows: list[dict], cfg: dict) -> list[dict]:
     for r, _s, k, _h, k_hits in hooks:
         if k_hits == 0 and k < 1.0:
             continue
+        htype, hscore, reason = classify_hook(r["text"])
         out.append({
             "point_id": "hk_rule_%d" % r["idx"], "episode": r["episode"], "sub_index": r["idx"],
             "start_ms": int(round(r["a_abs"] * 1000)), "end_ms": int(round(r["b_abs"] * 1000)),
             "type": "hook", "score": round(min(0.85, 0.3 + k * 0.08), 2),
             "description": r["text"][:60], "content": "", "tag": "规则候选",
-            "end_point_reason": "台词含悬念/打断词，适合在此切断留钩子",
-            "hook_type": "悬念断点", "source": "manual",
+            "end_point_reason": reason,
+            "hook_type": htype, "hook_score": hscore, "reason": reason,
+            "source": "manual",
         })
     return out
 
@@ -378,6 +491,7 @@ def main(argv=None) -> int:
     used = False
     batches_cached = 0
     batches_called = 0
+    fallback_points: list[dict] = []  # 失败批的集回退规则候选(钩子链兜底)
     for i, batch in enumerate(batches, 1):
         sys_msg, user_msg = make_prompt(batch, cfg)
         lines = "\n".join("[%d] 第%d集 | %s" % (r["idx"], r["episode"], r["text"][:120]) for r in batch)
@@ -394,15 +508,7 @@ def main(argv=None) -> int:
             except (OSError, ValueError):
                 pass
         try:
-            try:
-                raw = call_api(cfg, sys_msg, user_msg, json_format=True)
-            except Exception as first_error:
-                # 部分端点不支持 response_format，去掉该字段再试一次
-                try:
-                    raw = call_api(cfg, sys_msg, user_msg, json_format=False)
-                except Exception as second_error:
-                    raise RuntimeError("%s；去掉 response_format 重试仍失败：%s"
-                                       % (str(first_error)[:100], str(second_error)[:100]))
+            raw = call_api_with_retry(cfg, sys_msg, user_msg)
             pts = points_from_model(raw.get("points") if isinstance(raw, dict) else raw, rows, cfg)
             collected.extend(pts)
             used = True
@@ -412,8 +518,9 @@ def main(argv=None) -> int:
                     json.dump({"points": pts}, fp, ensure_ascii=False)
             except OSError:
                 warnings.append("本地缓存写入失败（不影响本次结果）")
-        except Exception as exc:  # 单批失败不影响其它批，最终如实汇总
+        except Exception as exc:  # 单批失败不影响其它批:该批的集回退规则候选,不空手
             failures.append("第 %d/%d 批：%s" % (i, len(batches), str(exc)[:160]))
+            fallback_points.extend(rule_candidates(batch, cfg))
 
     stats = {
         "batches_total": batches_total, "batches_cached": batches_cached,
@@ -430,6 +537,9 @@ def main(argv=None) -> int:
             **stats,
         }, prompt_hash)
         return 0
+
+    # 失败批的规则候选并入收集集(去重逻辑同下:同 point_id 保留分高者)
+    collected.extend(fallback_points)
 
     # 去重：同 point_id 保留分高者
     best: dict[str, dict] = {}

@@ -260,5 +260,168 @@ class LlmHooksTest(unittest.TestCase):
             self.assertTrue((work / "ai_narration.json").exists())
 
 
+class HookChainTest(unittest.TestCase):
+    """W2.2 钩子链 v1:事件链文本→五类枚举+0-100 强度分+理由;坏 JSON 重试 1 次;
+    无 key/超时→规则兜底(开场冲突词保底 ≥70 分)。"""
+
+    def test_classify_conflict_word_scores_at_least_70(self):
+        htype, score, reason = llm_hooks.classify_hook("你凭什么开除我？我可是总监！")
+        self.assertEqual(htype, "conflict")
+        self.assertGreaterEqual(score, 70)
+        self.assertTrue(reason)
+
+    def test_classify_maps_each_category(self):
+        cases = {
+            "suspense": "等等，你先别走，还没完",
+            "reversal": "原来你才是真正的董事长",
+            "emotion": "对不起，我恨你，我不会原谅你",
+        }
+        for want, text in cases.items():
+            htype, score, reason = llm_hooks.classify_hook(text)
+            self.assertEqual(htype, want, text)
+            self.assertTrue(0 <= score <= 100)
+            self.assertTrue(reason)
+
+    def test_classify_default_is_suspense(self):
+        htype, score, _reason = llm_hooks.classify_hook("今天天气不错")
+        self.assertEqual(htype, "suspense")
+        self.assertTrue(0 <= score <= 100)
+
+    def test_rule_candidates_hooks_carry_enum_score_reason(self):
+        rows = [
+            {"idx": i, "episode": 1 + i // 5, "a_abs": i * 4.0, "b_abs": i * 4.0 + 3.0,
+             "text": t}
+            for i, t in enumerate([
+                "你竟然是总裁？", "等等，先别走", "原来真相是这样",
+                "公司破产了！", "你以为这就完了？", "明天再来",
+                "身份终于揭穿", "谁知门开了", "打脸来得太快", "来不及了",
+            ])
+        ]
+        hooks = [p for p in llm_hooks.rule_candidates(rows, llm_hooks.FALLBACK_CONFIG)
+                 if p["type"] == "hook"]
+        self.assertTrue(hooks)
+        for p in hooks:
+            self.assertIn(p["hook_type"], llm_hooks.HOOK_TYPE_ENUM)
+            self.assertTrue(0 <= p["hook_score"] <= 100)
+            self.assertTrue(p["reason"])
+
+    def test_points_from_model_keeps_hook_fields(self):
+        rows = [{"idx": 7, "episode": 3, "a_abs": 12.5, "b_abs": 15.75, "text": "真相即将揭晓"}]
+        raw = [{"sub_index": 7, "type": "hook", "score": 0.88,
+                "end_point_reason": "真相将揭", "hook_type": "suspense",
+                "hook_score": 86, "reason": "在揭晓前一刻切断"}]
+        pts = llm_hooks.points_from_model(raw, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(len(pts), 1)
+        self.assertEqual(pts[0]["hook_type"], "suspense")
+        self.assertEqual(pts[0]["hook_score"], 86)
+        self.assertEqual(pts[0]["reason"], "在揭晓前一刻切断")
+
+    def test_points_from_model_normalizes_hook_payload(self):
+        """自由文本 hook_type 映射枚举;0-1 小数 hook_score 放大到 0-100;缺省从 score 推导。"""
+        rows = [{"idx": 7, "episode": 3, "a_abs": 12.5, "b_abs": 15.75, "text": "真相即将揭晓"}]
+        raw = [{"sub_index": 7, "type": "hook", "score": 0.8,
+                "hook_type": "身份悬念", "hook_score": 0.9}]
+        pts = llm_hooks.points_from_model(raw, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(pts[0]["hook_type"], "suspense")
+        self.assertEqual(pts[0]["hook_score"], 90)
+        raw2 = [{"sub_index": 7, "type": "hook", "score": 0.8}]
+        pts2 = llm_hooks.points_from_model(raw2, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(pts2[0]["hook_score"], 80, "缺 hook_score 时从 0-1 score 推导")
+
+    def test_points_from_model_falls_back_to_text_classification(self):
+        rows = [{"idx": 7, "episode": 3, "a_abs": 12.5, "b_abs": 15.75, "text": "你凭什么开除我"}]
+        raw = [{"sub_index": 7, "type": "hook", "score": 0.8, "hook_type": "完全乱写的类型"}]
+        pts = llm_hooks.points_from_model(raw, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(pts[0]["hook_type"], "conflict")
+        self.assertGreaterEqual(pts[0]["hook_score"], 70)
+
+    def test_hook_prompt_requests_enum_score_reason(self):
+        _sys, user = llm_hooks.make_prompt(
+            [{"idx": 1, "episode": 1, "a_abs": 0.0, "b_abs": 2.0, "text": "测试"}],
+            llm_hooks.FALLBACK_CONFIG)
+        for token in ("hook_type", "hook_score", "reason",
+                      "conflict", "reversal", "suspense", "emotion", "spectacle"):
+            self.assertIn(token, user)
+
+    def test_bad_json_retries_once_then_accepts_second(self):
+        calls = {"n": 0}
+
+        def fake_call(cfg, system, user, json_format=True):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ValueError("模型返回不是合法 JSON")
+            return {"points": [{"sub_index": 0, "type": "hook", "score": 0.9,
+                                "hook_type": "suspense", "hook_score": 88, "reason": "r"}]}
+
+        orig = llm_hooks.call_api
+        llm_hooks.call_api = fake_call
+        try:
+            raw = llm_hooks.call_api_with_retry({}, "s", "u")
+        finally:
+            llm_hooks.call_api = orig
+        self.assertEqual(calls["n"], 2, "坏 JSON 必须恰好重试 1 次")
+        self.assertEqual(raw["points"][0]["hook_score"], 88)
+
+    def test_bad_json_twice_raises_for_batch_fallback(self):
+        calls = {"n": 0}
+
+        def fake_call(cfg, system, user, json_format=True):
+            calls["n"] += 1
+            raise ValueError("模型返回不是合法 JSON")
+
+        orig = llm_hooks.call_api
+        llm_hooks.call_api = fake_call
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                llm_hooks.call_api_with_retry({}, "s", "u")
+        finally:
+            llm_hooks.call_api = orig
+        self.assertEqual(calls["n"], 2)
+        self.assertIn("重试仍失败", str(ctx.exception))
+
+    def test_failed_batch_falls_back_to_rule_candidates(self):
+        """一批超时另一批成功:失败批的集回退规则候选,成功批照常出 AI 点。"""
+        work_lines = [
+            (1, "等等，你先别走"), (1, "怎么可能是我"),
+            (2, "你竟然是总裁"), (2, "原来真相是这样"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "subs_abs.tsv").write_text(
+                "n\ta\tb\ta_abs\tb_abs\ttext\n"
+                + "".join("%d\t0\t3\t%d\t%d\t%s\n" % (ep, i * 5, i * 5 + 3, t)
+                          for i, (ep, t) in enumerate(work_lines)), encoding="utf-8")
+            (work / "project.json").write_text(json.dumps({
+                "llmEnabled": True, "llmProvider": "api",
+                "llmBaseUrl": "https://api.openai.com/v1", "llmModel": "test-model",
+                "llmTimeoutMs": 1000, "llmBatchEpisodes": 1, "withNarration": False,
+            }), encoding="utf-8")
+
+            def fake_call(cfg, system, user, json_format=True):
+                if "第1集" in user:
+                    raise RuntimeError("模拟超时")
+                return {"points": [{"sub_index": 2, "type": "hook", "score": 0.9,
+                                    "end_point_reason": "测试", "hook_type": "reversal",
+                                    "hook_score": 91, "reason": "模型理由"}]}
+
+            orig = llm_hooks.call_api
+            llm_hooks.call_api = fake_call
+            try:
+                rc = llm_hooks.main(["--work", str(work),
+                                     "--config", str(work / "project.json")])
+            finally:
+                llm_hooks.call_api = orig
+            self.assertEqual(rc, 0)
+            status = json.loads((work / "ai_status.json").read_text(encoding="utf-8"))
+            self.assertTrue(status["used"])
+            pts = json.loads((work / "ai_highlight.json").read_text(encoding="utf-8"))["points"]
+            rule_hooks = [p for p in pts if p["type"] == "hook" and p["point_id"].startswith("hk_rule")]
+            ai_hooks = [p for p in pts if p["type"] == "hook" and p["point_id"].startswith("hk_")]
+            self.assertTrue(rule_hooks, "失败批(第1集)必须回退规则候选")
+            self.assertTrue(all(p["hook_type"] in llm_hooks.HOOK_TYPE_ENUM for p in rule_hooks))
+            self.assertTrue(any(p["point_id"] == "hk_2" for p in ai_hooks), "成功批保留 AI 点")
+            self.assertTrue(all("reason" in p for p in pts))
+
+
 if __name__ == "__main__":
     unittest.main()
