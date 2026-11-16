@@ -9,9 +9,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { runPipelineProcess } = require('../pyrunner.cjs');
+const pyrunner = require('../pyrunner.cjs');
 const { detectFfmpeg } = require('../media.cjs');
 const { buildPreviewSegments } = require('../preview-segments.cjs');
+const envcheck = require('../envcheck.cjs');
+const envfix = require('../envfix.cjs');
+
+/** 晚绑定：测试通过替换 pyrunner.runPipelineProcess 注入假进程执行器。 */
+const runPipelineProcess = (...args) => pyrunner.runPipelineProcess(...args);
 
 const readJsonSafe = (file, fallback) => {
   try {
@@ -35,7 +40,7 @@ const toSummary = (entry, registry) => (entry ? {
 } : null);
 
 const registerProjectLibraryRoutes = ({
-  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue,
+  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue, logger,
 }) => {
   const analysisController = { current: null };
   /** 批量队列(P8):注入了共享队列就按 kind='analysis' 排队,与产线生成共享并发度 */
@@ -52,7 +57,48 @@ const registerProjectLibraryRoutes = ({
   const duanjuScript = (name) =>
     path.join(repoRoot, 'skills', 'duanju-cut-planning', 'scripts', name);
 
-  /** 跑一个分析子阶段：返回 {code, out, err}，进度/取消走 AbortSignal。 */
+  /**
+   * 各分析脚本支持的 CLI 参数白名单（argparse 不认的参数会 exit 2）。
+   * 与 skills/duanju-cut-planning/scripts/*.py 的 add_argument 保持同步：
+   * - 01_timeline.py: --dir --work --ffprobe --conv（无 --ffmpeg）
+   * - 02_ocr_dir.py:  --dir --work --fps --ffmpeg --ffprobe 等
+   * - 03_merge_ocr.py: --work（纯本地合并，不需要媒体工具）
+   */
+  const STAGE_FLAGS = {
+    '01_timeline.py': new Set(['--dir', '--work', '--ffprobe', '--conv']),
+    '02_ocr_dir.py': new Set(['--dir', '--work', '--crop', '--fps', '--part', '--parts',
+      '--min-score', '--allow-latin', '--ffmpeg', '--ffprobe', '--keep-frames']),
+    '03_merge_ocr.py': new Set(['--work', '--merge-gap', '--expand']),
+  };
+
+  /** 只把该脚本认得的媒体工具参数拼进去，避免 argparse「unrecognized arguments」exit 2。 */
+  const buildStageArgs = (scriptName, args, ffmpeg) => {
+    const allowed = STAGE_FLAGS[scriptName] || new Set();
+    const extra = [];
+    const pushIfAllowed = (flag, value) => {
+      if (allowed.has(flag) && value) extra.push(flag, value);
+    };
+    pushIfAllowed('--ffmpeg', ffmpeg.ffmpeg?.path);
+    pushIfAllowed('--ffprobe', ffmpeg.ffprobe?.path);
+    return [...args, ...extra];
+  };
+
+  /** 取 stderr 尾部里最能说明问题的一行（完整尾部可能很长且含告警噪音）。 */
+  const pickErrorLine = (stderrTail) => {
+    const lines = String(stderrTail || '').split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    // 跳过 traceback 头/缩进帧/usage 行，优先取真正的异常或错误行：
+    // argparse 的报错行长这样: "01_timeline.py: error: unrecognized arguments: --ffmpeg C:\..."
+    // python 异常的最后一行通常是 "RuntimeError: xxx" / "FileNotFoundError: xxx"
+    const isNoise = (line) =>
+      /^(Traceback|usage:)/i.test(line) || /^at\s|^\s/.test(line) || /^During handling/i.test(line);
+    const meaningful = lines.filter((line) => !isNoise(line));
+    const pool = meaningful.length ? meaningful : lines;
+    const errorLine = pool.find((line) => /error|错误|异常|失败|not found|不存在|No such/i.test(line));
+    return (errorLine || pool[pool.length - 1]).slice(0, 200);
+  };
+
+  /** 跑一个分析子阶段：返回 {code, ok, stdout, stderrTail}，进度/取消走 AbortSignal。 */
   const runStage = async ({ scriptName, args, signal, stageLabel, onEvent }) => {
     const cfg = getStore().get();
     const py = resolvePythonPath({
@@ -60,12 +106,9 @@ const registerProjectLibraryRoutes = ({
       repoRoot,
     });
     const ffmpeg = detectFfmpeg(cfg);
-    const extra = [];
-    if (ffmpeg.ffmpeg?.path) extra.push('--ffmpeg', ffmpeg.ffmpeg.path);
-    if (ffmpeg.ffprobe?.path) extra.push('--ffprobe', ffmpeg.ffprobe.path);
     const result = await runPipelineProcess({
       command: py,
-      args: [duanjuScript(scriptName), ...args, ...extra],
+      args: [duanjuScript(scriptName), ...buildStageArgs(scriptName, args, ffmpeg)],
       signal,
       onEvent,
       env: { ...process.env },
@@ -104,12 +147,73 @@ const registerProjectLibraryRoutes = ({
     return { ok: true, project: toSummary(entry, registry) };
   });
 
+  /** 分析参数统一从配置取，与产线 envOptions 同构。 */
+  const analysisEnvOptions = () => {
+    const config = getStore().get() || {};
+    const paths = config.paths || {};
+    const ffmpeg = config.ffmpeg || {};
+    return {
+      ffmpegPath: ffmpeg.ffmpegPath || '',
+      ffprobePath: ffmpeg.ffprobePath || '',
+      pythonPath: (config.pipeline && config.pipeline.pythonPath) || '',
+      materialDir: paths.materialRoot || currentSourceDir(),
+      endingDir: paths.endingRoot || '',
+      draftDir: paths.draftOutput || '',
+      repoRoot,
+    };
+  };
+
+  /** 能自动修的阻塞项（建目录/换回内置 python/ffmpeg）静默修一轮再重检。 */
+  const autoHealEnv = async (initialReport) => {
+    const fixable = envcheck.getBlockingFailures(initialReport)
+      .filter((check) => check.fix && check.fix.kind === 'auto');
+    if (!fixable.length) return { report: initialReport, fixed: [] };
+    const fixed = [];
+    for (const check of fixable) {
+      // 每项重取配置：前一项的修复可能改了 ffmpeg/python 路径
+      const result = envfix.applyFix({
+        checkId: check.id, check, opts: analysisEnvOptions(), store: getStore(), repoRoot,
+      });
+      if (result.ok) {
+        fixed.push(check.id);
+        logger && logger.info('分析前环境自愈', { checkId: check.id, message: result.message });
+      } else {
+        logger && logger.warn('分析前环境自愈未生效', { checkId: check.id, message: result.message });
+      }
+    }
+    if (!fixed.length) return { report: initialReport, fixed };
+    envcheck.envProvider.invalidate();
+    return { report: await envcheck.envProvider.get(analysisEnvOptions(), true), fixed };
+  };
+
+  /** 分析前的环境自检：能自动准备的自动准备；仍阻塞的拦下并给出可读原因。 */
+  const ensureEnvReady = async () => {
+    try {
+      let report = await envcheck.envProvider.get(analysisEnvOptions());
+      const { report: healed, fixed } = await autoHealEnv(report);
+      report = healed;
+      const blocking = envcheck.getBlockingFailures(report);
+      if (!blocking.length) return { ok: true, fixed };
+      const reason = `运行环境还没就绪（已自动准备${fixed.length ? `：${fixed.join('、')}` : '无可用自动修复'}），还差：${blocking.map((check) => check.label).join('、')}。可在「设置 → 环境检测」查看详细指引。`;
+      logger && logger.warn('分析被环境闸门拦截', { blocking: blocking.map((check) => check.id) });
+      return { ok: false, reason, envReport: report };
+    } catch (error) {
+      // 环境自检自身出错不拦分析（探测脚本自己还会再验 ffprobe/python）
+      logger && logger.warn('分析前环境自检异常，跳过闸门', { error: String((error && error.message) || error) });
+      return { ok: true, fixed: [] };
+    }
+  };
+
   ipcMain.handle('desktop:analysis-run', async () => {
     const current = registry.current();
     if (!current) return { ok: false, reason: '尚未打开工程，请先在项目库新建或选择工程。', points: [] };
     const sourceDir = current.sourceDir;
     const workDir = registry.workDir(current.id);
     fs.mkdirSync(workDir, { recursive: true });
+
+    // 环境检测 + 自动准备：不阻塞项自动修，仍阻塞的直接给出可读原因
+    const envReady = await ensureEnvReady();
+    if (!envReady.ok) return { ok: false, reason: envReady.reason, points: [] };
 
     const controller = new AbortController();
     analysisController.current = controller;
@@ -131,7 +235,9 @@ const registerProjectLibraryRoutes = ({
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (probe.code !== 0) {
-          return { ok: false, reason: `素材探测失败（exit ${probe.code}）：${String(probe.err || '').slice(0, 200)}`, points: [] };
+          const detail = pickErrorLine(probe.stderrTail);
+          logger && logger.error('素材探测失败', { exitCode: probe.code, detail, stderrTail: probe.stderrTail });
+          return { ok: false, reason: `素材探测失败（exit ${probe.code}）：${detail}`, points: [] };
         }
         emit('run', 50, { total: 1 });
 
@@ -145,7 +251,9 @@ const registerProjectLibraryRoutes = ({
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (ocr.code !== 0) {
-          return { ok: false, reason: `字幕识别失败（exit ${ocr.code}）：${String(ocr.err || '').slice(0, 200)}`, points: [] };
+          const detail = pickErrorLine(ocr.stderrTail);
+          logger && logger.error('字幕识别失败', { exitCode: ocr.code, detail, stderrTail: ocr.stderrTail });
+          return { ok: false, reason: `字幕识别失败（exit ${ocr.code}）：${detail}`, points: [] };
         }
         emit('run', 85, { total: 1 });
 
@@ -159,7 +267,9 @@ const registerProjectLibraryRoutes = ({
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (merge.code !== 0) {
-          return { ok: false, reason: `台词合并失败（exit ${merge.code}）：${String(merge.err || '').slice(0, 200)}`, points: [] };
+          const detail = pickErrorLine(merge.stderrTail);
+          logger && logger.error('台词合并失败', { exitCode: merge.code, detail, stderrTail: merge.stderrTail });
+          return { ok: false, reason: `台词合并失败（exit ${merge.code}）：${detail}`, points: [] };
         }
 
         const subs = path.join(workDir, 'subs_abs.tsv');

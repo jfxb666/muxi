@@ -188,6 +188,7 @@ const registerIpc = () => {
     ipcMain, getStore, repoRoot: REPO_ROOT, registry: getRegistry(),
     resolvePythonPath,
     taskQueue,
+    logger: getLogger(),
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
   });
   // W4.3 投放回流:平台 CSV 报表解析 + 落盘 + 驾驶舱读取
