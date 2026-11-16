@@ -188,11 +188,15 @@ const registerProjectLibraryRoutes = ({
 
   /** 分析前的环境自检：能自动准备的自动准备；仍阻塞的拦下并给出可读原因。 */
   const ensureEnvReady = async () => {
+    // 分析只跑 probe→ocr→merge：只看这三步真正用得上的阻塞项
+    // （ffmpeg/ffprobe 找不到时 01 阶段还能靠脚本内兜底候选，所以只算提示不拦截）
+    const ANALYSIS_BLOCKING = new Set(['python', 'python-venv-packages', 'dir-material']);
     try {
       let report = await envcheck.envProvider.get(analysisEnvOptions());
       const { report: healed, fixed } = await autoHealEnv(report);
       report = healed;
-      const blocking = envcheck.getBlockingFailures(report);
+      const blocking = envcheck.getBlockingFailures(report)
+        .filter((check) => ANALYSIS_BLOCKING.has(check.id));
       if (!blocking.length) return { ok: true, fixed };
       const reason = `运行环境还没就绪（已自动准备${fixed.length ? `：${fixed.join('、')}` : '无可用自动修复'}），还差：${blocking.map((check) => check.label).join('、')}。可在「设置 → 环境检测」查看详细指引。`;
       logger && logger.warn('分析被环境闸门拦截', { blocking: blocking.map((check) => check.id) });
