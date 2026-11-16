@@ -190,7 +190,8 @@ const registerIpc = () => {
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
   registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry(),
     readProviderKey: (id) => getProviderKeyStore().read(id),
-    writeProviderKey: (id, key) => getProviderKeyStore().write(id, key) });
+    writeProviderKey: (id, key) => getProviderKeyStore().write(id, key),
+    sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); } });
   // W4.5 LLM 成本仪表盘:账本落 userData/llm-usage.json(与密钥/日志同层,不进工程目录)
   require('./lib/llm-meter.cjs').setUsageFilePath(path.join(app.getPath('userData'), 'llm-usage.json'));
   // W4.1 平台适配出包:规格校验 + 标题话题模板 + 出包目录落盘

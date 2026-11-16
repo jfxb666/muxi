@@ -28,6 +28,7 @@ import { WorkspaceRail } from '../components/oneclick/workspace-rail';
 import { PointDetail } from '../components/oneclick/point-detail';
 import { useOneclickStore } from '../stores/oneclick.store';
 import { desktop } from '../desktop/bridge';
+import { PipelineProgress } from '../components/ui/pipeline-progress';
 
 /** 快捷键帮助清单(? 键开关) */
 const HELP_ROWS: [string, string][] = [
@@ -262,7 +263,15 @@ function WorkflowGuideCard() {
 function StageImport() {
   const materialDir = useOneclickStore((s) => s.materialDir);
   const analyzing = useOneclickStore((s) => s.analyzing);
+  const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
   const setStage = useOneclickStore((s) => s.setStage);
+  const analyzeLabel = (() => {
+    if (!analyzing) return '开始分析';
+    const total = analyzeProgress?.total ?? 0;
+    const current = analyzeProgress?.current ?? 0;
+    // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说分析中
+    return total > 0 ? `分析中 · 第 ${Math.max(current, 1)}/${total} 批` : '分析中…';
+  })();
   return (
     <WorkspaceShell
       rail={<WorkspaceRail />}
@@ -273,15 +282,26 @@ function StageImport() {
         </>
       }
       footer={
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
-          disabled={!materialDir || analyzing}
-          title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
-          className="ui-btn ui-btn--primary w-full"
-        >
-          {analyzing ? '分析中…' : '开始分析'}
-        </button>
+        <div className="flex flex-col gap-tight">
+          {analyzing ? (
+            <PipelineProgress
+              task={analyzeLabel}
+              percent={analyzeProgress?.total ? analyzeProgress.percent : 0}
+              current={analyzeProgress?.total ? analyzeProgress.current : undefined}
+              total={analyzeProgress?.total || undefined}
+              phase="running"
+            />
+          ) : null}
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
+            disabled={!materialDir || analyzing}
+            title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
+            className="ui-btn ui-btn--primary w-full"
+          >
+            {analyzeLabel}
+          </button>
+        </div>
       }
     >
       <MaterialGrid />

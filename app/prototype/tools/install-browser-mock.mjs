@@ -59,8 +59,10 @@ export function installBrowserMock() {
       totalLines: 4,
     },
   });
-  const sendProgress = (task, percent) => {
-    window.dispatchEvent(new CustomEvent('desktop:progress', { detail: { task, percent } }));
+  const sendProgress = (task, percent, current, total) => {
+    window.dispatchEvent(new CustomEvent('desktop:progress', {
+      detail: { task, phase: 'run', percent, current: current ?? 0, total: total ?? 0 },
+    }));
   };
   /** 点级 upsert:有 point_id 原位覆盖,否则分配新 id 追加 */
   const upsertPoint = (point) => {
@@ -164,8 +166,13 @@ export function installBrowserMock() {
     aiAnalyze: async () => {
       // 分析闭环完成:第 2 集视为已分析(materialTags 翻新,网格「全部集已分析」可达)。
       // 真实产线里 ai-analyze 落库后 materialTags 重算;mock 用同一语义支撑键盘走查 E2E。
+      // 进度语义与真实 llm_hooks 一致:逐批推 desktop:progress(task='ai-analyze')。
+      for (let batch = 0; batch <= 3; batch++) {
+        sendProgress('ai-analyze', Math.round((batch / 3) * 100), batch, 3);
+        await delay(200);
+      }
       aiAnalyzed = true;
-      return { ok: true, used: true, reason: '', points: [], cacheHit: false, warnings: [] };
+      return { ok: true, used: true, reason: '', points: [], cacheHit: false, warnings: [], batchesTotal: 3, batchesCached: 0, batchesCalled: 3 };
     },
     pipelineRun: async (spec) => {
       for (const stage of ['probe', 'ocr', 'ai', 'plan', 'draft']) {

@@ -49,6 +49,7 @@ const registerProjectRoutes = ({
   ipcMain, getStore, repoRoot, resolveWorkDir, secretsFile, resolvePythonPath,
   readSecret, writeSecret, getRegistry,
   readProviderKey, writeProviderKey,
+  sendProgress,
 }) => {
   const workDirOf = resolveWorkDir;
 
@@ -123,7 +124,7 @@ const registerProjectRoutes = ({
   /** ai-analyze 早退分支也保持返回体形状一致（评审 Major 1） */
   const EMPTY_BATCH_STATS = { batchesTotal: 0, batchesCached: 0, batchesCalled: 0, episodes: [] };
 
-  const runPy = (scriptName, args) => new Promise((resolve) => {
+  const runPy = (scriptName, args, { onProgress } = {}) => new Promise((resolve) => {
     const cfg = getStore().get();
     const py = resolvePythonPath({
       configPythonPath: cfg.pipeline?.pythonPath,
@@ -136,10 +137,37 @@ const registerProjectRoutes = ({
     let out = '';
     let err = '';
     let settled = false;
+    let lineBuf = '';
     const finish = (code, message) => {
       if (settled) return;
       settled = true;
       resolve({ code, out, err: message ? `${err}\n${message}`.trim() : err });
+    };
+    /** 子进程 stdout 的进度行协议：一行一个 JSON（{"progress":..., "percent":...,...}）。
+     *  解析失败当普通日志；成功则经 sendProgress 推 desktop:progress 给渲染层。 */
+    const handleStdoutChunk = (chunk) => {
+      const text = String(chunk);
+      out += text;
+      if (typeof onProgress !== 'function') return;
+      lineBuf += text;
+      let nl;
+      while ((nl = lineBuf.indexOf('\n')) >= 0) {
+        const line = lineBuf.slice(0, nl).trim();
+        lineBuf = lineBuf.slice(nl + 1);
+        if (!line.startsWith('{')) continue;
+        try {
+          const doc = JSON.parse(line);
+          if (doc && doc.progress) {
+            onProgress({
+              task: String(doc.progress || scriptName),
+              phase: ['start', 'probing', 'run', 'done', 'error'].includes(doc.phase) ? doc.phase : 'run',
+              percent: Math.min(100, Math.max(0, Number(doc.percent) || 0)),
+              current: Number(doc.current) || 0,
+              total: Number(doc.total) || 0,
+            });
+          }
+        } catch { /* 非 JSON 行当日志 */ }
+      }
     };
     let proc;
     try {
@@ -148,7 +176,7 @@ const registerProjectRoutes = ({
       finish(-1, String((error && error.message) || error));
       return;
     }
-    proc.stdout.on('data', (chunk) => { out += String(chunk); });
+    proc.stdout.on('data', handleStdoutChunk);
     proc.stderr.on('data', (chunk) => { err += String(chunk); });
     proc.on('error', (error) => finish(-1, String((error && error.message) || error)));
     proc.on('close', (code) => finish(code, ''));
@@ -422,7 +450,12 @@ const registerProjectRoutes = ({
         reason: '已在设置中关闭 AI 语义分析，使用现有标记点。', warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
-    const result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath]);
+    const result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath], {
+      // 批次级进度：llm_hooks 每完成一批输出一行 JSON，这里转 desktop:progress(task='ai-analyze')
+      onProgress: typeof sendProgress === 'function'
+        ? (payload) => { try { sendProgress(payload); } catch { /* 进度发送失败不影响分析 */ } }
+        : undefined,
+    });
     if (result.code !== 0) {
       return {
         ok: false, used: false, cacheHit: false, points: readPoints(work),

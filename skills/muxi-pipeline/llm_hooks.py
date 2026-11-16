@@ -518,6 +518,20 @@ def usage_stats(batches_called: int, elapsed_ms: int) -> dict:
     }
 
 
+def emit_progress(batch_index: int, batches_total: int, batches_cached: int) -> None:
+    """批次级进度 → stdout 一行 JSON（进度协议 §desktop:progress）。
+    主进程逐行解析后转 desktop:progress(task='ai-analyze') 推给渲染层；
+    解析失败只当普通日志，不影响分析本身。"""
+    done = max(0, batch_index - 1 + batches_cached)  # 缓存命中批也算已完成；起跑报 0
+    total = max(1, int(batches_total))
+    percent = int(round(100.0 * min(done, total) / total))
+    print(json.dumps({
+        "progress": "ai-analyze", "phase": "run",
+        "percent": percent, "current": batch_index, "total": total,
+        "cached": int(batches_cached),
+    }), flush=True)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="AI 高光/钩子/旁白识别")
     ap.add_argument("--work", required=True)
@@ -553,6 +567,7 @@ def main(argv=None) -> int:
     batches_total = len(batches)
     all_episodes = sorted({r["episode"] for r in rows})
     warnings: list[str] = []
+    emit_progress(0, batches_total, 0)  # 起跑即报 0/total，UI 立刻有「总共多少批」
     if not bool(cfg.get("llmEnabled", True)):
         points = rule_candidates(rows, cfg)
         write_outputs(work, points, cfg, {
@@ -586,6 +601,7 @@ def main(argv=None) -> int:
                 collected.extend(cached_points)
                 used = True
                 batches_cached += 1
+                emit_progress(i, batches_total, batches_cached)
                 continue
             except (OSError, ValueError):
                 pass
@@ -595,6 +611,7 @@ def main(argv=None) -> int:
             collected.extend(pts)
             used = True
             batches_called += 1
+            emit_progress(i, batches_total, batches_cached)
             try:
                 with open(cache_path, "w", encoding="utf-8") as fp:
                     json.dump({"points": pts}, fp, ensure_ascii=False)
@@ -603,6 +620,7 @@ def main(argv=None) -> int:
         except Exception as exc:  # 单批失败不影响其它批:该批的集回退规则候选,不空手
             failures.append("第 %d/%d 批：%s" % (i, len(batches), str(exc)[:160]))
             fallback_points.extend(rule_candidates(batch, cfg))
+            emit_progress(i, batches_total, batches_cached)
 
     stats = {
         "batches_total": batches_total, "batches_cached": batches_cached,

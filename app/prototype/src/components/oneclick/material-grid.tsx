@@ -17,6 +17,7 @@ import { desktop, type DesktopAppInfo } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { useTaskStore } from '../../stores/task.store';
 import { pushToast } from '../ui/toast';
+import { PipelineProgress } from '../ui/pipeline-progress';
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|avi|flv|webm)$/i;
 
@@ -45,6 +46,7 @@ export function MaterialGrid() {
   const demoId = useOneclickStore((s) => s.demoId);
   const analyzing = useOneclickStore((s) => s.analyzing);
   const analyzeResult = useOneclickStore((s) => s.analyzeResult);
+  const setAnalyzeProgress = useOneclickStore((s) => s.setAnalyzeProgress);
   const [appInfo, setAppInfo] = React.useState<DesktopAppInfo | null>(null);
   const [pathInput, setPathInput] = React.useState('');
   const [dragActive, setDragActive] = React.useState(false);
@@ -61,6 +63,19 @@ export function MaterialGrid() {
       alive = false;
     };
   }, []);
+
+  // AI 分析批次进度:主进程 desktop:progress(task='ai-analyze') 逐批推 0→100
+  React.useEffect(() => {
+    if (!desktop?.onProgress) return undefined;
+    return desktop.onProgress((event) => {
+      if (event.task !== 'ai-analyze') return;
+      setAnalyzeProgress({
+        current: event.current ?? 0,
+        total: event.total ?? 0,
+        percent: event.percent ?? 0,
+      });
+    });
+  }, [setAnalyzeProgress]);
 
   // 真实目录 → 拉取 material-tags 聚合(演示集跳过,网格用渲染态数据)
   React.useEffect(() => {
@@ -158,6 +173,7 @@ export function MaterialGrid() {
     const s = useOneclickStore.getState();
     if (!desktop?.aiAnalyze || s.analyzing || !s.materialDir || s.demoId) return;
     s.setAnalyzing(true);
+    s.setAnalyzeProgress({ current: 0, total: 0, percent: 0 });
     try {
       // 首启闭环:缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 高光识别
       if (desktop.analysisRun && needsSubtitles) {
@@ -182,6 +198,7 @@ export function MaterialGrid() {
       pushToast(`分析失败:${String((error as Error)?.message || error)}`, 'error');
     } finally {
       useOneclickStore.getState().setAnalyzing(false);
+      useOneclickStore.getState().setAnalyzeProgress(null);
     }
   };
 
@@ -212,8 +229,14 @@ export function MaterialGrid() {
   // 台词表(subs_abs.tsv)是第 2 步理解阶段的产物;缺表时把提示变成可跳转的引导
   const reasonText = tags?.reason || analyzeResult?.reason || '';
   const needsSubtitles = reasonText.includes('台词表');
+  const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
   const analyzeLabel = (() => {
-    if (analyzing) return '分析中…';
+    if (analyzing) {
+      const total = analyzeProgress?.total ?? 0;
+      const current = analyzeProgress?.current ?? 0;
+      // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说分析中
+      return total > 0 ? `分析中 · 第 ${Math.max(current, 1)}/${total} 批` : '分析中…';
+    }
     const cached = analyzeResult?.batchesCached ?? 0;
     const total = analyzeResult?.batchesTotal ?? 0;
     if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `分析剩余 ${total - cached} 批`;
@@ -368,6 +391,15 @@ export function MaterialGrid() {
         </p>
       ) : (
         <div className="flex flex-col gap-tight">
+          {analyzing ? (
+            <PipelineProgress
+              task={analyzeLabel}
+              percent={analyzeProgress?.total ? analyzeProgress.percent : 0}
+              current={analyzeProgress?.total ? analyzeProgress.current : undefined}
+              total={analyzeProgress?.total || undefined}
+              phase="running"
+            />
+          ) : null}
           <button
             type="button"
             onClick={() => void runAnalyze()}

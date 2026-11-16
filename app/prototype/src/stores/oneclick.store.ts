@@ -32,6 +32,8 @@ interface OneclickProjectState {
   demoId: string;
   /** AI 语义分析进行中(按钮转圈,防重复触发) */
   analyzing: boolean;
+  /** AI 分析批次进度(desktop:progress task='ai-analyze' 回传;null = 未在跑) */
+  analyzeProgress: { current: number; total: number; percent: number } | null;
   /** 最近一次 ai-analyze 结果:增量三态提示与「分析剩余 M 批」的数据来源 */
   analyzeResult: AiAnalyzeBatches | null;
   /** 阶段 2 点级工作集:真实工程 = getAiPoints / 点级 IPC 回传;演示集恒空(不落盘) */
@@ -121,6 +123,7 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   tags: null,
   demoId: '',
   analyzing: false,
+  analyzeProgress: null,
   analyzeResult: null,
   points: [],
   activeEpisode: 0,
@@ -181,6 +184,8 @@ export interface OneclickStoreState extends OneclickProjectState {
   /** 切入演示集:剧名 / 真实示例路径 / 渲染态网格一次写入,旧工程态整体回填 */
   applyDemo: (demo: DemoDataset, materialDir: string) => void;
   setAnalyzing: (analyzing: boolean) => void;
+  /** AI 分析批次进度写入(null = 清空) */
+  setAnalyzeProgress: (progress: { current: number; total: number; percent: number } | null) => void;
   setAnalyzeResult: (analyzeResult: AiAnalyzeBatches | null) => void;
   /** 点级列表整体写入(getAiPoints / 点级 IPC 回传;演示集不写) */
   setPoints: (points: AiPoint[]) => void;
@@ -253,6 +258,7 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
       tags: demoTagsFor(demo),
     }),
   setAnalyzing: (analyzing) => set({ analyzing }),
+  setAnalyzeProgress: (analyzeProgress) => set({ analyzeProgress }),
   setAnalyzeResult: (analyzeResult) => set({ analyzeResult }),
   setPoints: (points) => set({ points }),
   setActiveEpisode: (activeEpisode) => set({ activeEpisode, selectedPointId: '' }),
