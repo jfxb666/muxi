@@ -40,13 +40,14 @@
 - [x] W6.4 无障碍与对比度复检
 - [x] W6.5 自动更新提示 + 版本公告
 ### W7 终验 + 发版
-- [ ] W7.1 全量回归 + 设计审计
-- [ ] W7.2 打包 + 冒烟
+- [x] W7.1 全量回归 + 设计审计
+- [x] W7.2 打包 + 冒烟
 - [ ] W7.3 Release + 文档
 
 ## 记录
 | 时间 | 任务 | 验证 | commit |
 |---|---|---|---|
+| 2026-11-16 | W7.2 打包 + 冒烟 | 版本 0.0.28→0.1.0；package-win.mjs 产出 release/muxi-Setup-0.1.0.exe（258,684,333 字节）+ win-unpacked（含 tools/pyenv/portable python 3.12.10 + tools/ffmpeg/bin，构建后自检通过）。冒烟：安装包产物校验通过；win-unpacked 启动后 4 进程全活（主+GPU+渲染+工具）、窗口「幕析 · 开始」Responding=True、日志落 userData/logs/app-2026-11-16.log（version 0.1.0 packaged=true）、config.json 正常初始化、8s 静默更新检查如实报「仓库还没有任何 release」；产线 CLI 全链冒烟 smoke_e2e.py exit 0（合成素材 探测→OCR→排条→建稿→快照→模板叠加→幂等重注入字节一致，PROGRESS 8 任务全 done）。产物目录 app/release/ 已 gitignore 不入库 | 8de4029 |
 | 2026-11-15 | W1.1 全局 Toast 统一 | store 6 测试（3s 自动出队/上限 3/去重/tone 默认）+ 全套 196 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber 对比度 10.78:1、error 红边/success 绿边/底部居中 max3 堆叠；deep-ocean 自适应深蓝底正常）；9 处自制 toast 全部并入统一通道 | 133d3f8 |
 | 2026-11-15 | W1.2 PipelineBanner 产线状态带 | selector 7 测试（空工程全 blocked/analyzing active/points done/runPhase done/失败标记/targetStage 焦点）+ 全套 203 pass；typecheck 0 err；产线 31 OK；实机走查双主题（active 6.91:1 / blocked 7.03:1）、空工程 blocked 分支、done/active 可点 disabled 正确；u-breath 呼吸点 reduced-motion 降级常亮 | b8f1baf |
 | 2026-11-15 | W1.3 项目库行式重构 | 行状态 selector 5 测试（四态按钮/stage 越界）+ 全套 208 pass；typecheck 0 err；产线 31 OK；浏览器走查双主题（classic-amber/deep-ocean 空态+工具条+折叠引导首启展开）；修正分析任务 label=剧名 使「分析中/查看队列」可达；listEpisodes 探测补 adopt:false 防串目录 | 86cbd2a |
