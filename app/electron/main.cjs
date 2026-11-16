@@ -23,7 +23,7 @@ const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs'
 const { createUpdateService } = require('./lib/update-service.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
 const { SecretStore } = require('./lib/secret-store.cjs');
-const { ProviderKeyStore } = require('./lib/llm-providers.cjs');
+const { ProviderKeyStore, readProviders, activeIdOf } = require('./lib/llm-providers.cjs');
 const { Logger } = require('./lib/logger.cjs');
 
 const APP_NAME = '幕析';
@@ -170,6 +170,18 @@ const registerIpc = () => {
     secretsFile: () => path.join(app.getPath('userData'), 'llm-secrets.json'),
     readSecret: () => getSecretStore().read(),
     writeSecret: (value) => getSecretStore().write(value) };
+  /** 产线 spawn 用的 Key：优先当前激活供应商的独立加密 Key，回落旧单 Key 域 */
+  const readLlmKeyOf = () => {
+    const project = getStore().get().project || {};
+    const list = readProviders(project);
+    if (list.length) {
+      const activeId = activeIdOf(project);
+      const active = list.find((item) => item.id === activeId) || list[0];
+      const key = getProviderKeyStore().read(active.id);
+      if (key) return key;
+    }
+    return shared.readSecret();
+  };
   registerConfigRoutes({ ipcMain, getStore });
   registerDiagnosticsRoutes({ ipcMain, app, getStore, repoRoot: REPO_ROOT, logger: getLogger(), registry: getRegistry() });
   registerMediaRoutes({ ipcMain, dialog, shell, getMainWindow: () => mainWindow, getStore, collectMediaRoots,
@@ -203,7 +215,7 @@ const registerIpc = () => {
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });
   registerPipelineRoutes({ ...shared, pipelineService, taskQueue,
-    readLlmKey: () => shared.readSecret(),
+    readLlmKey: readLlmKeyOf,
     setCurrentSender: (sender) => { currentSender = sender; } });
 };
 

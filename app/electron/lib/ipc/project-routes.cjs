@@ -53,9 +53,23 @@ const registerProjectRoutes = ({
   const workDirOf = resolveWorkDir;
 
   // 默认退回旧明文文件；main.cjs 注入 safeStorage 加密读写（PRD F11）
-  const readLlmKey = () => {
+  const readLegacyLlmKey = () => {
     if (typeof readSecret === 'function') return String(readSecret() || '');
     return String(readJsonSafe(secretsFile(), {}).apiKey || '');
+  };
+
+  /** AI 分析/产线用的 Key：优先当前激活供应商的独立加密 Key，回落旧单 Key 域。
+   *  Key 仍只经 spawn env(MUXI_LLM_API_KEY) 下发，不进 config/日志/快照。 */
+  const readLlmKey = () => {
+    const project = getStore().get().project || {};
+    const list = readProviders(project);
+    if (list.length) {
+      const activeId = activeIdOf(project);
+      const active = list.find((item) => item.id === activeId) || list[0];
+      const key = readProvKey(active.id);
+      if (key) return key;
+    }
+    return readLegacyLlmKey();
   };
 
   /** 多供应商 Key 读写：main.cjs 注入 ProviderKeyStore；测试环境给读写器即可 */
