@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -219,6 +220,26 @@ def make_prompt(batch: list[dict], cfg: dict) -> tuple[str, str]:
     return SYSTEM_PROMPT, user
 
 
+def _prefer_ipv4() -> None:
+    """本机 IPv6 路由常为「配了地址但不通」，对双栈域名会先试 v6 再超时几十秒。
+    这里把解析收窄到 A 记录：v4 可达时直接连，v6-only 环境再回退默认行为。"""
+    if os.environ.get("MUXI_LLM_IPV4_ONLY") == "0":
+        return
+    if not hasattr(socket, "getaddrinfo"):
+        return
+    _orig_getaddrinfo = socket.getaddrinfo
+
+    def _v4_only(*args, **kwargs):
+        try:
+            results = _orig_getaddrinfo(*args, **kwargs)
+        except (socket.gaierror, OSError):
+            return []
+        v4 = [r for r in results if r[0] == socket.AF_INET]
+        return v4 or results
+
+    socket.getaddrinfo = _v4_only
+
+
 def call_api(cfg: dict, system: str, user: str, json_format: bool = True) -> dict:
     base = str(cfg.get("llmBaseUrl") or "").strip().rstrip("/")
     model = str(cfg.get("llmModel") or "").strip()
@@ -237,9 +258,12 @@ def call_api(cfg: dict, system: str, user: str, json_format: bool = True) -> dic
     # json_object 在多数 OpenAI 兼容端点可用；不支持时由调用方去掉重试
     if json_format:
         payload["response_format"] = {"type": "json_object"}
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json",
+               # Cloudflare 前置的中转站会拦无 UA 的 urllib 流量(403/1010)，带个常规 UA
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"}
     if key:
         headers["Authorization"] = "Bearer " + key
+    _prefer_ipv4()
     timeout = max(10, int(float(cfg.get("llmTimeoutMs") or 600000)) / 1000.0)
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
