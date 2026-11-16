@@ -148,6 +148,10 @@ contextBridge.exposeInMainWorld('desktop', {
   systemSpecs: () => ipcRenderer.invoke('desktop:system-specs'),
   getLlmKeyMasked: () => ipcRenderer.invoke('desktop:llm-key-masked'),
   setLlmKey: (key) => ipcRenderer.invoke('desktop:llm-key-set', key),
+  /** 多供应商接入（自定义供应商）：清单读写 + 单供应商连通性测试 */
+  llmProvidersGet: () => ipcRenderer.invoke('desktop:llm-providers-get'),
+  llmProvidersSet: (payload) => ipcRenderer.invoke('desktop:llm-providers-set', payload),
+  llmProviderTest: (payload) => ipcRenderer.invoke('desktop:llm-provider-test', payload),
 
   onProgress: (callback) => {
     const handler = (_event, payload) => callback(payload);

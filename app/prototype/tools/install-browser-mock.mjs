@@ -34,6 +34,11 @@ export function installBrowserMock() {
     if (Array.isArray(seeded)) aiPoints = seeded;
   } catch { /* 忽略非法种子 */ }
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** 多供应商 mock 态：一条示例供应商，供预览走查增删改/激活 */
+  let mockProviders = [
+    { id: 'prov-demo', name: '示例中转', baseUrl: 'https://api.example.com/v1', model: 'demo-model', createdAt: '2026-11-16T10:00:00.000Z', keyMasked: '' },
+  ];
+  let mockActiveId = 'prov-demo';
   /** W6.5 更新 tab 走查态(mock 桥固定「发现新版 v0.0.28 + 公告」) */
   const mockUpdateState = (state) => ({
     state,
@@ -241,6 +246,24 @@ export function installBrowserMock() {
     getLlmKeyMasked: async () => '',
     setLlmKey: async () => ({ ok: true, masked: '' }),
     llmTest: async () => ({ ok: false, reason: '预览模式' }),
+    /** 多供应商接入：mock 一个空清单 + 一条示例，支持预览态增删改（仅内存态） */
+    llmProvidersGet: async () => ({
+      providers: mockProviders.map((p) => ({ ...p })),
+      activeProviderId: mockActiveId,
+    }),
+    llmProvidersSet: async (payload) => {
+      const list = Array.isArray(payload?.providers) ? payload.providers : [];
+      mockProviders = list.map((p) => ({
+        id: String(p?.id || ''), name: String(p?.name || ''), baseUrl: String(p?.baseUrl || ''),
+        model: String(p?.model || ''), createdAt: String(p?.createdAt || ''),
+        keyMasked: p?._key ? `${String(p._key).slice(0, 4)}****` : (mockProviders.find((x) => x.id === p?.id)?.keyMasked || ''),
+      })).filter((p) => p.id && p.name);
+      mockActiveId = mockProviders.some((p) => p.id === payload?.activeProviderId)
+        ? payload.activeProviderId
+        : (mockProviders[0]?.id || '');
+      return { ok: true, providers: mockProviders.map((p) => ({ ...p })), activeProviderId: mockActiveId };
+    },
+    llmProviderTest: async () => ({ ok: false, message: '预览模式：连接测试需在桌面端（Electron）里使用。', models: [] }),
     /** W6.5 自动更新:mock 一个「有新版 + 公告」态,供设置弹窗更新 tab 走查 */
     updateCheck: async () => ({ ok: true, state: mockUpdateState('available') }),
     updateDownload: async () => ({ ok: true, state: mockUpdateState('downloaded'), file: 'C:/mock/updates/muxi-Setup-0.0.28.exe' }),

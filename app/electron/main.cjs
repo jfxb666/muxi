@@ -23,6 +23,7 @@ const { registerDiagnosticsRoutes } = require('./lib/ipc/diagnostics-routes.cjs'
 const { createUpdateService } = require('./lib/update-service.cjs');
 const { ProjectRegistry } = require('./lib/project-registry.cjs');
 const { SecretStore } = require('./lib/secret-store.cjs');
+const { ProviderKeyStore } = require('./lib/llm-providers.cjs');
 const { Logger } = require('./lib/logger.cjs');
 
 const APP_NAME = '幕析';
@@ -41,6 +42,7 @@ let store = null; // 惰性初始化,见 getStore()
 let registry = null; // 工程注册表(惰性初始化)
 let logger = null;
 const secretStores = new Map(); // 密钥域缓存：llm / github 各自独立加密文件
+let providerKeyStore = null; // 多供应商 Key 域(按 providerId 各自加密文件)
 let windowSaver = null;
 let currentSender = null; // 产线进度发往的 sender(pipeline-run 时记录)
 let lastEnvReport = null; // 启动后台体检结果:窗口还没就绪时先存着,加载完再推
@@ -53,6 +55,8 @@ const getSecretStore = (name = 'llm') => {
   }
   return secretStores.get(name);
 };
+const getProviderKeyStore = () => (providerKeyStore
+  || (providerKeyStore = new ProviderKeyStore({ dir: app.getPath('userData'), safeStorage })));
 /** 当前工程工作目录；没有打开工程时回退旧全局 lastWorkDir，兼容历史配置。 */
 const workDirOf = () => {
   const reg = getRegistry();
@@ -172,7 +176,9 @@ const registerIpc = () => {
     sendProgress: (sender, payload) => { if (sender && !sender.isDestroyed()) sender.send('desktop:progress', payload); } });
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
-  registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry() });
+  registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry(),
+    readProviderKey: (id) => getProviderKeyStore().read(id),
+    writeProviderKey: (id, key) => getProviderKeyStore().write(id, key) });
   // W4.5 LLM 成本仪表盘:账本落 userData/llm-usage.json(与密钥/日志同层,不进工程目录)
   require('./lib/llm-meter.cjs').setUsageFilePath(path.join(app.getPath('userData'), 'llm-usage.json'));
   // W4.1 平台适配出包:规格校验 + 标题话题模板 + 出包目录落盘

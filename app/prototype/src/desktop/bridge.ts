@@ -583,6 +583,31 @@ export interface LlmTestResult {
   models: string[];
 }
 
+/** 多供应商接入：清单条目（非敏感字段；Key 只回掩码） */
+export interface LlmProvider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  createdAt?: string;
+  keyMasked?: string;
+}
+
+/** 保存清单时的条目：_key 为本次要写入的明文 Key（主进程写完即剥除，绝不落 config） */
+export interface LlmProviderInput {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  createdAt?: string;
+  _key?: string;
+}
+
+export interface LlmProvidersResult {
+  providers: LlmProvider[];
+  activeProviderId: string;
+}
+
 export interface SampleFrame {
   no: number;
   ok: boolean;
@@ -877,6 +902,12 @@ export interface DesktopBridge {
   setLlmKey(key: string): Promise<{ ok: boolean; masked: string; error?: string }>;
   /** 真实连接测试：拉取端点 /models 列表并核对模型名 */
   llmTest(payload?: { baseUrl?: string; modelId?: string }): Promise<LlmTestResult>;
+  /** 多供应商接入：清单 + 激活项 + 各供应商 Key 掩码（Key 本体不出主进程） */
+  llmProvidersGet(): Promise<LlmProvidersResult>;
+  /** 保存清单与激活项；条目可带临时 _key 字段，主进程写完即剥除；激活项同步 llmBaseUrl/llmModel */
+  llmProvidersSet(payload: { providers: LlmProviderInput[]; activeProviderId: string }): Promise<LlmProvidersResult & { ok: boolean; error?: string }>;
+  /** 单供应商连通性测试：baseUrl 只认清单内该条目的登记值，Key 只发给同一供应商的地址 */
+  llmProviderTest(payload: { providerId: string }): Promise<LlmTestResult>;
   /** 工程库：列出全部工程与当前选中 */
   projectList(): Promise<ProjectListResult>;
   /** 当前打开工程；未打开返回 null */

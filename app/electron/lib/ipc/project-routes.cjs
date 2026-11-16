@@ -7,6 +7,9 @@ const {
   normalizeProjectConfig, applyPresetConfig, buildSpecOverrides, unknownKeys,
   PARAM_SCHEMA, GROUPS, PRESETS,
 } = require('../project-config.cjs');
+const {
+  readProviders, activeIdOf, saveProviderState, providerTestTarget, newProviderId,
+} = require('../llm-providers.cjs');
 const pointStore = require('../point-store.cjs');
 const { buildMaterialTags, parseSubsTsv } = require('../material-tags.cjs');
 const llmMeter = require('../llm-meter.cjs');
@@ -45,6 +48,7 @@ const maskedKey = (key) => {
 const registerProjectRoutes = ({
   ipcMain, getStore, repoRoot, resolveWorkDir, secretsFile, resolvePythonPath,
   readSecret, writeSecret, getRegistry,
+  readProviderKey, writeProviderKey,
 }) => {
   const workDirOf = resolveWorkDir;
 
@@ -52,6 +56,26 @@ const registerProjectRoutes = ({
   const readLlmKey = () => {
     if (typeof readSecret === 'function') return String(readSecret() || '');
     return String(readJsonSafe(secretsFile(), {}).apiKey || '');
+  };
+
+  /** 多供应商 Key 读写：main.cjs 注入 ProviderKeyStore；测试环境给读写器即可 */
+  const readProvKey = (providerId) => {
+    if (typeof readProviderKey === 'function') return String(readProviderKey(providerId) || '');
+    return '';
+  };
+  const writeProvKey = (providerId, key) => {
+    if (typeof writeProviderKey === 'function') writeProviderKey(providerId, key);
+  };
+
+  /** 供应商清单响应：清单 + 激活项 + 各供应商 Key 掩码（Key 本体不出主进程） */
+  const providersResponse = () => {
+    const project = getStore().get().project || {};
+    const list = readProviders(project);
+    return {
+      ok: true,
+      providers: list.map((item) => ({ ...item, keyMasked: maskedKey(readProvKey(item.id)) })),
+      activeProviderId: activeIdOf(project),
+    };
   };
 
   const projectResponse = () => ({
@@ -275,6 +299,80 @@ const registerProjectRoutes = ({
       const models = (Array.isArray(raw) ? raw : [])
         .map((m) => (typeof m === 'string' ? m : String(m?.id || m?.name || '')))
         .filter(Boolean).slice(0, 100);
+      return {
+        ok: true,
+        models,
+        message: model
+          ? (models.includes(model)
+              ? `连接正常，模型 ${model} 可用（共 ${models.length} 个）。`
+              : `连接正常，共 ${models.length} 个模型；但当前填写的「${model}」不在列表中，请核对模型名。`)
+          : `连接正常，共 ${models.length} 个模型。`,
+      };
+    } catch (error) {
+      return { ok: false, message: `连接失败：${String((error && error.message) || error)}`, models: [] };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  // ---- 多供应商接入（Cherry Studio 式自定义供应商）----
+
+  /** 清单 + 激活项 + Key 掩码；浏览器 mock 也走同一返回形状 */
+  ipcMain.handle('desktop:llm-providers-get', () => providersResponse());
+
+  /** 保存清单与激活项；激活项 baseUrl/model 同步进 llmBaseUrl/llmModel（Python 契约不变）。
+   *  payload.providers 条目可带临时 _key 字段（新增/改 Key），主进程写完即剥除，绝不落 config。 */
+  ipcMain.handle('desktop:llm-providers-set', (_event, payload = {}) => {
+    try {
+      const providers = Array.isArray(payload?.providers) ? payload.providers : [];
+      const activeProviderId = String(payload?.activeProviderId || '');
+      const result = saveProviderState({
+        currentProject: getStore().get().project || {},
+        providers,
+        activeProviderId,
+        readKey: readProvKey,
+        writeKey: writeProvKey,
+      });
+      const badKey = result.keyResults.find((r) => !r.ok);
+      if (badKey) {
+        return { ok: false, error: `供应商 ${badKey.id} 的 Key 没存上：${badKey.error || '未知错误'}`, ...providersResponse() };
+      }
+      getStore().patch({ project: result.project });
+      ensureProjectJson(workDirOf(), true);
+      return { ok: true, ...providersResponse() };
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error), ...providersResponse() };
+    }
+  });
+
+  /** 供应商连通性测试：baseUrl 只认清单内该条目的登记值，Key 只发给同一供应商的地址。
+   *  渲染层不得指定任意主机（防带真实 Key 外发），安全规则与 desktop:llm-test 完全一致。 */
+  ipcMain.handle('desktop:llm-provider-test', async (_event, payload = {}) => {
+    const providerId = String(payload?.providerId || '');
+    const target = providerTestTarget({
+      project: getStore().get().project || {},
+      providerId,
+      readKey: readProvKey,
+    });
+    if (!target.ok) return { ok: false, message: target.message, models: [] };
+    const base = target.baseUrl;
+    const key = target.key;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const resp = await fetch(base + '/models', {
+        headers: key ? { Authorization: 'Bearer ' + key } : {},
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        return { ok: false, message: `接口返回 HTTP ${resp.status}${key ? '' : '（未配置 API Key）'}`, models: [] };
+      }
+      const data = await resp.json();
+      const raw = (data && (data.data || data.models)) || [];
+      const models = (Array.isArray(raw) ? raw : [])
+        .map((m) => (typeof m === 'string' ? m : String(m?.id || m?.name || '')))
+        .filter(Boolean).slice(0, 100);
+      const model = target.entry.model;
       return {
         ok: true,
         models,

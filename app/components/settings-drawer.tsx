@@ -155,7 +155,7 @@ export function SettingsDrawer({
                 }`}
               >
                 <KeyRound className="w-3.5 h-3.5" />
-                1. Key
+                1. AI 供应商
               </button>
               <button
                 type="button"
@@ -923,98 +923,418 @@ function WorkbenchUpdatePanel() {
   );
 }
 
-function WorkbenchKeyPanel() {
-  const [masked, setMasked] = useState('');
-  const [draftKey, setDraftKey] = useState('');
-  const [notice, setNotice] = useState('');
-  const [testing, setTesting] = useState(false);
-  const [testMsg, setTestMsg] = useState('');
+/**
+ * 工作台设置 · AI 供应商面板（Cherry Studio 式自定义供应商）。
+ * 清单真相源在主进程 config.project.llmProviders；Key 走主进程独立加密文件，回读只有掩码。
+ * 激活供应商的 baseUrl/model 由主进程同步进 llmBaseUrl/llmModel，产线契约不变。
+ */
+interface ProviderDraft {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  createdAt?: string;
+  keyMasked?: string;
+  /** 本次要保存的明文 Key（仅内存，保存后清空） */
+  keyDraft: string;
+}
 
-  React.useEffect(() => {
-    if (!desktop) return;
-    void desktop.getLlmKeyMasked().then((value) => setMasked(value));
+const emptyDraft = (): ProviderDraft => ({ id: '', name: '', baseUrl: '', model: '', keyDraft: '' });
+
+function WorkbenchKeyPanel() {
+  const [providers, setProviders] = useState<ProviderDraft[]>([]);
+  const [activeId, setActiveId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  /** 正在编辑的供应商 id；null=列表态 */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [testing, setTesting] = useState('');
+  const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** 编辑器本地可拉到的模型列表（获取模型按钮结果） */
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [fetching, setFetching] = useState(false);
+
+  const reload = React.useCallback(async () => {
+    if (!desktop?.llmProvidersGet) {
+      setLoading(false);
+      setError('未接桌面壳：供应商设置需在桌面端（Electron）里使用');
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await desktop.llmProvidersGet();
+      setProviders(result.providers.map((p) => ({ ...p, keyDraft: '' })));
+      setActiveId(result.activeProviderId);
+      setError('');
+    } catch (e) {
+      setError('读取供应商清单失败：' + String((e as Error)?.message ?? e));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const saveKey = async () => {
-    const trimmed = draftKey.trim();
-    if (!trimmed) {
-      setNotice('Key 是空的，没法保存。');
-      return;
+  React.useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const editing = providers.find((p) => p.id === editingId) || null;
+
+  const startCreate = () => {
+    const fresh = emptyDraft();
+    setProviders((prev) => [...prev, fresh]);
+    setEditingId(fresh.id);
+    setShowKey(false);
+    setFetchedModels([]);
+    setTestMsg(null);
+    setNotice('');
+    setError('');
+  };
+
+  const startEdit = (id: string) => {
+    setEditingId(id);
+    setShowKey(false);
+    setFetchedModels([]);
+    setTestMsg(null);
+    setNotice('');
+    setError('');
+  };
+
+  const patchEditing = (patch: Partial<ProviderDraft>) => {
+    setProviders((prev) => prev.map((p) => (p.id === editingId ? { ...p, ...patch } : p)));
+  };
+
+  const removeProvider = async (id: string) => {
+    const target = providers.find((p) => p.id === id);
+    if (!target) return;
+    if (!(await confirmDialog({ message: `确定删除供应商「${target.name}」吗？其保存的 Key 也会一并清除。` }))) return;
+    const next = providers.filter((p) => p.id !== id);
+    const nextActive = activeId === id ? (next[0]?.id || '') : activeId;
+    await persist(next, nextActive, '已删除供应商');
+  };
+
+  const setActive = async (id: string) => {
+    if (id === activeId) return;
+    await persist(providers, id, '已切换启用的供应商');
+  };
+
+  /** 保存清单（编辑中的条目带 keyDraft 作为 _key 交给主进程写密文） */
+  const persist = async (list: ProviderDraft[], nextActiveId: string, okText: string) => {
+    if (!desktop?.llmProvidersSet) {
+      setError('未接桌面壳：保存需在桌面端（Electron）里使用');
+      return false;
     }
-    if (!desktop) {
-      setNotice('未接桌面壳：Key 保存需在桌面端（Electron）里使用');
-      return;
-    }
-    const saved = await desktop.setLlmKey(trimmed);
-    if (saved.ok) {
-      setMasked(saved.masked);
-      setDraftKey('');
-      setNotice('Key 已保存，只留在这台电脑上。');
-    } else {
-      setNotice(saved.error || 'Key 没保存上，请重试。');
+    try {
+      const result = await desktop.llmProvidersSet({
+        providers: list.map((p) => ({
+          id: p.id || `prov-${Math.random().toString(16).slice(2, 10)}`,
+          name: p.name.trim(),
+          baseUrl: p.baseUrl.trim(),
+          model: p.model.trim(),
+          createdAt: p.createdAt,
+          ...(p.keyDraft.trim() ? { _key: p.keyDraft.trim() } : {}),
+        })),
+        activeProviderId: nextActiveId,
+      });
+      if (!result.ok) {
+        setError(result.error || '没保存上，请重试。');
+        return false;
+      }
+      setProviders(result.providers.map((p) => ({ ...p, keyDraft: '' })));
+      setActiveId(result.activeProviderId);
+      setError('');
+      setNotice(okText);
+      return true;
+    } catch (e) {
+      setError('保存失败：' + String((e as Error)?.message ?? e));
+      return false;
     }
   };
 
-  const runTest = async () => {
-    if (!desktop) {
-      setTestMsg('未接桌面壳：连接测试需在桌面端（Electron）里使用');
+  const saveEditing = async () => {
+    const target = providers.find((p) => p.id === editingId);
+    if (!target) return;
+    if (!target.name.trim()) { setError('请先填写供应商名称。'); return; }
+    if (!target.baseUrl.trim()) { setError('请先填写接口地址（Base URL）。'); return; }
+    const ok = await persist(providers, activeId || target.id, '已保存供应商设置。产线会使用启用中的供应商。');
+    if (ok) setEditingId(null);
+  };
+
+  /** 连通性测试：主进程只把该供应商自己的 Key 发给该供应商登记的 baseUrl */
+  const runTest = async (id: string) => {
+    if (!desktop?.llmProviderTest) {
+      setTestMsg({ ok: false, text: '未接桌面壳：连接测试需在桌面端（Electron）里使用' });
       return;
     }
-    setTesting(true);
-    setTestMsg('');
-    const result = await desktop.llmTest({});
-    setTesting(false);
-    setTestMsg(
-      result.ok
-        ? `连上了，这个模型可以用。共 ${result.models.length} 个模型可用。`
-        : `没连上：${result.message}`
-    );
+    setTesting(id);
+    setTestMsg(null);
+    try {
+      const result = await desktop.llmProviderTest({ providerId: id });
+      setTestMsg({
+        ok: result.ok,
+        text: result.ok ? `${result.message}` : `没连上：${result.message}`,
+      });
+    } catch (e) {
+      setTestMsg({ ok: false, text: '测试失败：' + String((e as Error)?.message ?? e) });
+    } finally {
+      setTesting('');
+    }
   };
+
+  /** 获取模型：拉该供应商 /models 列表，填进模型输入框供选择 */
+  const fetchModels = async (id: string) => {
+    if (!desktop?.llmProviderTest) return;
+    setFetching(true);
+    try {
+      const result = await desktop.llmProviderTest({ providerId: id });
+      if (result.ok && result.models.length) {
+        setFetchedModels(result.models);
+        setTestMsg({ ok: true, text: `拉到 ${result.models.length} 个模型，点击下方候选即可填入。` });
+      } else {
+        setTestMsg({ ok: false, text: `没拉到模型：${result.message}` });
+      }
+    } catch (e) {
+      setTestMsg({ ok: false, text: '拉取失败：' + String((e as Error)?.message ?? e) });
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  if (loading) {
+    return <p className="text-caption text-text-muted">正在读取供应商设置…</p>;
+  }
+
+  const secBtn =
+    'ui-btn ui-btn--secondary text-caption disabled:opacity-50';
 
   return (
-    <div className="space-y-base">
+    <div className="space-y-base" data-testid="provider-panel">
+      {!desktop?.llmProvidersGet && (
+        <p className="text-caption text-text-muted">未接桌面壳：供应商设置需在桌面端（Electron）里使用，以下是预览态。</p>
+      )}
+
+      {/* 供应商清单 */}
       <div>
-        <label className="block text-caption text-text-secondary mb-micro">已保存的 Key</label>
-        <input
-          type="text"
-          readOnly
-          value={masked || '（未设置）'}
-          className="w-full bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
-        />
-        <p className="text-micro text-text-muted mt-micro">Key 只存主进程独立文件，不进 config/spec/日志/快照。</p>
-      </div>
-      <div>
-        <label className="block text-caption text-text-secondary mb-micro">设置新 Key</label>
-        <div className="flex gap-tight">
-          <input
-            type="password"
-            value={draftKey}
-            onChange={(e) => setDraftKey(e.target.value)}
-            placeholder="粘贴新的 API Key"
-            className="flex-1 bg-surface-base border border-border-subtle rounded-sm px-snug py-micro text-caption text-text-primary focus:outline-none"
-          />
+        <div className="flex items-center justify-between mb-micro">
+          <label className="text-caption text-text-secondary">供应商（点击启用，产线使用启用中的那一家）</label>
           <button
             type="button"
-            onClick={() => void saveKey()}
-            className="shrink-0 rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors"
+            onClick={startCreate}
+            className="rounded-sm border border-dashed border-border-strong px-snug py-micro text-micro text-text-secondary hover:border-brand-primary hover:text-brand-primary transition-colors flex items-center gap-micro"
           >
-            保存
+            <Plus className="w-3 h-3" />
+            新增供应商
           </button>
         </div>
-        {notice && <p className="text-micro text-text-secondary mt-micro">{notice}</p>}
+        {providers.length === 0 && (
+          <div className="p-snug bg-surface-base border border-dashed border-border-strong rounded-md text-caption text-text-muted text-center">
+            还没有供应商，点「新增供应商」添加一家（名称 + 接口地址 + Key）。
+          </div>
+        )}
+        <ul className="space-y-micro">
+          {providers.map((p) => {
+            const active = p.id === activeId;
+            const isEditing = p.id === editingId;
+            return (
+              <li
+                key={p.id}
+                className={`rounded-md border p-snug transition-colors ${
+                  active ? 'border-brand-primary bg-brand-primary/5' : 'border-border-subtle bg-surface-base'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-tight">
+                  <button
+                    type="button"
+                    onClick={() => void setActive(p.id)}
+                    title={active ? '当前启用中' : '点击启用这家供应商'}
+                    className="flex min-w-0 items-center gap-tight text-left"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 shrink-0 rounded-full ${active ? 'bg-status-success' : 'bg-border-strong'}`}
+                    />
+                    <span className={`text-caption font-semibold truncate ${active ? 'text-brand-primary' : 'text-text-primary'}`}>
+                      {p.name || '（未命名）'}
+                    </span>
+                    {active && (
+                      <span className="text-micro px-micro py-micro rounded bg-brand-primary/15 text-brand-primary font-semibold shrink-0">
+                        启用中
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex shrink-0 items-center gap-tight">
+                    {!isEditing && (
+                      <button type="button" onClick={() => startEdit(p.id)} className="text-caption text-text-secondary hover:text-brand-primary px-micro transition-colors">
+                        编辑
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void removeProvider(p.id)}
+                      className="text-caption text-status-error/80 hover:text-status-error px-micro transition-colors"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-micro text-micro text-text-muted font-mono truncate">
+                  {p.baseUrl || '（未填接口地址）'}
+                  {p.model ? ` · ${p.model}` : ''}
+                  {p.keyMasked ? ` · Key ${p.keyMasked}` : ' · 未设 Key'}
+                </div>
+
+                {isEditing && (
+                  <div className="mt-snug space-y-snug border-t border-border-subtle pt-snug">
+                    <div>
+                      <label className="block text-caption text-text-secondary mb-micro">名称</label>
+                      <input
+                        type="text"
+                        value={p.name}
+                        onChange={(e) => patchEditing({ name: e.target.value })}
+                        placeholder="例如 My Relay"
+                        className="ui-field"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-caption text-text-secondary mb-micro">接口地址（Base URL）</label>
+                      <input
+                        type="text"
+                        value={p.baseUrl}
+                        onChange={(e) => patchEditing({ baseUrl: e.target.value })}
+                        placeholder="https://api.openai.com/v1"
+                        className="ui-field font-mono"
+                      />
+                      <p className="text-micro text-text-muted mt-micro">OpenAI 兼容端点；本地 Ollama 填 http://127.0.0.1:11434/v1</p>
+                    </div>
+                    <div>
+                      <label className="block text-caption text-text-secondary mb-micro">API Key</label>
+                      <div className="flex gap-tight">
+                        <input
+                          type={showKey ? 'text' : 'password'}
+                          value={p.keyDraft}
+                          onChange={(e) => patchEditing({ keyDraft: e.target.value })}
+                          placeholder={p.keyMasked ? `已保存 ${p.keyMasked}，留空则不修改` : '粘贴 API Key'}
+                          autoComplete="off"
+                          className="ui-field font-mono flex-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowKey((v) => !v)}
+                          className={secBtn}
+                        >
+                          {showKey ? '隐藏' : '显示'}
+                        </button>
+                      </div>
+                      <p className="text-micro text-text-muted mt-micro">Key 只存主进程加密文件，不进配置/日志；只发给这家供应商的地址。</p>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-micro">
+                        <label className="text-caption text-text-secondary">模型</label>
+                        <button
+                          type="button"
+                          disabled={fetching || !p.baseUrl.trim()}
+                          onClick={() => void fetchModels(p.id)}
+                          className={secBtn}
+                        >
+                          {fetching ? '获取中…' : '获取模型'}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={p.model}
+                        onChange={(e) => patchEditing({ model: e.target.value })}
+                        placeholder="模型 ID，例如 gpt-4o / glm-5.3-flash"
+                        className="ui-field font-mono"
+                      />
+                      {fetchedModels.length > 0 && (
+                        <div className="mt-micro flex flex-wrap gap-micro max-h-32 overflow-y-auto">
+                          {fetchedModels.map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => patchEditing({ model: m })}
+                              className={`rounded-sm border px-micro py-micro text-micro font-mono transition-colors ${
+                                p.model === m
+                                  ? 'border-brand-primary bg-brand-primary/10 text-brand-primary'
+                                  : 'border-border-subtle bg-surface-raised text-text-secondary hover:border-brand-primary hover:text-brand-primary'
+                              }`}
+                            >
+                              {m}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-tight">
+                      <button
+                        type="button"
+                        disabled={testing === p.id}
+                        onClick={() => void runTest(p.id)}
+                        className={secBtn}
+                      >
+                        {testing === p.id ? '测试中…' : '测试连接'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveEditing()}
+                        className="ui-btn ui-btn--primary text-caption"
+                      >
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // 新增未保存就退出：把这条草稿从清单里拿掉
+                          if (!p.createdAt && !p.name.trim() && !p.baseUrl.trim()) {
+                            setProviders((prev) => prev.filter((x) => x.id !== p.id));
+                          }
+                          setEditingId(null);
+                        }}
+                        className="ui-btn ui-btn--secondary text-caption"
+                      >
+                        取消
+                      </button>
+                    </div>
+                    {testMsg && (
+                      <div
+                        className={`p-snug rounded-md border text-caption ${
+                          testMsg.ok
+                            ? 'bg-status-success/10 border-status-success/30 text-status-success'
+                            : 'bg-status-error/10 border-status-error/30 text-status-error'
+                        }`}
+                      >
+                        <div className="flex items-center gap-micro font-medium">
+                          {testMsg.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{testMsg.ok ? '连通正常' : '连接失败'}</span>
+                        </div>
+                        <div className="mt-micro text-micro leading-relaxed">{testMsg.text}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
-      <div>
-        <label className="block text-caption text-text-secondary mb-micro">连接测试</label>
-        <button
-          type="button"
-          disabled={testing}
-          onClick={() => void runTest()}
-          className="rounded-sm border border-border-subtle bg-surface-raised px-snug py-micro text-caption font-medium text-text-primary hover:border-brand-primary hover:text-brand-primary transition-colors disabled:opacity-50"
-        >
-          {testing ? '测试中…' : '测试连接'}
-        </button>
-        {testMsg && <p className="text-micro text-text-secondary mt-micro">{testMsg}</p>}
-      </div>
+
+      {notice && (
+        <div className="p-snug rounded-md border border-status-success/30 bg-status-success/10 text-caption text-status-success flex items-center gap-tight">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+      {error && (
+        <div className="p-snug rounded-md border border-status-error/30 bg-status-error/10 text-caption text-status-error flex items-center gap-tight">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <p className="text-micro text-text-muted">
+        说明：产线只使用「启用中」的供应商；保存后其接口地址与模型会同步到参数中心，AI 分析、组合预估立即按新供应商走。
+      </p>
     </div>
   );
 }
