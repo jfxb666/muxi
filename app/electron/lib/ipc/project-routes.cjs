@@ -387,14 +387,20 @@ const registerProjectRoutes = ({
     }
   });
 
-  /** 供应商连通性测试：baseUrl 只认清单内该条目的登记值，Key 只发给同一供应商的地址。
-   *  渲染层不得指定任意主机（防带真实 Key 外发），安全规则与 desktop:llm-test 完全一致。 */
+  /** 供应商连通性测试：baseUrl 只认清单内该条目的登记值（或编辑中的草稿地址），Key 只发给同一供应商的地址。
+   *  渲染层不得指定任意主机（防带真实 Key 外发），也不得传 Key（Key 只从加密存储按 providerId 读）。 */
   ipcMain.handle('desktop:llm-provider-test', async (_event, payload = {}) => {
     const providerId = String(payload?.providerId || '');
+    // draft 仅接受 baseUrl/model：让「获取模型/测试连接」在保存前也能用当前填写的地址
+    const draft = {
+      baseUrl: String(payload?.draft?.baseUrl || ''),
+      model: String(payload?.draft?.model || ''),
+    };
     const target = providerTestTarget({
       project: getStore().get().project || {},
       providerId,
       readKey: readProvKey,
+      draft,
     });
     if (!target.ok) return { ok: false, message: target.message, models: [] };
     const base = target.baseUrl;
@@ -414,7 +420,7 @@ const registerProjectRoutes = ({
       const models = (Array.isArray(raw) ? raw : [])
         .map((m) => (typeof m === 'string' ? m : String(m?.id || m?.name || '')))
         .filter(Boolean).slice(0, 100);
-      const model = target.entry.model;
+      const model = draft.model || target.entry.model;
       return {
         ok: true,
         models,

@@ -121,6 +121,35 @@ test('providerTestTarget：只认清单内 baseUrl，安全规则与 llm-test �
   assert.equal(creds.code, 'credentials-in-url');
 });
 
+test('providerTestTarget：草稿地址允许保存前测试；Key 仍按 providerId 从存储读', () => {
+  const project = { llmProviders: [{ id: 'p1', name: 'A', baseUrl: 'https://old.example.com/v1', model: 'm-old' }] };
+  // 编辑中改了地址未保存：用草稿地址测试，Key 仍读 p1 的已存 Key
+  const draft = providerTestTarget({
+    project, providerId: 'p1', readKey: () => 'sk-saved',
+    draft: { baseUrl: 'https://new.example.com/v1/', model: 'm-new' },
+  });
+  assert.equal(draft.ok, true);
+  assert.equal(draft.baseUrl, 'https://new.example.com/v1');
+  assert.equal(draft.entry.model, 'm-new');
+  assert.equal(draft.key, 'sk-saved');
+  // 新增未保存（清单里没有该 id）：有草稿地址就放行，Key 为空
+  const fresh = providerTestTarget({
+    project, providerId: 'prov-new', readKey: () => '',
+    draft: { baseUrl: 'https://fresh.example.com/v1', model: '' },
+  });
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.baseUrl, 'https://fresh.example.com/v1');
+  assert.equal(fresh.key, '');
+  // 没有草稿地址时，清单外 id 仍然拒绝
+  assert.equal(providerTestTarget({ project, providerId: 'prov-new', readKey: () => '' }).code, 'not-found');
+  // 草稿地址同样过安全规则
+  const blocked = providerTestTarget({
+    project, providerId: 'p1', readKey: () => '',
+    draft: { baseUrl: 'http://169.254.169.254/v1', model: '' },
+  });
+  assert.equal(blocked.code, 'blocked-host');
+});
+
 test('ProviderKeyStore：每个供应商独立加密文件，互不串号', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muxi-provkeys-'));
   try {

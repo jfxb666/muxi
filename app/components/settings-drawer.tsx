@@ -1015,7 +1015,18 @@ function WorkbenchKeyPanel() {
   };
 
   const setActive = async (id: string) => {
-    if (id === activeId) return;
+    if (id === activeId && editingId !== id) return;
+    // 正在编辑的供应商先保存再启用：否则草稿(新名称/地址/Key)不落盘，产线拿到的还是旧清单
+    if (editingId !== null) {
+      const editing = providers.find((p) => p.id === editingId);
+      if (editing && (!editing.name.trim() || !editing.baseUrl.trim())) {
+        setError('请先补全正在编辑的供应商（名称和接口地址）再启用。');
+        return;
+      }
+      const ok = await persist(providers, id, '已保存并切换启用的供应商');
+      if (ok) setEditingId(null);
+      return;
+    }
     await persist(providers, id, '已切换启用的供应商');
   };
 
@@ -1061,16 +1072,20 @@ function WorkbenchKeyPanel() {
     if (ok) setEditingId(null);
   };
 
-  /** 连通性测试：主进程只把该供应商自己的 Key 发给该供应商登记的 baseUrl */
+  /** 连通性测试：主进程只把该供应商自己的 Key 发给该供应商登记的 baseUrl（编辑中用当前填写的草稿地址） */
   const runTest = async (id: string) => {
     if (!desktop?.llmProviderTest) {
       setTestMsg({ ok: false, text: '未接桌面壳：连接测试需在桌面端（Electron）里使用' });
       return;
     }
+    const draft = providers.find((p) => p.id === id);
     setTesting(id);
     setTestMsg(null);
     try {
-      const result = await desktop.llmProviderTest({ providerId: id });
+      const result = await desktop.llmProviderTest({
+        providerId: id,
+        draft: draft ? { baseUrl: draft.baseUrl.trim(), model: draft.model.trim() } : undefined,
+      });
       setTestMsg({
         ok: result.ok,
         text: result.ok ? `${result.message}` : `没连上：${result.message}`,
@@ -1082,12 +1097,17 @@ function WorkbenchKeyPanel() {
     }
   };
 
-  /** 获取模型：拉该供应商 /models 列表，填进模型输入框供选择 */
+  /** 获取模型：拉该供应商 /models 列表，填进模型输入框供选择。保存前也能拉：用当前填写的地址。 */
   const fetchModels = async (id: string) => {
     if (!desktop?.llmProviderTest) return;
+    const draft = providers.find((p) => p.id === id);
     setFetching(true);
+    setTestMsg(null);
     try {
-      const result = await desktop.llmProviderTest({ providerId: id });
+      const result = await desktop.llmProviderTest({
+        providerId: id,
+        draft: draft ? { baseUrl: draft.baseUrl.trim(), model: draft.model.trim() } : undefined,
+      });
       if (result.ok && result.models.length) {
         setFetchedModels(result.models);
         setTestMsg({ ok: true, text: `拉到 ${result.models.length} 个模型，点击下方候选即可填入。` });
@@ -1235,6 +1255,7 @@ function WorkbenchKeyPanel() {
                           type="button"
                           disabled={fetching || !p.baseUrl.trim()}
                           onClick={() => void fetchModels(p.id)}
+                          title={p.createdAt ? '用当前填写的地址拉取模型列表（无需先保存）' : '新增的供应商先填名称和地址，再获取模型'}
                           className={secBtn}
                         >
                           {fetching ? '获取中…' : '获取模型'}

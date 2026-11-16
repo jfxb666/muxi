@@ -133,14 +133,21 @@ const saveProviderState = ({ currentProject, providers, activeProviderId, readKe
 /**
  * 连通性测试（复用 desktop:llm-test 的安全规则）：
  * 只接受本清单内 providerId 对应的 baseUrl，绝不接受渲染层随手传的 URL。
+ * draft.baseUrl 允许渲染层用「编辑中还没保存」的地址做连通测试（获取模型不强制先保存）；
+ * 但 Key 仍只从加密存储按 providerId 读取，绝不接受渲染层传 Key。
  */
-const providerTestTarget = ({ project, providerId, readKey }) => {
+const providerTestTarget = ({ project, providerId, readKey, draft } = {}) => {
   const list = readProviders(project);
-  const entry = list.find((item) => item.id === providerId);
+  const saved = list.find((item) => item.id === providerId);
+  const draftBaseUrl = String(draft?.baseUrl || '').trim().replace(/\/+$/, '');
+  // 没有草稿地址时必须已入清单；有草稿地址时允许「新增未保存」的临时测试
+  const saved2 = saved || { id: providerId, name: '', baseUrl: '', model: '' };
+  const entry = draftBaseUrl || saved ? { ...saved2, model: String(draft?.model || '').trim() || saved2.model } : null;
   if (!entry) return { ok: false, code: 'not-found', message: '供应商不存在或已被删除。' };
-  if (!entry.baseUrl) return { ok: false, code: 'no-base-url', message: '该供应商还没填接口地址。' };
+  const baseUrl = draftBaseUrl || entry.baseUrl;
+  if (!baseUrl) return { ok: false, code: 'no-base-url', message: '该供应商还没填接口地址。' };
   let target;
-  try { target = new URL(entry.baseUrl); } catch {
+  try { target = new URL(baseUrl); } catch {
     return { ok: false, code: 'bad-url', message: '接口地址格式不对，请填完整的 http(s) 地址。' };
   }
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
@@ -154,7 +161,7 @@ const providerTestTarget = ({ project, providerId, readKey }) => {
       || host.endsWith('.metadata.google.internal')) {
     return { ok: false, code: 'blocked-host', message: '这个接口地址不允许使用。' };
   }
-  return { ok: true, entry, baseUrl: entry.baseUrl, key: String(readKey(entry.id) || '') };
+  return { ok: true, entry: { ...entry, baseUrl }, baseUrl, key: String(readKey(providerId) || '') };
 };
 
 /** 新增供应商的默认 id：短随机，避免与既有条目冲突 */

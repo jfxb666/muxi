@@ -906,8 +906,8 @@ export interface DesktopBridge {
   llmProvidersGet(): Promise<LlmProvidersResult>;
   /** 保存清单与激活项；条目可带临时 _key 字段，主进程写完即剥除；激活项同步 llmBaseUrl/llmModel */
   llmProvidersSet(payload: { providers: LlmProviderInput[]; activeProviderId: string }): Promise<LlmProvidersResult & { ok: boolean; error?: string }>;
-  /** 单供应商连通性测试：baseUrl 只认清单内该条目的登记值，Key 只发给同一供应商的地址 */
-  llmProviderTest(payload: { providerId: string }): Promise<LlmTestResult>;
+  /** 单供应商连通性测试：baseUrl 只认清单内该条目的登记值（或编辑中的草稿地址），Key 只发给同一供应商的地址 */
+  llmProviderTest(payload: { providerId: string; draft?: { baseUrl?: string; model?: string } }): Promise<LlmTestResult>;
   /** 工程库：列出全部工程与当前选中 */
   projectList(): Promise<ProjectListResult>;
   /** 当前打开工程；未打开返回 null */
