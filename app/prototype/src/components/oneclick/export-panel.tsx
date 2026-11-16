@@ -109,6 +109,23 @@ export function ExportPanel(): JSX.Element {
     };
   }, []);
 
+  // 已用草稿名从主进程草稿库扫描获取,命名去重预览才有真实依据(换工程/素材目录后重扫)
+  useEffect(() => {
+    if (demoId || !desktop?.draftInspect) return;
+    let alive = true;
+    void desktop
+      .draftInspect()
+      .then((report) => {
+        if (alive && report?.ok) {
+          useOneclickStore.getState().setUsedDraftNames(report.drafts.map((draft) => draft.name));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [demoId, materialDir]);
+
   // 命名预览与 spec.draftName 同一推导(namingPreviews),落地名与预览一致
   const previews = namingPreviews({
     materialDir,
@@ -129,7 +146,8 @@ export function ExportPanel(): JSX.Element {
   const pickExportMode = (mode: ExportMode) => {
     setExportMode(mode);
     const renderMp4Next = mode !== 'draft';
-    setParamOverrides({ renderMp4: renderMp4Next });
+    // 只覆盖 renderMp4,保留既有 overrides(整体替换会把数量/片头等未保存参数清掉)
+    setParamOverrides({ ...useOneclickStore.getState().paramOverrides, renderMp4: renderMp4Next });
     void api.commit({ renderMp4: renderMp4Next }, '导出方式');
   };
 

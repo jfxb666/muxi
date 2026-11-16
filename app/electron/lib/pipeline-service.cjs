@@ -283,6 +283,11 @@ const createPipelineService = ({
         ) {
           effective.projectConfig = options.projectConfig;
         }
+        // 工程工作区:主进程注入的只读来源,产线从中取已确认的识别结果/台词表/旁白;
+        // 产线不会写这个目录(那是工程数据,不是一次性产线工作区)
+        if (options && nonEmptyString(options.projectWorkDir)) {
+          effective.projectWorkDir = options.projectWorkDir;
+        }
       } catch (error) {
         return { ok: false, error: `准备 spec 失败: ${messageOf(error)}`, stage: 'prepare' };
       }

@@ -36,7 +36,8 @@ test.describe('键盘走查 · 新建→打点→导出', () => {
     // 分析:Enter「开始分析」→ mock 桥秒回 → 分集网格出现
     await page.getByRole('button', { name: '开始分析' }).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText('全部集已分析', { exact: true })).toBeVisible({ timeout: 15_000 });
+    // W7 驾驶舱后「全部集已分析」在流程卡与素材网格各出现一次,限定素材网格内的徽章
+    await expect(page.getByTestId('material-loaded').getByText('全部集已分析', { exact: true })).toBeVisible({ timeout: 15_000 });
 
     // 打点:分集卡是 role=button + tabIndex=0,键盘 Enter 进入第 1 集
     const episodeCard = page.getByRole('button', { name: '进入第 1 集打点' });

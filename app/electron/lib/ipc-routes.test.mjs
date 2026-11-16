@@ -13,10 +13,10 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-// 频道基准(handle 46 + on 2:config-sync、set-page)
+// 频道基准(handle 47 + on 2:config-sync、set-page)
 const EXPECTED = new Set([
   'desktop:system-specs', 'desktop:llm-usage-summary',
-  'desktop:ai-analyze', 'desktop:ai-points-get', 'desktop:ai-points-set',
+  'desktop:ai-analyze', 'desktop:ai-analyze-cancel', 'desktop:ai-points-get', 'desktop:ai-points-set',
   'desktop:ai-points-upsert', 'desktop:ai-points-delete', 'desktop:material-tags',
   'desktop:app-info',
   'desktop:check-directory', 'desktop:combo-estimate', 'desktop:config-get', 'desktop:config-set',
@@ -82,8 +82,8 @@ test('拆分后注册的频道集合与基准 48 频道完全一致', () => {
   const extra = [...registered].filter((c) => !EXPECTED.has(c));
   assert.deepEqual(missing, [], '拆分后丢失的频道');
   assert.deepEqual(extra, [], '拆分后多出的频道');
-  assert.equal(registered.size, 48);
-  assert.equal(calls.handle.length, 46);
+  assert.equal(registered.size, 49);
+  assert.equal(calls.handle.length, 47);
   assert.equal(calls.on.length, 2);
 });
 

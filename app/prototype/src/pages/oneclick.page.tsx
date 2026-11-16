@@ -1,12 +1,13 @@
 /**
- * 工作台:单页三段阶段(1 导入与规则 → 2 识别与打点 → 3 成片预览与导出),0 跨页跳转。
- * 品牌条(含设置入口与 legacy 折叠入口)由本页自带;左栏素材区 material-grid(Task 3)、
- * 中栏播放器时间轴 marker-timeline(内含点详情,Task 4)、右栏参数面板 param-panel
- * (内含实时预估条与 AI 识别配置模态,Task 5)、阶段 3 勾选网格 compose-grid 与
- * 常驻导出区 export-panel(内含草稿结构预览)+ 生成条 generate-bar(Task 6)。
+ * 工作台（W7 驾驶舱改版）：
+ * - 顶栏保留品牌/剧名/任务/设置入口；主流程升级为 CockpitFlow 流程卡（带数字与副标题）；
+ * - 单一工作区按阶段切换主内容：素材(分集网格+分析) / 打点(播放器时间轴) / 成片(预览+组合表)；
+ * - 右侧「控制台」随阶段变化：阶段1=参数与预估 / 阶段2=点详情+打点质量 / 阶段3=导出；
+ *   吸底主操作按阶段给唯一入口（开始分析 / 用这版打点去成片 / 合成并导出草稿）。
+ * 交互语义与旧三栏一致，仅信息架构重排：流程总览上移，参数/导出常驻右栏不再与引导混排。
  */
 import { useEffect, useRef, useState } from 'react';
-import { Download, FolderOpen, Sparkles, X } from 'lucide-react';
+import { Download, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
 // 浏览器预览/E2E 专用桌面桥 mock：必须在页面模块求值前装好（desktop 是惰性 Proxy，访问时才取 window.desktop）
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
 installBrowserMock();
@@ -14,6 +15,7 @@ import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
 import { TaskCenter } from '../components/oneclick/task-center';
+import { CockpitFlow } from '../components/oneclick/cockpit-flow';
 import { useTaskStore } from '../stores/task.store';
 import { MaterialGrid } from '../components/oneclick/material-grid';
 import { MarkerTimeline } from '../components/oneclick/marker-timeline';
@@ -23,12 +25,9 @@ import { ComposeGrid } from '../components/oneclick/compose-grid';
 import { ComposePreview } from '../components/oneclick/compose-preview';
 import { ExportPanel } from '../components/oneclick/export-panel';
 import { GenerateBar } from '../components/oneclick/generate-bar';
-import { WorkspaceShell } from '../components/oneclick/workspace-shell';
-import { WorkspaceRail } from '../components/oneclick/workspace-rail';
 import { PointDetail } from '../components/oneclick/point-detail';
 import { useOneclickStore } from '../stores/oneclick.store';
 import { desktop } from '../desktop/bridge';
-import { PipelineProgress } from '../components/ui/pipeline-progress';
 
 /** 快捷键帮助清单(? 键开关) */
 const HELP_ROWS: [string, string][] = [
@@ -155,10 +154,33 @@ export default function OneclickPage() {
         onOpenTasks={() => setTasksOpen(true)}
         runningTasks={runningTasks}
       />
-      <main className="layout-safe px-base py-base">
-        {stage === 1 ? <StageImport /> : null}
-        {stage === 2 ? <StageMark /> : null}
-        {stage === 3 ? <StageCompose /> : null}
+      <main className="layout-safe px-base pb-base pt-tight">
+        {/* W7 驾驶舱流程卡:五节点带数字,任意时刻可见全流程与产出量 */}
+        <div className="mb-base">
+          <CockpitFlow />
+        </div>
+        <div className="workspace-shell">
+          <main className="workspace-main flex min-w-0 flex-col gap-base">
+            {stage === 1 ? <StageImport /> : null}
+            {stage === 2 ? <StageMark /> : null}
+            {stage === 3 ? <StageCompose /> : null}
+          </main>
+          <aside aria-label="当前阶段操作" className="workspace-inspector">
+            <div className="workspace-inspector-body flex flex-col gap-base">
+              {stage === 1 ? <ParamPanel /> : null}
+              {stage === 2 ? (
+                <>
+                  <PointDetail />
+                  <MarkerQualityPanel />
+                </>
+              ) : null}
+              {stage === 3 ? <ExportPanel /> : null}
+            </div>
+            {stage === 1 ? <StageImportFooter /> : null}
+            {stage === 2 ? <StageMarkFooter /> : null}
+            {stage === 3 ? <GenerateBar /> : null}
+          </aside>
+        </div>
       </main>
       {/* 设置抽屉(工作台模式):Key/素材目录/模板管理/片尾库,内容自包含直连桌面桥 */}
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -223,48 +245,21 @@ export default function OneclickPage() {
   );
 }
 
-/** 出片流程引导(空态右栏):导入 → 识别 → 导出 三步 */
-const GUIDE_STEPS: [(typeof FolderOpen), string, string][] = [
-  [FolderOpen, '导入素材', '拖入素材文件夹,或先体验演示工程'],
-  [Sparkles, '识别与打点', 'AI 自动找出高光与钩子点'],
-  [Download, '成片与导出', '勾选要保留的条,一键出剪映草稿'],
-];
-
-function WorkflowGuideCard() {
-  return (
-    <section aria-label="出片流程" className="u-glass rounded-xl p-base">
-      <h2 className="text-title-sm font-semibold text-text-primary">出片流程 · 三步</h2>
-      <ol className="mt-snug flex flex-col gap-tight">
-        {GUIDE_STEPS.map(([Icon, title, desc], index) => (
-          <li
-            key={title}
-            className="flex items-center gap-snug rounded-md border border-border-subtle/60 bg-surface-base px-snug py-tight"
-          >
-            <span
-              aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-border-subtle bg-surface-elevated text-text-secondary"
-            >
-              <Icon className="h-4 w-4" />
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="text-body-sm font-medium text-text-primary">
-                {index + 1}. {title}
-              </span>
-              <span className="text-micro text-text-muted">{desc}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
+/** 阶段 1 主区:素材导入 + 分集网格(分析按钮随 MaterialGrid 内聚,不再三处入口) */
+function StageImport() {
+  return <MaterialGrid />;
 }
 
-/** 阶段 1 · 素材：左栏工程结构 + 中栏分集网格 + 右栏参数/分析，主按钮吸底 */
-function StageImport() {
+/** 阶段 2 主区:视频播放器 + 时间轴打点轨(点详情移到右栏控制台) */
+function StageMark() {
+  return <MarkerTimeline showPointDetail={false} />;
+}
+
+/** 阶段 1 吸底主操作:分析中给进度 + 取消;空闲给开始分析(含未导入禁用态) */
+function StageImportFooter() {
   const materialDir = useOneclickStore((s) => s.materialDir);
   const analyzing = useOneclickStore((s) => s.analyzing);
   const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
-  const setStage = useOneclickStore((s) => s.setStage);
   const analyzeLabel = (() => {
     if (!analyzing) return '开始分析';
     const total = analyzeProgress?.total ?? 0;
@@ -272,94 +267,62 @@ function StageImport() {
     // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说分析中
     return total > 0 ? `分析中 · 第 ${Math.max(current, 1)}/${total} 批` : '分析中…';
   })();
+  /** 取消进行中的分析:台词预处理与 AI 识别都可能占着「分析中」,两个取消都发,主进程各自兜底 */
+  const cancelAnalyze = () => {
+    void desktop?.analysisCancel?.();
+    void desktop?.aiAnalyzeCancel?.();
+  };
   return (
-    <WorkspaceShell
-      rail={<WorkspaceRail />}
-      inspector={
-        <>
-          {materialDir === '' ? <WorkflowGuideCard /> : null}
-          <ParamPanel />
-        </>
-      }
-      footer={
-        <div className="flex flex-col gap-tight">
-          {analyzing ? (
-            <PipelineProgress
-              task={analyzeLabel}
-              percent={analyzeProgress?.total ? analyzeProgress.percent : 0}
-              current={analyzeProgress?.total ? analyzeProgress.current : undefined}
-              total={analyzeProgress?.total || undefined}
-              phase="running"
-            />
-          ) : null}
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
-            disabled={!materialDir || analyzing}
-            title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
-            className="ui-btn ui-btn--primary w-full"
-          >
-            {analyzeLabel}
-          </button>
-        </div>
-      }
-    >
-      <MaterialGrid />
-      {materialDir ? (
+    <div className="flex flex-col gap-tight">
+      {analyzing ? (
         <button
           type="button"
-          onClick={() => setStage(2)}
-          className="self-end text-caption font-medium text-brand-primary hover:underline"
+          data-testid="analyze-cancel-footer"
+          onClick={cancelAnalyze}
+          className="w-full rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-status-error hover:text-status-error"
         >
-          已分析？直接去打点 →
+          取消分析
         </button>
-      ) : null}
-    </WorkspaceShell>
+      ) : (
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
+          disabled={!materialDir}
+          title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
+          className="ui-btn ui-btn--primary w-full"
+        >
+          {analyzeLabel}
+        </button>
+      )}
+    </div>
   );
 }
 
-/** 阶段 2 · 打点：中栏真实播放器+时间轴，右栏=决策面板（点详情+打点质量），主按钮去成片 */
-function StageMark() {
+/** 阶段 2 吸底主操作:有点才能去成片 */
+function StageMarkFooter() {
   const setStage = useOneclickStore((s) => s.setStage);
   const points = useOneclickStore((s) => s.points);
-  const activeEpisode = useOneclickStore((s) => s.activeEpisode);
-  const episodePoints = points.filter((p) => p.episode === activeEpisode).length;
+  // 门禁看全工程点数:成片组合跨集取点,只看当前集会误锁(其他集有点也进不去)
+  const totalPoints = points.length;
   return (
-    <WorkspaceShell
-      rail={<WorkspaceRail />}
-      inspector={
-        <>
-          <PointDetail />
-          <MarkerQualityPanel />
-        </>
-      }
-      footer={
-        <button
-          type="button"
-          onClick={() => setStage(3)}
-          disabled={episodePoints === 0}
-          className="ui-btn ui-btn--primary w-full"
-          title={episodePoints === 0 ? '本集至少保留 1 个点' : ''}
-        >
-          用这版打点去成片
-        </button>
-      }
+    <button
+      type="button"
+      onClick={() => setStage(3)}
+      disabled={totalPoints === 0}
+      className="ui-btn ui-btn--primary w-full"
+      title={totalPoints === 0 ? '至少保留 1 个标记点才能去成片' : ''}
     >
-      <MarkerTimeline showPointDetail={false} />
-    </WorkspaceShell>
+      用这版打点去成片
+    </button>
   );
 }
 
-/** 阶段 3 · 成片：中栏真实预览+组合表，右栏验收独立滚动，生成条吸底 */
+/** 阶段 3 主区:真实预览(紧凑行)+ 组合表 */
 function StageCompose() {
   return (
-    <WorkspaceShell
-      rail={<WorkspaceRail />}
-      inspector={<ExportPanel />}
-      footer={<GenerateBar />}
-    >
+    <>
       <ComposePreview />
       <ComposeGrid />
-    </WorkspaceShell>
+    </>
   );
 }

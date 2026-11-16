@@ -86,9 +86,15 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     });
   };
 
+  /** analysis 类任务可能是字幕/OCR 预处理或 AI 识别,两个取消都发,主进程各自兜底(没在跑返回 false) */
+  const cancelAnalysisKind = async () => {
+    await desktop?.analysisCancel?.();
+    await desktop?.aiAnalyzeCancel?.();
+  };
+
   /** 取消单个子任务：主进程按 kind 取消(运行中 abort / 排队中直接结算)，store 落 cancelled */
   const stopTask = async (task: TaskItem) => {
-    if (task.kind === 'analysis') await desktop?.analysisCancel?.();
+    if (task.kind === 'analysis') await cancelAnalysisKind();
     else await desktop?.pipelineCancel?.();
     cancel(task.id);
   };
@@ -100,7 +106,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       tasks.filter((task) => ids.includes(task.id)).map((task) => task.kind),
     );
     for (const kind of kinds) {
-      if (kind === 'analysis') await desktop?.analysisCancel?.();
+      if (kind === 'analysis') await cancelAnalysisKind();
       else await desktop?.pipelineCancel?.();
     }
     ids.forEach((id) => cancel(id));
@@ -227,7 +233,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                             void (async () => {
                               const kinds = new Set(targets.map((task) => task.kind));
                               for (const kind of kinds) {
-                                if (kind === 'analysis') await desktop?.analysisCancel?.();
+                                if (kind === 'analysis') await cancelAnalysisKind();
                                 else await desktop?.pipelineCancel?.();
                               }
                               targets.forEach((task) => cancel(task.id));

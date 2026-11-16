@@ -24,6 +24,7 @@ const NODE_TARGET: Record<PipelineNode['key'], 1 | 2 | 3> = {
   analyze: 1,
   mark: 2,
   compose: 3,
+  export: 3,
 };
 
 const STATE_STYLE: Record<PipelineNode['state'], string> = {

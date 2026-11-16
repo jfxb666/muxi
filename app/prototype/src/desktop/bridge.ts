@@ -123,6 +123,17 @@ export interface DesktopPipelineSpec {
   /** 多模板池(U5d):顺序即配比,产线按 plan.tsv 行号轮换回写单值字段 */
   head_templates?: string[];
   tail_templates?: string[];
+  /**
+   * 勾选组合(阶段 3 用户实际勾选的条目):随 spec 下发产线,
+   * run_pipeline 直接以其 start/end 生成修正,不再二次重排组合。
+   */
+  combos?: Array<{
+    no: number;
+    startMs: number;
+    endMs: number;
+    startEpisode?: number;
+    endEpisode?: number;
+  }>;
   [key: string]: unknown;
 }
 
@@ -886,6 +897,8 @@ export interface DesktopBridge {
   applyPreset(name: string): Promise<ProjectConfigResponse>;
   /** AI 分析：跑本地 LLM 链，失败降级并返回如实状态 */
   aiAnalyze(): Promise<AiAnalyzeResult>;
+  /** 取消进行中的 AI 分析(杀 llm_hooks 进程树);没有进行中任务返回 false */
+  aiAnalyzeCancel?(): Promise<boolean>;
   /** 工作台读写标记点（人工增删改、换一句旁白） */
   getAiPoints(): Promise<AiPoint[]>;
   setAiPoints(points: AiPoint[]): Promise<boolean>;

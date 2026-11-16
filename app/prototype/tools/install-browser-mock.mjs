@@ -27,6 +27,8 @@ export function installBrowserMock() {
   let projectSeq = projects.length;
   /** AI 识别是否已跑过(分析后 materialTags 翻新;E2E 键盘走查依赖该闭环) */
   let aiAnalyzed = false;
+  /** AI 识别取消标记(与真实 ai-analyze-cancel 语义一致) */
+  let mockAiCancelled = false;
   /** 打点工作集(内存态):按集号保存完整 AiPoint;E2E 可经 sessionStorage 预置 */
   let aiPoints = [];
   try {
@@ -120,11 +122,28 @@ export function installBrowserMock() {
       ],
     }),
     mediaUrl: async (absPath) => ({ ok: true, url: `data:,mock-${encodeURIComponent(String(absPath).slice(-24))}` }),
-    /** 组合 → 素材片段解析(封面帧预取用):返回 mock 片段路径 */
-    previewResolve: async (payload) => ({
+    /** 草稿库扫描:浏览器 mock 无真实草稿目录,返回空清单(导出面板据此认为无已用草稿名) */
+    draftInspect: async () => ({
       ok: true,
-      segments: [{ episode: payload?.episode ?? 1, path: `E:/materials/drama-1/第0${payload?.episode ?? 1}集.mp4`, startMs: payload?.startMs ?? 0, durationMs: (payload?.endMs ?? 0) - (payload?.startMs ?? 0) }],
+      root: '',
+      drafts: [],
+      summary: { total: 0, plaintext: 0, encrypted: 0, broken: 0, multitimeline: 0 },
+      warnings: [],
     }),
+    /** 组合 → 素材片段解析:字段与真实桥 PreviewSegment 对齐(atSec/durationSec,毫秒→秒) */
+    previewResolve: async (payload) => {
+      const startMs = payload?.startMs ?? 0;
+      const endMs = payload?.endMs ?? 0;
+      const episode = payload?.episode ?? 1;
+      return {
+        ok: true,
+        path: `E:/materials/drama-1/第0${episode}集.mp4`,
+        atSec: startMs / 1000,
+        durationSec: Math.max(0, (endMs - startMs) / 1000),
+        tailSec: 0,
+        segments: [{ episode, path: `E:/materials/drama-1/第0${episode}集.mp4`, atSec: startMs / 1000, durationSec: Math.max(0, (endMs - startMs) / 1000) }],
+      };
+    },
     materialTags: async () => ({
       ok: true,
       episodes: [
@@ -150,10 +169,11 @@ export function installBrowserMock() {
       return { ok: true, pointId, points: aiPoints.map((p) => ({ ...p })) };
     },
     aiPointsDelete: async (pointId) => {
-      const removed = aiPoints.filter((p) => p.point_id !== pointId).length !== aiPoints.length;
+      // removed 与真实桥一致用布尔:编号不存在时 ok=false
+      const removed = aiPoints.some((p) => p.point_id === pointId);
       aiPoints = aiPoints.filter((p) => p.point_id !== pointId);
-      if (!removed) return { ok: false, removed: 0, points: aiPoints.map((p) => ({ ...p })), error: '打点不存在' };
-      return { ok: true, removed: 1, points: aiPoints.map((p) => ({ ...p })) };
+      if (!removed) return { ok: false, removed: false, points: aiPoints.map((p) => ({ ...p })), error: '打点不存在' };
+      return { ok: true, removed: true, points: aiPoints.map((p) => ({ ...p })) };
     },
     analysisRun: async () => {
       for (let percent = 0; percent <= 100; percent += 20) {
@@ -167,13 +187,18 @@ export function installBrowserMock() {
       // 分析闭环完成:第 2 集视为已分析(materialTags 翻新,网格「全部集已分析」可达)。
       // 真实产线里 ai-analyze 落库后 materialTags 重算;mock 用同一语义支撑键盘走查 E2E。
       // 进度语义与真实 llm_hooks 一致:逐批推 desktop:progress(task='ai-analyze')。
+      mockAiCancelled = false;
       for (let batch = 0; batch <= 3; batch++) {
+        if (mockAiCancelled) {
+          return { ok: false, used: false, canceled: true, reason: 'AI 分析已取消。', points: [], cacheHit: false, warnings: [], batchesTotal: 3, batchesCached: 0, batchesCalled: batch };
+        }
         sendProgress('ai-analyze', Math.round((batch / 3) * 100), batch, 3);
         await delay(200);
       }
       aiAnalyzed = true;
       return { ok: true, used: true, reason: '', points: [], cacheHit: false, warnings: [], batchesTotal: 3, batchesCached: 0, batchesCalled: 3 };
     },
+    aiAnalyzeCancel: async () => { mockAiCancelled = true; return true; },
     pipelineRun: async (spec) => {
       for (const stage of ['probe', 'ocr', 'ai', 'plan', 'draft']) {
         sendProgress('pipeline', 0);
@@ -215,13 +240,27 @@ export function installBrowserMock() {
       state: {},
       ...(patch ?? {}),
     }),
-    getProjectConfig: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
-    setProjectConfig: async (patch) => ({ ok: true, config: patch ?? {}, schema: [], groups: [], presets: {} }),
-    applyPreset: async () => ({ ok: true, config: {}, schema: [], groups: [], presets: {} }),
+    getProjectConfig: async () => ({
+      ok: true,
+      // 关键键给真实缺省值:导出方式/黄金3秒等开关按「读 config 字段」判定,空对象会误判
+      config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5 },
+      schema: [],
+      groups: [],
+      presets: {},
+    }),
+    setProjectConfig: async (patch) => ({
+      ok: true,
+      config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5, ...(patch ?? {}) },
+      schema: [],
+      groups: [],
+      presets: {},
+    }),
+    applyPreset: async () => ({ ok: true, config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5 }, schema: [], groups: [], presets: {} }),
     /** 组合预估:有勾选/参数即可给出组合清单;E2E 可经 sessionStorage 'mockSeedCombos'
      *  或 window.__muxiSeedCombos 注入大批量组合(性能走查;后者不受页面内导航清库影响)。
-     *  mock 不再实现组合数上限钳制(maxTotal 语义由真实产线负责),种子多少条就返回多少条。 */
-    comboEstimate: async () => {
+     *  mock 不再实现组合数上限钳制(maxTotal 语义由真实产线负责),种子多少条就返回多少条。
+     *  overrides 参与条数裁剪:customQuantity/timelineCount 生效(与真实白名单语义一致)。 */
+    comboEstimate: async (overrides) => {
       let combos = null;
       try {
         const global = window.__muxiSeedCombos;
@@ -240,6 +279,9 @@ export function installBrowserMock() {
           { no: 3, startMs: 96_000, endMs: 180_000, startEpisode: 1, endEpisode: 2, openType: 'conflict', endType: 'hook', endHookScore: 64, endingHook: 'hook', goldenOpen: false },
         ];
       }
+      // customQuantity/timelineCount override = 只保留前 N 条(真实产线的数量模式语义)
+      const cap = Number(overrides?.customQuantity ?? overrides?.timelineCount ?? 0);
+      if (Number.isFinite(cap) && cap > 0 && cap < combos.length) combos = combos.slice(0, cap);
       return {
         ok: true,
         total: combos.length,

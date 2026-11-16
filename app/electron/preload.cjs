@@ -111,6 +111,8 @@ contextBridge.exposeInMainWorld('desktop', {
   setProjectConfig: (patch) => ipcRenderer.invoke('desktop:project-config-set', patch),
   applyPreset: (name) => ipcRenderer.invoke('desktop:project-preset', name),
   aiAnalyze: () => ipcRenderer.invoke('desktop:ai-analyze'),
+  /** 取消进行中的 AI 分析(llm_hooks 进程树) */
+  aiAnalyzeCancel: () => ipcRenderer.invoke('desktop:ai-analyze-cancel'),
   getAiPoints: () => ipcRenderer.invoke('desktop:ai-points-get'),
   setAiPoints: (points) => ipcRenderer.invoke('desktop:ai-points-set', points),
   /** 点级标记:单点增改,不整份覆盖;point_id 缺省时主进程自动分配 */

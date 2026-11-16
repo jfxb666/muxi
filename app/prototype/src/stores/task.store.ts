@@ -91,7 +91,9 @@ export const useTaskStore = create<TaskState>((set) => ({
   },
   applyProgress: (payload) =>
     set((state) => {
-      const kind: TaskKind = payload.task === 'analysis' ? 'analysis' : 'pipeline';
+      // 'ai-analyze'(AI 分析)与 'analysis'(字幕/OCR 预处理)都归 analysis 类;
+      // 只有产线事件 task='pipeline' 归 pipeline,避免分析进度挂到合成任务上
+      const kind: TaskKind = payload.task === 'pipeline' ? 'pipeline' : 'analysis';
       const target = state.tasks.find((task) => task.kind === kind && task.status === 'running');
       if (!target) return state;
       const percent = Math.max(0, Math.min(100, Number(payload.percent) || 0));

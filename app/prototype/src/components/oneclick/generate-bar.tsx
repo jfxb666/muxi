@@ -105,6 +105,8 @@ export function GenerateBar(): JSX.Element {
           nameDedupe,
           usedDraftNames,
           selection,
+          // 勾选组合随 spec 下发:产线按预览同款 start/end 出片,不再二次重排
+          combos: estimate?.combos ?? [],
         }),
       );
       setRunResult(result);

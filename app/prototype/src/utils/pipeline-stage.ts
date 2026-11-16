@@ -12,7 +12,7 @@
 export type PipelineNodeState = 'done' | 'active' | 'blocked';
 
 export interface PipelineNode {
-  key: 'import' | 'analyze' | 'mark' | 'compose';
+  key: 'import' | 'analyze' | 'mark' | 'compose' | 'export';
   label: string;
   state: PipelineNodeState;
   /** active 节点呼吸点；done 节点 ✓；blocked 节点警示色 */
@@ -96,6 +96,20 @@ export function derivePipelineStages(
   const composeNode = mk('compose', '成片', composeState, pipelineFailed);
 
   const nodes = [importNode, analyzeNode, markNode, composeNode];
+
+  // W7 驾驶舱:导出节点 = runPhase 直接映射;勾选了组合但未跑 = blocked(引导去生成)
+  let exportState: PipelineNodeState = 'blocked';
+  if (runPhase === 'done') exportState = 'done';
+  else if (runPhase === 'running') exportState = 'active';
+  else if (selection.length > 0) exportState = 'active';
+  const exportNode: PipelineNode = {
+    key: 'export',
+    label: '导出',
+    state: exportState,
+    active: exportState === 'active',
+    failed: pipelineFailed,
+  };
+  nodes.push(exportNode);
 
   // 行进语义：焦点节点若不是 done，则视为 active（工作台正停在哪个阶段，哪个节点呼吸）
   if (focusIndex >= 0 && nodes[focusIndex].state !== 'done') {

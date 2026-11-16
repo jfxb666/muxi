@@ -101,6 +101,14 @@ export interface ComposeSpecInput {
   usedDraftNames: string[];
   /** 勾选的预估组合序号(combo.no) */
   selection: number[];
+  /** 预估组合全量(按勾选序号挑选随 spec 下发;产线按其 start/end 出片) */
+  combos?: Array<{
+    no: number;
+    startMs: number;
+    endMs: number;
+    startEpisode?: number;
+    endEpisode?: number;
+  }>;
 }
 
 /** 基础名上限,与导入页 pipelineRun 的 draftName 截断口径一致 */
@@ -124,11 +132,22 @@ export function namingPreviews(input: ComposeSpecInput): string[] {
 export function composeSelectionToSpec(input: ComposeSpecInput): DesktopPipelineSpec {
   const picked = [...new Set(input.selection)];
   const previews = namingPreviews(input);
+  // 勾选组合随 spec 下发:产线以预览时的同一条 start/end 出片,避免二次重排跑偏
+  const comboRows = (input.combos ?? [])
+    .filter((combo) => picked.includes(combo.no))
+    .map((combo) => ({
+      no: combo.no,
+      startMs: combo.startMs,
+      endMs: combo.endMs,
+      ...(Number.isFinite(combo.startEpisode) ? { startEpisode: combo.startEpisode } : {}),
+      ...(Number.isFinite(combo.endEpisode) ? { endEpisode: combo.endEpisode } : {}),
+    }));
   return {
     jobId: crypto.randomUUID(),
     draftName: previews[0] ?? '未命名作品',
     materialDir: input.materialDir,
     timelineCount: picked.length,
     customQuantity: picked.length,
+    ...(comboRows.length > 0 ? { combos: comboRows } : {}),
   };
 }

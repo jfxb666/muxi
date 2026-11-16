@@ -3,7 +3,7 @@
  * + 分集网格(material-tags 聚合;演示集走渲染态数据,真实路径指向示例项目素材)
  * + 增量分析按钮(三态提示,文案照 ui-upgrade-plan §5 原文)。
  */
-import { FolderOpen, Loader2, Sparkles } from 'lucide-react';
+import { FolderOpen } from 'lucide-react';
 import React, { useCallback } from 'react';
 import {
   analyzeHintText,
@@ -183,7 +183,7 @@ export function MaterialGrid() {
         if (!analysis.ok) {
           const cancelled = /取消|cancel/i.test(analysis.reason || '');
           useTaskStore.getState().finish('analysis', cancelled ? 'cancelled' : 'failed', analysis.reason);
-          pushToast(analysis.reason || '素材分析失败', 'error');
+          if (!cancelled) pushToast(analysis.reason || '素材分析失败', 'error');
           return;
         }
         useTaskStore.getState().finish('analysis', 'done');
@@ -191,6 +191,7 @@ export function MaterialGrid() {
       }
       const result = (await desktop.aiAnalyze()) as AiAnalyzeBatches;
       useOneclickStore.getState().setAnalyzeResult(result);
+      if (!result.ok) return;
       // 分析完成后刷新网格,新增点数与「已分析」状态即时可见
       const refreshed = await desktop.materialTags();
       useOneclickStore.getState().setTags(refreshed);
@@ -400,19 +401,6 @@ export function MaterialGrid() {
               phase="running"
             />
           ) : null}
-          <button
-            type="button"
-            onClick={() => void runAnalyze()}
-            disabled={analyzing}
-            className="ui-btn ui-btn--primary ui-btn--md w-full u-press u-focus"
-          >
-            {analyzing ? (
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles aria-hidden="true" className="h-4 w-4" />
-            )}
-            {analyzeLabel}
-          </button>
           {needsSubtitles ? (
             <p className="text-caption text-text-secondary">
               {hint || analyzeResult?.reason} 台词表由第 2 步 AI 理解自动生成——

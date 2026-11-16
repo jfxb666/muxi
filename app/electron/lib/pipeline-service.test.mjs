@@ -276,6 +276,57 @@ describe('createPipelineService(fake python = node)', () => {
     assert.ok(rejected.error.includes('projectConfig'));
   });
 
+  test('run: options.projectWorkDir → 注入 spec.json(工程工作区随运行下发)', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service } = makeService();
+    const projectWorkDir = path.join(tmpRoot, 'projects', 'proj-1');
+    const result = await service.run(validSpec({ jobId: 'pwd-run' }), { projectWorkDir });
+    assert.equal(result.ok, true, result.error);
+    const specOnDisk = JSON.parse(fs.readFileSync(result.specPath, 'utf-8'));
+    assert.equal(specOnDisk.projectWorkDir, projectWorkDir);
+  });
+
+  test('run: options.projectWorkDir 坏值 → 忽略;spec.projectWorkDir 非字符串 → contract 拒绝', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service } = makeService();
+    const ignored = await service.run(validSpec({ jobId: 'pwd-opt' }), { projectWorkDir: 12345 });
+    assert.equal(ignored.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(ignored.specPath, 'utf-8')).projectWorkDir, undefined);
+
+    const { service: direct } = makeService();
+    const rejected = await direct.run(validSpec({ jobId: 'pwd-bad', projectWorkDir: 42 }));
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.stage, 'contract');
+    assert.ok(rejected.error.includes('projectWorkDir'));
+  });
+
+  test('run: spec.combos 合法 → 原样落 spec.json;缺字段/倒置时长 → contract 拒绝', async () => {
+    writeScript(SUCCESS_SCRIPT);
+    const { service } = makeService();
+    const combos = [
+      { no: 1, startMs: 12000, endMs: 96000, startEpisode: 1, endEpisode: 1 },
+      { no: 2, startMs: 64000, endMs: 150000 },
+    ];
+    const result = await service.run(validSpec({ jobId: 'combo-ok', combos }));
+    assert.equal(result.ok, true, result.error);
+    const specOnDisk = JSON.parse(fs.readFileSync(result.specPath, 'utf-8'));
+    assert.deepEqual(specOnDisk.combos, combos);
+
+    const { service: bad } = makeService();
+    const inverted = await bad.run(
+      validSpec({ jobId: 'combo-bad', combos: [{ no: 1, startMs: 5000, endMs: 4000 }] }),
+    );
+    assert.equal(inverted.ok, false);
+    assert.equal(inverted.stage, 'contract');
+    assert.ok(inverted.error.includes('combos'));
+
+    const missing = await bad.run(
+      validSpec({ jobId: 'combo-missing', combos: [{ no: 1, startMs: 1000 }] }),
+    );
+    assert.equal(missing.ok, false);
+    assert.ok(missing.error.includes('combos'));
+  });
+
   // -- 进度转发 ---------------------------------------------------------
 
   test('run: 两条 PROGRESS → onProgress 收到 2 个 task=pipeline 事件,pipelineTask 保留原 task', { timeout: 15000 }, async () => {

@@ -17,8 +17,8 @@ test.describe('新建工程', () => {
     await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('material-loaded').getByText('新剧素材', { exact: true })).toBeVisible();
     await expect(page.getByText('第一步 · 导入素材', { exact: false })).toBeVisible();
-    // 工程结构侧栏出现(工作台骨架),阶段 1 主按钮「开始分析」可用
-    await expect(page.getByText('工程结构', { exact: true })).toBeVisible();
+    // W7 驾驶舱流程卡出现(工作台骨架),阶段 1 主按钮「开始分析」可用
+    await expect(page.getByTestId('cockpit-flow')).toBeVisible();
     await expect(page.getByRole('button', { name: '开始分析' })).toBeEnabled();
   });
 

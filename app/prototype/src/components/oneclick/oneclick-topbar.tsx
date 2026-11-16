@@ -1,18 +1,12 @@
 /**
- * 工作台顶栏（PRD 4.3）：品牌 + 剧名 + 三阶段轨（带数量）+ 可出片条数 + 项目库/设置。
- * 旧版七页导航不再出现在主路径；切工程统一回项目库。
+ * 工作台顶栏（PRD 4.3 / W7 改版）：品牌 + 剧名 + 可出片条数 + 项目库/设置。
+ * W7 驾驶舱改版后，阶段导航与全流程状态统一由 CockpitFlow 呈现（顶栏里旧的
+ * 三阶段轨与 PipelineBanner 胶囊不再重复渲染，避免同一信息两处入口）。
  */
 import { Gauge, Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
-import { useOneclickStore, type OneclickStage } from '../../stores/oneclick.store';
+import { useOneclickStore } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
-import { PipelineBanner } from './pipeline-banner';
-
-const STAGE_STEPS: { stage: OneclickStage; label: string }[] = [
-  { stage: 1, label: '素材' },
-  { stage: 2, label: '打点' },
-  { stage: 3, label: '成片' },
-];
 
 export function OneclickTopbar({
   onOpenSettings,
@@ -23,22 +17,8 @@ export function OneclickTopbar({
   onOpenTasks?: () => void;
   runningTasks?: number;
 }) {
-  const stage = useOneclickStore((s) => s.stage);
-  const setStage = useOneclickStore((s) => s.setStage);
   const projectName = useOneclickStore((s) => s.projectName);
   const estimate = useOneclickStore((s) => s.estimate);
-  const materialDir = useOneclickStore((s) => s.materialDir);
-  const tags = useOneclickStore((s) => s.tags);
-  const points = useOneclickStore((s) => s.points);
-
-  // 阶段轨数量：素材=分集数 / 打点=标记点数 / 成片=可生成条数
-  const countOf = (target: OneclickStage): number | null => {
-    if (target === 1) return tags?.episodes?.length ?? null;
-    if (target === 2) return points.length || null;
-    return estimate ? Number(estimate.total) || null : null;
-  };
-
-  const stageUnlocked = (target: OneclickStage) => target === 1 || materialDir !== '';
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-base/95 backdrop-blur select-none">
@@ -61,48 +41,7 @@ export function OneclickTopbar({
           <span className="max-w-[28ch] truncate text-caption text-text-secondary" title={projectName}>
             {projectName || '未选择工程'}
           </span>
-          {/* W1.2 产线状态带：四节点常驻，任意时刻可见全流程进度 */}
-          <PipelineBanner />
         </div>
-
-        <nav aria-label="工作台阶段" className="u-stage-rail min-w-0">
-          {STAGE_STEPS.map(({ stage: target, label }, index) => {
-            const active = target === stage;
-            const unlocked = stageUnlocked(target);
-            const count = countOf(target);
-            return (
-              <span key={target} className="flex min-w-0 items-center">
-                {index > 0 ? (
-                  <span aria-hidden="true" className="mx-1 text-text-muted/50">
-                    ·
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={!unlocked}
-                  onClick={() => setStage(target)}
-                  aria-current={active ? 'step' : undefined}
-                  className="u-stage-pill u-focus"
-                >
-                  <span
-                    className={
-                      'flex h-4 w-4 items-center justify-center rounded-full text-micro font-bold ' +
-                      (active
-                        ? 'bg-black/25 text-text-inverse'
-                        : 'border border-border-subtle bg-surface-elevated text-text-muted')
-                    }
-                  >
-                    {target}
-                  </span>
-                  {label}
-                  {count !== null ? (
-                    <span className="u-num text-micro opacity-70">{count}</span>
-                  ) : null}
-                </button>
-              </span>
-            );
-          })}
-        </nav>
 
         <div className="flex shrink-0 items-center gap-snug">
           {projectName ? (

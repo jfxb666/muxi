@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Check, Circle, Loader2, X } from 'lucide-react';
 import { desktop } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
+import { useTaskStore } from '../../stores/task.store';
 import { analyzeHintText, gridRowsFromTags, type AiAnalyzeBatches } from '../../utils/oneclick-material';
 import { HintLine } from '../settings/help';
 import { ParamField, type ProjectConfigApi } from '../settings/project-config';
@@ -56,6 +57,20 @@ export function AiConfigModal({ api }: { api: ProjectConfigApi }) {
     if (s.analyzing || !s.materialDir || s.demoId) return;
     s.setAnalyzing(true);
     try {
+      // 与 material-grid 同一闭环:缺台词表时先跑素材分析(探测→OCR→合并),再跑 AI 识别
+      const reasonText = s.tags?.reason || s.analyzeResult?.reason || '';
+      if (desktop.analysisRun && reasonText.includes('台词表')) {
+        const taskId = useTaskStore.getState().start('analysis', s.projectName || '素材分析');
+        const analysis = await desktop.analysisRun();
+        if (!analysis.ok) {
+          const cancelled = /取消|cancel/i.test(analysis.reason || '');
+          useTaskStore.getState().finish('analysis', cancelled ? 'cancelled' : 'failed', analysis.reason);
+          setRunError(analysis.reason || '素材分析失败');
+          return;
+        }
+        useTaskStore.getState().finish('analysis', 'done');
+        void taskId;
+      }
       const result = (await desktop.aiAnalyze()) as AiAnalyzeBatches;
       useOneclickStore.getState().setAnalyzeResult(result);
       const refreshed = await desktop.materialTags();

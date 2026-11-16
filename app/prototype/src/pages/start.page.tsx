@@ -471,7 +471,6 @@ export default function StartPage() {
 
     setBatchRunning(true);
     setSelectedIds(new Set());
-    const taskStore = useTaskStore.getState();
     /** 步骤 id → 任务条目 id（finishById 精确结算，不误伤同剧并行的其他任务） */
     const taskIds = new Map<string, string>();
     const track = (step: BatchStep): string => {
@@ -546,8 +545,10 @@ export default function StartPage() {
           }
         }
         // 该剧全部步骤跑完（或失败跳出）：出片成功即计成功
+        // 现读最新任务表：getState() 快照在长循环里会过期，finishById 的结算看不到
         const pipelineStep = item.steps.find((step) => step.kind === 'pipeline');
-        const pipelineTask = pipelineStep ? taskStore.tasks.find((t) => t.id === taskIds.get(pipelineStep.id)) : null;
+        const latestTasks = useTaskStore.getState().tasks;
+        const pipelineTask = pipelineStep ? latestTasks.find((t) => t.id === taskIds.get(pipelineStep.id)) : null;
         if (pipelineTask?.status === 'done') okProjects += 1;
         else failedProjects += 1;
         await refresh();

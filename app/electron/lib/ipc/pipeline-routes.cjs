@@ -23,6 +23,8 @@ const IPC_SPEC_FIELDS = [
   'templateVideo', 'head_template', 'tail_template', 'video_speed', 'legacySplit',
   'head_templates', 'tail_templates',
   'renderMp4', 'mp4OutDir',
+  // 阶段 3 勾选组合:渲染层拥有的勾选数据,contract.cjs 校验形状,产线按其 start/end 出片
+  'combos',
 ];
 
 const pickSpecFields = (payload) => {
@@ -117,9 +119,11 @@ const registerPipelineRoutes = ({
     const projectConfig = normalizeProjectConfig(getStore().get().project || {});
     // Key 只在本次 spawn 的 env 里注入，不写全局 process.env / spec.json / 日志 / 快照
     const llmKey = readLlmKey();
+    // 工程工作区由主进程注入(与 workDir 同级信任):产线从中取用户已确认的
+    // 识别结果/台词表/旁白,保证「预览=产物」同源。渲染层传值不生效。
     const result = await pipelineService.run(
       { ...pickSpecFields(spec), ...overrides },
-      { llmKey, projectConfig },
+      { llmKey, projectConfig, projectWorkDir: workDirOf() },
     );
     if (!advisoryWarnings.length || !result || typeof result !== 'object') return result;
     return {

@@ -77,6 +77,7 @@ export function ParamPanel() {
   const setEstimate = useOneclickStore((s) => s.setEstimate);
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
   const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
+  const materialDir = useOneclickStore((s) => s.materialDir);
   // W3.3 E5 规则分组手风琴:只展开新手 3 组,进阶/专家折叠,收起时显示项数
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(defaultOpenGroups);
 
@@ -109,12 +110,13 @@ export function ParamPanel() {
     [estimateGate, setEstimate, setEstimateBusy],
   );
 
-  // 配置到达 / 保存回写后重算一次(覆盖 preferMode 先落盘再重算与显式保存两条路径)
+  // 配置到达 / 保存回写后重算一次(覆盖 preferMode 先落盘再重算与显式保存两条路径);
+  // materialDir 入依赖:loadProject 切换工程后 store 复位,须按新素材目录重算组合预估
   useEffect(() => {
     if (!api.data) return;
     debounced.run(filterOverrides(useOneclickStore.getState().paramOverrides));
     return () => debounced.cancel();
-  }, [api.data, debounced]);
+  }, [api.data, debounced, materialDir]);
 
   const schema = api.data?.schema ?? [];
   const config = api.data?.config ?? {};

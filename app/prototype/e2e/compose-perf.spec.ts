@@ -6,6 +6,7 @@
  * 上界代替帧间隔预算——无 GPU 合成器的 SwiftShader 下帧间隔被软件光栅化支配,不可信)。
  */
 import { test, expect, type Page } from '@playwright/test';
+import { VIRTUAL_ROW_HEIGHT } from '../src/utils/virtual-list';
 
 /** 组合条数:超过 VIRTUAL_THRESHOLD(60)的大表 */
 const TOTAL = 240;
@@ -57,10 +58,11 @@ test.describe('组合表虚拟滚动 · 200+ 行性能', () => {
     expect(domRows).toBeGreaterThan(0);
     expect(domRows).toBeLessThan(60);
 
-    // 逐帧滚动到表底:滚动窗口跟随,中段与末行先后进入 DOM(先设 scrollTop 再断言)
-    await page.getByTestId('compose-table').evaluate((el) => {
-      el.scrollTop = el.scrollHeight / 2;
-    });
+    // 滚到第 120 行(0 基 119)上方:窗口起点 = floor(scrollTop/行高) − overscan,
+    // 用虚拟行高换算滚动位置,保证 #120 落在渲染窗口内(scrollHeight/2 会恰好卡在窗口边界外)
+    await page.getByTestId('compose-table').evaluate((el, rowTop) => {
+      el.scrollTop = rowTop;
+    }, 119 * VIRTUAL_ROW_HEIGHT);
     await expect(page.getByTestId('compose-card-120')).toBeVisible();
 
     await page.getByTestId('compose-table').evaluate((el) => {

@@ -98,6 +98,40 @@ const validateSpec = (spec) => {
     errors.push('spec.projectConfig 必须是对象');
   }
 
+  // projectWorkDir 可选(主进程注入的工程工作区):给了必须是字符串;
+  // 渲染层不可控此字段,但坏值同样拦在 spawn 之前
+  if (!isMissing(spec.projectWorkDir) && typeof spec.projectWorkDir !== 'string') {
+    errors.push('spec.projectWorkDir 必须是字符串');
+  }
+
+  // combos 可选(阶段 3 勾选组合):给了必须是数组,每行含有限数值 no/startMs/endMs
+  // 且 endMs > startMs(产线按 start/end 直接出片,坏行会导致计划错乱)
+  if (!isMissing(spec.combos)) {
+    if (!Array.isArray(spec.combos)) {
+      errors.push('spec.combos 必须是数组');
+    } else {
+      spec.combos.forEach((row, index) => {
+        const where = `spec.combos[${index}]`;
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+          errors.push(`${where} 必须是对象`);
+          return;
+        }
+        for (const field of ['no', 'startMs', 'endMs']) {
+          if (typeof row[field] !== 'number' || !Number.isFinite(row[field])) {
+            errors.push(`${where}.${field} 必须是有限数字`);
+          }
+        }
+        if (
+          typeof row.startMs === 'number' && Number.isFinite(row.startMs) &&
+          typeof row.endMs === 'number' && Number.isFinite(row.endMs) &&
+          row.endMs <= row.startMs
+        ) {
+          errors.push(`${where}.endMs 必须 > startMs`);
+        }
+      });
+    }
+  }
+
   // templateVideo 可选(T20 模板步):缺省/空串 = 不用模板,行为与无模板一致;
   // 给了就必须是字符串,否则坏值会一路传进产线子进程 argv
   if (!isMissing(spec.templateVideo) && typeof spec.templateVideo !== 'string') {

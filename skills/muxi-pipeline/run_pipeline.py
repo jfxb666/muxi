@@ -265,6 +265,26 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         with open(work / "project.json", "w", encoding="utf-8") as fp:
             json.dump(proj_cfg, fp, ensure_ascii=False, indent=2)
 
+    # 工程工作区播种(spec.projectWorkDir 由主进程注入,渲染层不可控):
+    # 用户在阶段 2 确认过的识别结果/台词表/旁白随产线带入,
+    # 使「阶段 3 预览看到的组合」与「实际生成的成片」同源。
+    # 只从工程工作区单向拷入,产线不会写回该目录。
+    seeded_points = False
+    project_work = str(spec.get("projectWorkDir") or "").strip()
+    if project_work:
+        project_src = Path(project_work)
+        if project_src.is_dir():
+            for name in ("ai_highlight.json", "subs_abs.tsv", "ai_narration.json"):
+                seed = project_src / name
+                try:
+                    if seed.exists() and seed.stat().st_size > 0:
+                        shutil.copy2(seed, work / name)
+                        if name == "ai_highlight.json":
+                            seeded_points = True
+                except OSError:
+                    # 单个文件播种失败不阻断产线:下游会走重新识别/机制级兜底
+                    pass
+
     result_path = work / "result.json"
     warnings = []
     env_base = dict(os.environ)
@@ -344,7 +364,12 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         project_json = work / "project.json"
         combo_corrections = None
         try:
-            if bool(spec.get("llmEnabled", True)):
+            # 已播种工程工作区识别结果时不重跑 llm_hooks:
+            # write_outputs 会无条件覆写 ai_highlight.json,再跑等于把用户
+            # 在阶段 2 确认过的点清掉。缺台词表等缺口由下游兜底并如实告警。
+            if seeded_points:
+                warnings.append("标记点沿用工程工作区已有识别结果，未重复调用模型")
+            elif bool(spec.get("llmEnabled", True)):
                 ai_argv = [py, str(_MUXI_SCRIPTS / "llm_hooks.py"),
                            "--work", str(work), "--config", str(project_json)]
                 ai_code, _ai_out, ai_err = runner(ai_argv, dict(env_base))
@@ -368,6 +393,30 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                     for w in combo.get("warnings") or []:
                         warnings.append("组合器: %s" % w)
                 combo_file.unlink()
+
+            # 阶段 3 勾选组合随 spec 下发:直接以其 start/end 构造修正,
+            # 覆盖组合器重排结果,保证「预览勾了什么,产物就是什么」。
+            # 04 音频终审仍会在其上做逐行复核/微调。
+            spec_combos = spec.get("combos")
+            if isinstance(spec_combos, list) and spec_combos:
+                fix_start = {}
+                fix_end = {}
+                for row in spec_combos:
+                    if not isinstance(row, dict):
+                        continue
+                    try:
+                        no = int(row.get("no"))
+                        start_ms = float(row.get("startMs"))
+                        end_ms = float(row.get("endMs"))
+                    except (TypeError, ValueError):
+                        continue
+                    if end_ms <= start_ms:
+                        continue
+                    fix_start[str(no)] = start_ms / 1000.0
+                    fix_end[str(no)] = end_ms / 1000.0
+                if fix_start:
+                    combo_corrections = {"start_fix": fix_start, "end_fix": fix_end}
+                    spec["timelineCount"] = len(fix_start)
         except Exception as exc:
             warnings.append("AI/组合步骤异常，已回退机制级排条: %s" % exc)
 

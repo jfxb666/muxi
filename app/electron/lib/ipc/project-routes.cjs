@@ -73,6 +73,9 @@ const registerProjectRoutes = ({
     return readLegacyLlmKey();
   };
 
+  /** 进行中的 AI 分析(llm_hooks)控制器：ai-analyze-cancel 用来杀进程树 */
+  const aiAnalyzeController = { current: null };
+
   /** 多供应商 Key 读写：main.cjs 注入 ProviderKeyStore；测试环境给读写器即可 */
   const readProvKey = (providerId) => {
     if (typeof readProviderKey === 'function') return String(readProviderKey(providerId) || '');
@@ -124,7 +127,7 @@ const registerProjectRoutes = ({
   /** ai-analyze 早退分支也保持返回体形状一致（评审 Major 1） */
   const EMPTY_BATCH_STATS = { batchesTotal: 0, batchesCached: 0, batchesCalled: 0, episodes: [] };
 
-  const runPy = (scriptName, args, { onProgress } = {}) => new Promise((resolve) => {
+  const runPy = (scriptName, args, { onProgress, signal } = {}) => new Promise((resolve) => {
     const cfg = getStore().get();
     const py = resolvePythonPath({
       configPythonPath: cfg.pipeline?.pythonPath,
@@ -175,6 +178,21 @@ const registerProjectRoutes = ({
     } catch (error) {
       finish(-1, String((error && error.message) || error));
       return;
+    }
+    // 取消 = 杀整棵进程树(taskkill),llm_hooks 拉的批处理子进程一并结束
+    const killTree = () => {
+      if (!proc.pid) return;
+      if (process.platform === 'win32') {
+        const taskkillExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+        const tk = spawn(taskkillExe, ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true });
+        tk.on('error', () => { try { proc.kill('SIGKILL'); } catch { /* 已退出则忽略 */ } });
+      } else {
+        try { proc.kill('SIGKILL'); } catch { /* 已退出则忽略 */ }
+      }
+    };
+    if (signal) {
+      if (signal.aborted) killTree();
+      else signal.addEventListener('abort', killTree, { once: true });
     }
     proc.stdout.on('data', handleStdoutChunk);
     proc.stderr.on('data', (chunk) => { err += String(chunk); });
@@ -456,12 +474,27 @@ const registerProjectRoutes = ({
         reason: '已在设置中关闭 AI 语义分析，使用现有标记点。', warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
-    const result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath], {
-      // 批次级进度：llm_hooks 每完成一批输出一行 JSON，这里转 desktop:progress(task='ai-analyze')
-      onProgress: typeof sendProgress === 'function'
-        ? (payload) => { try { sendProgress(payload); } catch { /* 进度发送失败不影响分析 */ } }
-        : undefined,
-    });
+    // AI 分析可取消：runPy 的 kill signal 由本 controller 持有，cancel 时杀整棵 python 树
+    const controller = new AbortController();
+    aiAnalyzeController.current = controller;
+    let result;
+    try {
+      result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath], {
+        signal: controller.signal,
+        // 批次级进度：llm_hooks 每完成一批输出一行 JSON，这里转 desktop:progress(task='ai-analyze')
+        onProgress: typeof sendProgress === 'function'
+          ? (payload) => { try { sendProgress(payload); } catch { /* 进度发送失败不影响分析 */ } }
+          : undefined,
+      });
+    } finally {
+      aiAnalyzeController.current = null;
+    }
+    if (controller.signal.aborted) {
+      return {
+        ok: false, used: false, cacheHit: false, canceled: true, points: readPoints(work),
+        reason: 'AI 分析已取消。', warnings: [], ...EMPTY_BATCH_STATS,
+      };
+    }
     if (result.code !== 0) {
       return {
         ok: false, used: false, cacheHit: false, points: readPoints(work),
@@ -495,6 +528,15 @@ const registerProjectRoutes = ({
       batchesCalled: Number(status.batches_called) || 0,
       episodes: Array.isArray(status.episodes) ? status.episodes : [],
     };
+  });
+
+  // 取消进行中的 AI 分析：abort → runPy 杀整棵 python 进程树
+  ipcMain.handle('desktop:ai-analyze-cancel', () => {
+    if (aiAnalyzeController.current) {
+      aiAnalyzeController.current.abort();
+      return true;
+    }
+    return false;
   });
 
   ipcMain.handle('desktop:ai-points-get', () => readPoints(workDirOf()));
