@@ -1137,7 +1137,7 @@ function WorkbenchKeyPanel() {
       {/* 供应商清单 */}
       <div>
         <div className="flex items-center justify-between mb-micro">
-          <label className="text-caption text-text-secondary">供应商（点击启用，产线使用启用中的那一家）</label>
+          <label className="text-caption text-text-secondary">供应商（点「启用」切换，产线使用启用中的那一家）</label>
           <button
             type="button"
             onClick={startCreate}
@@ -1184,6 +1184,18 @@ function WorkbenchKeyPanel() {
                     )}
                   </button>
                   <div className="flex shrink-0 items-center gap-tight">
+                    {active ? (
+                      <span className="text-micro px-micro py-micro rounded border border-status-success/40 text-status-success font-semibold">已启用</span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`provider-enable-${p.id}`}
+                        onClick={() => void setActive(p.id)}
+                        className="rounded-sm border border-brand-primary/60 px-snug py-micro text-micro font-semibold text-brand-primary hover:bg-brand-primary/10 transition-colors"
+                      >
+                        启用
+                      </button>
+                    )}
                     {!isEditing && (
                       <button type="button" onClick={() => startEdit(p.id)} className="text-caption text-text-secondary hover:text-brand-primary px-micro transition-colors">
                         编辑
