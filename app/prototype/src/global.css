@@ -692,17 +692,19 @@ textarea {
    琥珀仍是唯一主色：所有彩色都从这里或 type-hook 语义紫出发
    --------------------------------------------------------------- */
 
-/* 玻璃拟态面板：用于页面级大卡片（项目库列表 / 工作台主面板） */
+/* 产品工位面板（finesse 审查后收敛）：不再做「玻璃拟态」装饰——深色主题里
+   blur(14px) 看不见内容只吃 GPU，半透明底还会让长面板透出身后滚动内容。
+   收敛为「raised 实底 + 顶部 1px 内高光 + whisper 阴影」的产品卡；
+   prefers-reduced-transparency 用户与老显卡同享一致观感。 */
 .u-glass {
-  background:
-    linear-gradient(180deg, hsl(0 0% 100% / 0.045), hsl(0 0% 100% / 0.015)),
-    hsl(var(--color-surface-raised) / 0.82);
-  border: 1px solid hsl(0 0% 100% / 0.09);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: hsl(var(--color-surface-raised));
+  border: 1px solid hsl(0 0% 100% / 0.07);
   box-shadow:
-    0 1px 0 0 hsl(0 0% 100% / 0.06) inset,
-    0 12px 32px -16px hsl(0 0% 0% / 0.55);
+    inset 0 1px 0 hsl(0 0% 100% / 0.05),
+    0 1px 3px hsl(20 30% 4% / 0.35);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .u-glass { border-color: hsl(var(--color-border-subtle)); }
 }
 
 /* ---- W2.3 钩子类型五色徽章(var(--color-*) 例外区,AGENTS.md 已备案):
@@ -715,12 +717,13 @@ textarea {
 .hook-spectacle { border-color: hsl(var(--color-status-success) / 0.55); background: hsl(var(--color-status-success) / 0.14); }
 .hook-other { border-color: hsl(var(--color-border-strong) / 0.55); background: hsl(var(--color-surface-elevated)); }
 
-/* 渐变大标题：项目库/工作台页面标题专属（琥珀 → 暖白，低调不花哨） */
+/* 页面大标题（项目库/驾驶舱）：finesse 审查后移除渐变字（HARD BAN gradient text）。
+   改用「克制的双 tone」：单色暖白 + 首字品牌琥珀，重量对比代替色相花活 */
 .u-title-gradient {
-  background: linear-gradient(100deg, hsl(var(--color-brand-primary)) 0%, hsl(var(--color-text-primary) / 0.82) 55%, hsl(var(--color-text-primary)) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: hsl(var(--color-text-primary));
+}
+.u-title-gradient::first-letter {
+  color: hsl(var(--color-brand-primary));
 }
 
 /* 空态巨型徽章：琥珀光环 + 内嵌高光 */

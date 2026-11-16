@@ -378,6 +378,25 @@ export function MaterialGrid() {
               <span className="text-micro font-medium text-status-success">全部集已分析</span>
             )}
           </div>
+          {/* W7.1「去剪辑」网格横幅:分析闭环完成后,下一步动作直接给入口,不再只靠卡片暗示 */}
+          {analyzedCount === rows.length && !analyzing ? (
+            <div
+              data-testid="goto-mark-banner"
+              className="flex items-center justify-between gap-snug rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-tight"
+            >
+              <p className="text-caption text-text-secondary">
+                分析完成,共识别 <b className="u-num text-text-primary">{rows.reduce((sum, r) => sum + r.pointCount, 0)}</b> 个打点
+              </p>
+              <button
+                type="button"
+                data-testid="goto-mark-banner-btn"
+                onClick={() => useOneclickStore.getState().setStage(2)}
+                className="ui-btn ui-btn--primary shrink-0"
+              >
+                去打点 · 进入剪辑 →
+              </button>
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-snug sm:grid-cols-3 lg:grid-cols-4">
             {rows.map((row) => (
               <EpisodeCard key={row.episode} row={row} onOpen={openEpisode} />

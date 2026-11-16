@@ -16,13 +16,17 @@ const base = {
   tasks: [] as { kind: string; status: string; label?: string }[],
 };
 
-test('空工程:五节点全部 blocked,无 active', () => {
+test('空工程:五节点全部 blocked,无 active;仅素材节点可达', () => {
   const result = derivePipelineStages(base);
   assert.deepEqual(
     result.map((n) => n.state),
     ['blocked', 'blocked', 'blocked', 'blocked', 'blocked'],
   );
   assert.equal(result.filter((n) => n.active).length, 0);
+  assert.deepEqual(
+    result.map((n) => n.reachable),
+    [true, false, false, false, false],
+  );
 });
 
 test('导入:materialDir 非空即 done;tags 非空也是 done', () => {
@@ -44,9 +48,10 @@ test('分析:analyzing=true 时 active;完成(tags 到达)后 done', () => {
   assert.equal(done[1].state, 'done');
 });
 
-test('打点:points>0 才 done,否则 blocked(已有导入时)', () => {
+test('打点:points>0 才 done,否则 blocked(已有导入时);已导入即可进打点(W7.1)', () => {
   const empty = derivePipelineStages({ ...base, materialDir: 'D:/drama', tags: { episodes: [] } as never });
   assert.equal(empty[2].state, 'blocked');
+  assert.equal(empty[2].reachable, true);
   const marked = derivePipelineStages({
     ...base,
     materialDir: 'D:/drama',
@@ -117,4 +122,29 @@ test('标签与目标阶段:节点带 label;targetStage 之前的节点 done,当
   assert.equal(result[1].state, 'done');
   assert.equal(result[2].active, true);
   assert.equal(result[2].state, 'active');
+});
+
+test('W7.1 当前步标识:分析完成仍停在阶段 1 时,分析节点保持 aria-current(active)不丢失', () => {
+  const result = derivePipelineStages({
+    ...base,
+    materialDir: 'D:/drama',
+    tags: { episodes: [{ episode: 1, pointCount: 3 }] } as never,
+  }, 1);
+  assert.equal(result[1].state, 'done');
+  assert.equal(result[1].active, true, '当前阶段节点即使 done 也保持 active 行进标识');
+});
+
+test('W7.1 可达性:已导入后 打点/成片/导出 全部可点击(不以产出为门禁)', () => {
+  const result = derivePipelineStages({ ...base, materialDir: 'D:/drama' });
+  assert.deepEqual(
+    result.map((n) => n.reachable),
+    [true, true, true, true, true],
+  );
+  assert.equal(result[2].state, 'blocked', '没点时打点仍标 blocked,但可点击进入');
+  const failedAnalysis = derivePipelineStages({
+    ...base,
+    materialDir: 'D:/drama',
+    tasks: [{ kind: 'analysis', status: 'failed' }],
+  });
+  assert.equal(failedAnalysis[2].reachable, false, '分析失败时下游不可进');
 });

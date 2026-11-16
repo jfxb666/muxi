@@ -255,11 +255,18 @@ function StageMark() {
   return <MarkerTimeline showPointDetail={false} />;
 }
 
-/** 阶段 1 吸底主操作:分析中给进度 + 取消;空闲给开始分析(含未导入禁用态) */
+/** 阶段 1 吸底主操作:分析中给进度 + 取消;完成给「去打点」(W7.1 主出口);
+ *  未完成给开始分析(含未导入禁用态;全部已分析时按钮改为「去打点」直达下一阶段) */
 function StageImportFooter() {
+  const setStage = useOneclickStore((s) => s.setStage);
   const materialDir = useOneclickStore((s) => s.materialDir);
+  const tags = useOneclickStore((s) => s.tags);
   const analyzing = useOneclickStore((s) => s.analyzing);
   const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
+  const episodes = tags?.episodes ?? [];
+  const analyzedCount = episodes.filter((e) => e.pointCount > 0).length;
+  // 全部分集都有 AI 点 = 分析闭环完成,主按钮让位给「去打点」(不再悬一个无意义的「开始分析」)
+  const analysisComplete = !analyzing && materialDir !== '' && episodes.length > 0 && analyzedCount === episodes.length;
   const analyzeLabel = (() => {
     if (!analyzing) return '开始分析';
     const total = analyzeProgress?.total ?? 0;
@@ -282,6 +289,15 @@ function StageImportFooter() {
           className="w-full rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-status-error hover:text-status-error"
         >
           取消分析
+        </button>
+      ) : analysisComplete ? (
+        <button
+          type="button"
+          data-testid="goto-mark-footer"
+          onClick={() => setStage(2)}
+          className="ui-btn ui-btn--primary w-full"
+        >
+          去打点 · 进入剪辑 →
         </button>
       ) : (
         <button

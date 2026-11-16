@@ -6,6 +6,9 @@
  * - 打点：points > 0 = done，否则 blocked（上游就绪时）
  * - 成片：runPhase === 'done' = done；已勾选组合 = active；否则 blocked
  * - 任意节点对应任务失败 → 该节点 blocked + failed 标记（警示色数据源）
+ * 可达性（W7.1 流程卡修复）：节点是否「现在就能进入」由上游完成度决定——
+ * 素材未导入时只能进素材；已导入后打点/成片/导出都可随时进入（打点与成片
+ * 是用户随时可开始的工作区，不以 points/selection 为门禁）。
  */
 
 /** 节点状态：done 已完成 / active 进行中 / blocked 不可用或失败 */
@@ -19,6 +22,8 @@ export interface PipelineNode {
   active: boolean;
   /** 对应任务失败（blocked 且需要醒目提示） */
   failed: boolean;
+  /** 现在就能进入该阶段（点击有效）；blocked 且不可达的节点才置灰 */
+  reachable: boolean;
 }
 
 /** selector 输入：只认需要的 store 切片，调用方从 oneclick/task store 摘取 */
@@ -69,31 +74,39 @@ export function derivePipelineStages(
     label: string,
     state: PipelineNodeState,
     failed = false,
+    reachable = true,
   ): PipelineNode => ({
     key,
     label,
     state,
     active: state === 'active',
     failed,
+    reachable,
   });
+
+  // 打点/成片/导出是否现在就能进入:已导入(素材就绪)即可进,不以产出为门禁;
+  // 分析中仍可去时间轴打点(人工打点不等 AI)
+  const workbenchOpen = imported && !analysisFailed;
 
   const importNode = mk('import', '素材', imported ? 'done' : 'blocked');
 
   let analyzeState: PipelineNodeState = 'blocked';
   if (analyzing) analyzeState = 'active';
   else if (hasTags(tags)) analyzeState = 'done';
-  const analyzeNode = mk('analyze', '分析', analyzeState, analysisFailed);
+  const analyzeNode = mk('analyze', '分析', analyzeState, analysisFailed, imported && !analysisFailed);
 
   const markNode = mk(
     'mark',
     '打点',
-    points.length > 0 ? 'done' : imported ? 'blocked' : 'blocked',
+    points.length > 0 ? 'done' : 'blocked',
+    false,
+    workbenchOpen,
   );
 
   let composeState: PipelineNodeState = 'blocked';
   if (runPhase === 'done') composeState = 'done';
   else if (selection.length > 0) composeState = 'active';
-  const composeNode = mk('compose', '成片', composeState, pipelineFailed);
+  const composeNode = mk('compose', '成片', composeState, pipelineFailed, workbenchOpen);
 
   const nodes = [importNode, analyzeNode, markNode, composeNode];
 
@@ -108,12 +121,18 @@ export function derivePipelineStages(
     state: exportState,
     active: exportState === 'active',
     failed: pipelineFailed,
+    reachable: workbenchOpen,
   };
   nodes.push(exportNode);
 
-  // 行进语义：焦点节点若不是 done，则视为 active（工作台正停在哪个阶段，哪个节点呼吸）
-  if (focusIndex >= 0 && nodes[focusIndex].state !== 'done') {
-    nodes[focusIndex] = { ...nodes[focusIndex], state: 'active', active: true };
+  // 行进语义（W7.1 修正）：当前阶段节点永远保持「当前步」标识（active 行进态 +
+  // aria-current），即使它本身已完成——否则分析做完后流程卡上没有任何「现在在哪」。
+  if (focusIndex >= 0) {
+    const focusNode = nodes[focusIndex];
+    nodes[focusIndex] =
+      focusNode.state === 'done'
+        ? { ...focusNode, active: true }
+        : { ...focusNode, state: 'active', active: true };
   }
   return nodes;
 }

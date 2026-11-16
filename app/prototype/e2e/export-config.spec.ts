@@ -68,9 +68,10 @@ test.describe('导出配置', () => {
   test('梯队摘要与生成条就绪(勾选后可生成)', async ({ page }) => {
     await openExportStage(page);
 
-    // 全选 3 条组合 → 梯队徽章计数出现
+    // 全选 3 条组合 → 梯队徽章计数出现(摘要收纳进「合成摘要」折叠组,展开后可见)
     await page.getByTestId('compose-select-all').check();
     await expect(page.getByTestId('compose-summary-surge')).toContainText('1');
+    await page.locator('[data-testid="export-group-digest"] summary').click();
     await expect(page.getByTestId('export-tier-digest')).toBeVisible();
     await expect(page.getByTestId('batch-summary')).toContainText('3');
 

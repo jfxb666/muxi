@@ -37,6 +37,14 @@ const NODE_TARGET: Record<PipelineNode['key'], 1 | 2 | 3> = {
   export: 3,
 };
 
+/** 节点行内 CTA(W7.1「去剪辑」多入口):非当前节点给一句行动词 */
+const NODE_CTA: Partial<Record<PipelineNode['key'], string>> = {
+  analyze: '去分析',
+  mark: '去打点',
+  compose: '去成片',
+  export: '去导出',
+};
+
 export function CockpitFlow() {
   const stage = useOneclickStore((s) => s.stage);
   const setStage = useOneclickStore((s) => s.setStage);
@@ -105,8 +113,13 @@ export function CockpitFlow() {
       {nodes.map((node, index) => {
         const Icon = NODE_ICON[node.key];
         const detail = detailOf(node.key);
+        // 当前步 = active 呼吸节点;aria-current 不因节点 done 而丢失(W7.1:分析完成
+        // 后流程卡曾全无「当前在哪」标识)
         const focused = node.active;
-        const clickable = node.state === 'done' || node.active || index === 0;
+        // W7.1:点击资格由「可达性」决定,不再由 done/active 决定——
+        // 已导入后打点/成片/导出随时可进;素材未导入或分析失败才置灰
+        const clickable = node.reachable || index === 0;
+        const cta = NODE_CTA[node.key];
         return (
           <div key={node.key} className="flex min-w-0 items-stretch gap-tight">
             {index > 0 ? (
@@ -161,6 +174,12 @@ export function CockpitFlow() {
                 </span>
               </span>
               <span className="line-clamp-1 text-micro text-text-muted">{detail.hint}</span>
+              {clickable && cta && !focused ? (
+                <span className="inline-flex items-center gap-micro self-start text-micro font-medium text-brand-primary">
+                  {cta}
+                  <span aria-hidden="true">→</span>
+                </span>
+              ) : null}
             </motion.button>
           </div>
         );

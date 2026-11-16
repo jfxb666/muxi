@@ -111,8 +111,10 @@ test('estimateSummary: S1 分解 + S2 合计等于 N', () => {
   assert.equal(s.s1, 4);
   assert.equal(s.s2, 2);
   assert.equal(s.s1 + s.s2, s.total);
+  // W7.1:总数只在 headline 层(调用方展示),lines 不再重复「共 N 条」
+  assert.ok(!s.lines.some((l) => l.includes('共 6 条')));
+  assert.equal(s.headline, '可用组合 20');
   const all = s.lines.join('\n');
-  assert.ok(all.includes('共 6 条'));
   assert.ok(all.includes('高光-钩子'));
   assert.ok(all.includes('高光-原片结尾'));
   assert.ok(all.includes('第一集额外'));
@@ -133,6 +135,7 @@ test('estimateSummary: N=0 只给可操作提示,不显示假数字', () => {
   assert.equal(s.s2, 0);
   assert.ok(s.lines.some((l) => l.includes('放宽') || l.includes('高光')));
   assert.ok(s.lines.every((l) => !/^共 \d+ 条/.test(l)));
+  assert.equal(s.headline, '暂无可组合');
 });
 
 test('estimateSummary: 无预估结果时输出空行,由调用方展示空态', () => {

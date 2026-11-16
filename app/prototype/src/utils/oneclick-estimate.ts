@@ -116,6 +116,10 @@ export interface EstimateSummary {
   s1: number;
   s2: number;
   lines: string[];
+  /** 结构化分解(W7.1 预估区精简):头部一行 + 可折叠明细 */
+  headline: string;
+  details: string[];
+  warnings: string[];
 }
 
 /** combo_planner 在 combos 里附带 bucket(桥接类型未声明),按结构消费 */
@@ -124,9 +128,10 @@ type ComboBucket = ComboItem & { bucket?: string };
 /**
  * 预估结果 → 展示行:S1=高光-钩子+高光-原片结尾(bucket 非 s2),
  * S2=第一集额外(bucket==='s2');N=0 只给可操作提示,不显示假数字。
+ * W7.1:headline 不再重复「共 N 条」(调用方已展示),只给可用组合与策略分解。
  */
 export function estimateSummary(result: ComboEstimateResult | null): EstimateSummary {
-  if (!result) return { total: 0, s1: 0, s2: 0, lines: [] };
+  if (!result) return { total: 0, s1: 0, s2: 0, lines: [], headline: '', details: [], warnings: [] };
   const combos = result.combos ?? [];
   let s1Hook = 0;
   let s1Fallback = 0;
@@ -139,18 +144,19 @@ export function estimateSummary(result: ComboEstimateResult | null): EstimateSum
   const total = result.total ?? combos.length;
   const s1 = s1Hook + s1Fallback;
   if (total === 0) {
-    const lines = [...(result.warnings ?? [])];
-    lines.push('可尝试:放宽每条时长区间,或回时间轴多标高光/钩子后再预估。');
-    return { total: 0, s1: 0, s2: 0, lines };
+    const warnings = [...(result.warnings ?? [])];
+    const details = [...warnings, '可尝试:放宽每条时长区间,或回时间轴多标高光/钩子后再预估。'];
+    return { total: 0, s1: 0, s2: 0, lines: details, headline: '暂无可组合', details, warnings };
   }
-  const lines = [
-    `共 ${total} 条 · 可用组合 ${result.available ?? 0}`,
+  const headline = `可用组合 ${result.available ?? 0}`;
+  const details = [
     `主策略 S1:${s1} 条(高光-钩子 ${s1Hook} + 高光-原片结尾 ${s1Fallback})`,
   ];
-  if (s2 > 0) lines.push(`第一集额外 S2:${s2} 条`);
-  lines.push(`配额:前段 ${result.headQuota ?? 0} 条 · 后段 ${result.tailQuota ?? 0} 条`);
-  lines.push(...(result.warnings ?? []));
-  return { total, s1, s2, lines };
+  if (s2 > 0) details.push(`第一集额外 S2:${s2} 条`);
+  details.push(`配额:前段 ${result.headQuota ?? 0} 条 · 后段 ${result.tailQuota ?? 0} 条`);
+  const warnings = [...(result.warnings ?? [])];
+  const lines = [headline, ...details, ...warnings];
+  return { total, s1, s2, lines, headline, details, warnings };
 }
 
 /** 顶栏徽标条数(评审 round1):有预估给 estimateSummary 真实条数,未预估给「—」不造值 */
