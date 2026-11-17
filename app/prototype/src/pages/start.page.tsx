@@ -7,7 +7,7 @@
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { memo, useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Clapperboard, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 // 浏览器预览专用桌面桥 mock：必须在任何页面模块求值前装好（bridge.ts 的 desktop 是模块级快照）
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
@@ -29,9 +29,10 @@ import {
 
 const NODE_LABEL: Record<ProjectRowStatus['nodes'][number]['key'], string> = {
   import: '素材',
-  analyze: '分析',
-  mark: '打点',
-  compose: '成片',
+  analyze: '识别',
+  mark: '高光',
+  compose: '组合',
+  export: '导出',
 };
 
 /** 与 PipelineBanner 同一语义的配色；行内空间小，只渲染状态点 + tooltip */
@@ -147,10 +148,10 @@ const openProjectToWorkspace = async (
   // 只应用一次：先进工作台，再由页面按 store 状态渲染，避免外壳与页面各推一次来回跳阶段
   navigateTo('oneclick');
   store.loadProject(target.sourceDir, target.title);
-  const stage = Math.min(
-    3,
-    Math.max(1, Number(targetStage ?? target.stage) || 1)
-  ) as OneclickStage;
+  // 旧持久值(1..3 三段)按语义映射到 v5 五步:{1→1, 2→3 高光, 3→4 组合}
+  const LEGACY_MAP: Record<number, OneclickStage> = { 1: 1, 2: 3, 3: 4 };
+  const rawStage = Math.round(Number(targetStage ?? target.stage) || 1);
+  const stage = LEGACY_MAP[rawStage] ?? (Math.min(5, Math.max(1, rawStage)) as OneclickStage);
   store.setStage(stage);
   return { ok: true };
 };
@@ -642,6 +643,38 @@ export default function StartPage() {
             </button>
           </div>
         </div>
+
+        {/* v5 主功能直达卡(N7):打开即看到唯一主功能与五步预告,不用找 */}
+        <section
+          aria-label="主功能直达"
+          data-testid="direct-feature-card"
+          className="u-glass flex flex-wrap items-center justify-between gap-base rounded-xl border border-border-subtle p-base"
+        >
+          <div className="flex flex-col gap-micro">
+            <div className="flex items-center gap-tight">
+              <Clapperboard className="h-5 w-5 text-brand-primary" aria-hidden="true" />
+              <h2 className="text-h3 font-semibold text-text-primary">原片顺剪</h2>
+              <span className="rounded-sm border border-brand-primary/30 bg-brand-primary/10 px-micro py-[1px] text-micro font-medium text-brand-primary">
+                主功能
+              </span>
+            </div>
+            <p className="text-caption text-text-secondary">
+              整季短剧 → 本机 AI 读台词找高光 → 批量组合 → 剪映草稿
+            </p>
+            <p className="text-micro text-text-muted">
+              ① 素材 → ② AI 识别 → ③ 高光预览 → ④ 组合预览 → ⑤ 导出设置
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="direct-feature-enter"
+            onClick={() => (projects.length > 0 ? navigateTo('oneclick') : void createProject())}
+            className="ui-btn ui-btn--primary ui-btn--md u-press u-focus shrink-0"
+            title={projects.length > 0 ? '带着当前工程进入工作台' : '先选择素材目录建立工程'}
+          >
+            {projects.length > 0 ? '进入工作台 →' : '新建项目 →'}
+          </button>
+        </section>
 
         {loading ? (
           <section

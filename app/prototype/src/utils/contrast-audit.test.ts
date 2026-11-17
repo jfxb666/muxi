@@ -45,8 +45,8 @@ const colorOf = (themeName: string, token: string) => {
   return rgb;
 };
 
-test('theme.json 双主题齐备,token 形态合法', () => {
-  assert.deepEqual(theme.meta.themes, ['classic-amber', 'deep-ocean']);
+test('theme.json 三主题齐备,token 形态合法', () => {
+  assert.deepEqual(theme.meta.themes, ['control-room', 'classic-amber', 'deep-ocean']);
   for (const name of theme.meta.themes) {
     for (const token of [...SURFACES, ...TEXT_TOKENS, 'text-inverse', 'focus-ring']) {
       assert.ok(parseHsl(colorOf(name, token) && (theme[name] as { colors: Record<string, string> }).colors[token]));

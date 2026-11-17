@@ -1,7 +1,7 @@
 {
   "meta": {
-    "themes": ["classic-amber", "deep-ocean"],
-    "defaultTheme": "classic-amber"
+    "themes": ["control-room", "classic-amber", "deep-ocean"],
+    "defaultTheme": "control-room"
   },
   "_pre_emit_scores": {
     "P": 5,
@@ -119,6 +119,32 @@
       "lg": "0 16px 40px -12px rgba(0, 0, 0, 0.65)",
       "xl": "0 16px 40px -12px rgba(0, 0, 0, 0.65)",
       "inner": "inset 0 1px 2px 0 rgba(0, 0, 0, 0.2)"
+    }
+  },
+  "control-room": {
+    "_note": "v5 导播间 Control Room(prototype-v5/DESIGN.md 治理):墨蓝黑三级表面 + 信号青 #2dd4bf 唯一强调;语义色 黄=待确认/钩子 红=失败/REC 绿=完成。",
+    "colors": {
+      "brand-primary": "hsl(172 66% 51%)",
+      "brand-accent": "hsl(172 66% 51%)",
+      "brand-primary-hover": "hsl(172 70% 62%)",
+      "surface-base": "hsl(211 30% 6%)",
+      "surface-raised": "hsl(211 29% 9%)",
+      "surface-elevated": "hsl(211 30% 11%)",
+      "surface-glass": "hsl(211 29% 9%)",
+      "text-primary": "hsl(208 40% 93%)",
+      "text-secondary": "hsl(209 24% 73%)",
+      "text-muted": "hsl(209 22% 56%)",
+      "text-inverse": "hsl(200 45% 9%)",
+      "border-subtle": "hsl(212 23% 20%)",
+      "border-strong": "hsl(211 24% 30%)",
+      "border-control": "hsl(211 20% 38%)",
+      "progress-track": "hsl(211 22% 26%)",
+      "status-success": "hsl(153 60% 53%)",
+      "status-warning": "hsl(46 91% 53%)",
+      "status-error": "hsl(350 87% 64%)",
+      "error-solid": "hsl(350 79% 55%)",
+      "focus-ring": "hsl(172 66% 51%)",
+      "type-hook": "hsl(46 91% 60%)"
     }
   },
   "classic-amber": {
