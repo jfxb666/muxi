@@ -10,7 +10,7 @@ test.describe('启动 · 项目库', () => {
     await page.goto('/desktop.html');
     // 首屏（Splash 退场后）必须是项目库首页；工作台的驾驶舱流程卡不得抢先出现
     await expect(page.getByRole('heading', { name: '项目库' })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('cockpit-flow')).toHaveCount(0);
+    await expect(page.getByTestId('workflow-stepsbar')).toHaveCount(0);
     await expect(page.getByTestId('open-dashboard')).toBeVisible();
   });
 

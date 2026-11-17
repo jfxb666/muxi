@@ -15,7 +15,7 @@ import { SettingsDrawer } from '@components/settings-drawer';
 import { resolveShortcut } from '../utils/shortcuts';
 import { OneclickTopbar } from '../components/oneclick/oneclick-topbar';
 import { TaskCenter } from '../components/oneclick/task-center';
-import { CockpitFlow } from '../components/oneclick/cockpit-flow';
+import { WorkflowStepsbar } from '../components/oneclick/workflow-stepsbar';
 import { useTaskStore } from '../stores/task.store';
 import { MaterialGrid } from '../components/oneclick/material-grid';
 import { MarkerTimeline } from '../components/oneclick/marker-timeline';
@@ -155,10 +155,8 @@ export default function OneclickPage() {
         runningTasks={runningTasks}
       />
       <main className="layout-safe px-base pb-base pt-tight">
-        {/* W7 驾驶舱流程卡:五节点带数字,任意时刻可见全流程与产出量 */}
-        <div className="mb-base">
-          <CockpitFlow />
-        </div>
+        {/* v5 吸顶五步步骤轨:唯一进度表达,自由跳步 */}
+        <WorkflowStepsbar />
         <div className="workspace-shell">
           <main className="workspace-main flex min-w-0 flex-col gap-base">
             {stage === 1 ? <StageImport /> : null}
