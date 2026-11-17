@@ -3,6 +3,7 @@
  * 旧版七项并列导航已下线（PRD 4.3）：主路径只有 项目库 → 工作台三阶段。
  */
 import { useEffect, useState } from 'react';
+import { Settings } from 'lucide-react';
 import { useOnboardingStore } from './onboarding/onboarding.store';
 import { navigateTo } from '../core/navigation';
 import { desktop, type DesktopEnvCheckReport } from '../desktop/bridge';
@@ -30,6 +31,7 @@ export interface DesktopTopbarProps {
 export function DesktopTopbar({ current: _current, onOpenSettings }: DesktopTopbarProps) {
   const [env, setEnv] = useState<EnvState>({ kind: 'loading' });
   const openOnboarding = useOnboardingStore((s) => s.open);
+  const openSettings = onOpenSettings ?? (() => navigateTo('settings'));
 
   useEffect(() => {
     let alive = true;
@@ -54,7 +56,7 @@ export function DesktopTopbar({ current: _current, onOpenSettings }: DesktopTopb
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-base/95 backdrop-blur select-none">
-      <div className="layout-safe flex h-12 items-center justify-between gap-base px-base">
+      <div className="layout-safe flex h-14 items-center justify-between gap-base px-base">
         <button
           type="button"
           onClick={() => navigateTo('start')}
@@ -81,7 +83,17 @@ export function DesktopTopbar({ current: _current, onOpenSettings }: DesktopTopb
           </button>
           <button
             type="button"
-            onClick={onOpenSettings || (() => navigateTo('settings'))}
+            onClick={openSettings}
+            title="设置：Key、素材目录、模板管理、片尾库"
+            aria-label="打开设置"
+            className="flex items-center gap-tight px-snug py-micro rounded-sm text-caption text-text-secondary hover:text-text-primary transition-colors u-focus"
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+            设置
+          </button>
+          <button
+            type="button"
+            onClick={openSettings}
             title="环境状态：点开去设置页看逐项明细"
             className="flex items-center gap-tight px-snug py-micro rounded-sm border border-border-subtle bg-surface-raised text-caption text-text-secondary hover:border-brand-primary/60 hover:text-text-primary transition-colors u-focus"
           >

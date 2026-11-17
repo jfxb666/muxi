@@ -213,7 +213,7 @@ export function EndingLibraryPanel() {
                 min={1}
                 value={segmentCount}
                 onChange={(event) => setSegmentCount(Math.max(1, Math.floor(Number(event.target.value) || 1)))}
-                className="w-16 rounded-sm border border-border-subtle bg-surface-raised px-micro py-micro text-caption text-text-primary focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
+                className="w-16 rounded-sm border border-border-control bg-surface-raised px-micro py-micro text-caption text-text-primary focus:border-brand-primary focus:shadow-[0_0_0_3px_hsl(var(--color-brand-primary)/0.14)] focus:outline-none"
               />
             </label>
           </div>
