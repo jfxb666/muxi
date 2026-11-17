@@ -76,9 +76,14 @@ export function RecognizeStep(): JSX.Element {
     if (prevAnalyzingRef.current && !analyzing && startedHereRef.current) {
       startedHereRef.current = false;
       const s = useOneclickStore.getState();
-      if (s.stage === 2 && s.analyzeResult?.ok) {
-        s.setStage(3);
-        pushToast('识别完成,已进入高光预览', 'success');
+      if (s.analyzeResult?.ok) {
+        if (s.stage === 2) {
+          s.setStage(3);
+          pushToast('识别完成,已进入高光预览', 'success');
+        } else {
+          // 后台完成:只提醒不跳页(§4 自动承接规则)
+          pushToast('识别完成,高光预览已就绪', 'success');
+        }
       }
     }
     prevAnalyzingRef.current = analyzing;

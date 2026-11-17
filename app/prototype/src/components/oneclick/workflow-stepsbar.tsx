@@ -86,7 +86,7 @@ export function WorkflowStepsbar() {
                   </span>
                   <span
                     className={
-                      'hidden whitespace-nowrap text-caption md:inline ' +
+                      'sr-only whitespace-nowrap text-caption md:inline ' +
                       (isCurrent
                         ? 'font-semibold text-brand-primary'
                         : node.failed

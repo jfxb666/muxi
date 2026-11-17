@@ -1,7 +1,7 @@
 /**
  * AI 识别闭环(②识别页/素材页/配置弹窗共用,单一实现):
  * 缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 识别;
- * 批次进度写 analyzeProgress(经 oneclick.page 的 onProgress 订阅回传),
+ * 批次进度写 analyzeProgress(desktop:progress 由②识别页订阅回传),
  * 任务中心记 analysis 行;完成刷新分集网格。取消走 analysisCancel + aiAnalyzeCancel 双发。
  */
 import { desktop } from '../desktop/bridge';

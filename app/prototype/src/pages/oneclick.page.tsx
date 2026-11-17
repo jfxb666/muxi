@@ -449,8 +449,12 @@ function StageComposeFooter() {
 /** 步骤 4 主区:真实预览(紧凑行)+ 组合表;无点时空态回③(§4.1 门禁矩阵) */
 function StageCompose() {
   const points = useOneclickStore((s) => s.points);
+  const tags = useOneclickStore((s) => s.tags);
   const setStage = useOneclickStore((s) => s.setStage);
-  if (points.length === 0) {
+  // store.points 由③的 getAiPoints effect 载入;直接跳④时可能还没载入,
+  // 以 tags 的已识别集兜底,避免对已识别工程误报"还没有打点"
+  const hasRecognized = (tags?.episodes ?? []).some((e) => ((e as { pointCount?: number }).pointCount ?? 0) > 0);
+  if (points.length === 0 && !hasRecognized) {
     return (
       <EmptyState
         title="还没有打点"
