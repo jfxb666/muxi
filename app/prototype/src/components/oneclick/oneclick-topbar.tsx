@@ -1,12 +1,15 @@
 /**
- * 工作台顶栏（PRD 4.3 / W7 改版）：品牌 + 剧名 + 可出片条数 + 项目库/设置。
+ * 工作台顶栏（PRD 4.3 / W7 改版）：品牌 + 剧名 + 可生成条数 + 项目库/设置。
  * W7 驾驶舱改版后，阶段导航与全流程状态统一由 CockpitFlow 呈现（顶栏里旧的
  * 三阶段轨与 PipelineBanner 胶囊不再重复渲染，避免同一信息两处入口）。
  */
+import { useEffect, useState } from 'react';
 import { Gauge, Settings } from 'lucide-react';
 import { navigateTo } from '../../core/navigation';
+import { desktop, type DesktopEnvCheckReport } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { estimateBadgeTotal } from '../../utils/oneclick-estimate';
+import { runtimeSummaryText } from '../../utils/runtime-summary';
 
 export function OneclickTopbar({
   onOpenSettings,
@@ -19,6 +22,24 @@ export function OneclickTopbar({
 }) {
   const projectName = useOneclickStore((s) => s.projectName);
   const estimate = useOneclickStore((s) => s.estimate);
+  const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
+  // 运行环境摘要（A-1）：复用与首页一致的 envCheck 模式，只读 summary
+  const [env, setEnv] = useState<DesktopEnvCheckReport | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const apply = (report: DesktopEnvCheckReport) => {
+      if (alive) setEnv(report);
+    };
+    if (!desktop?.envCheck) return () => { alive = false; };
+    desktop.envCheck().then(apply).catch(() => {});
+    const unsubscribe = desktop.onEnvStatus?.(apply);
+    return () => { alive = false; unsubscribe?.(); };
+  }, []);
+
+  const runtimeNote = runtimeSummaryText({
+    env: env ? { worst: env.summary.worst, warn: env.summary.warn, fail: env.summary.fail } : null,
+    analyze: analyzeProgress ? { current: analyzeProgress.current, total: analyzeProgress.total } : null,
+  });
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-base/95 backdrop-blur select-none">
@@ -38,8 +59,13 @@ export function OneclickTopbar({
             </span>
             项目库
           </button>
-          <span className="max-w-[28ch] truncate text-caption text-text-secondary" title={projectName}>
-            {projectName || '未选择工程'}
+          <span className="flex min-w-0 flex-col gap-[1px]">
+            <span className="max-w-[28ch] truncate text-caption text-text-secondary" title={projectName}>
+              {projectName || '未选择工程'}
+            </span>
+            <span className="max-w-[40ch] truncate text-micro text-text-muted" data-testid="runtime-summary">
+              {runtimeNote}
+            </span>
           </span>
         </div>
 

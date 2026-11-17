@@ -496,7 +496,9 @@ export function OnboardingPanel() {
                 type="button"
                 onClick={() => {
                   void finish(false);
-                  navigateTo('import');
+                  // 用规范路由直达工作台阶段 1：旧 'import' 在浏览器预览下没有对应 HTML（404），
+                  // 桌面壳也只是靠 legacy 重定向兜底；'oneclick' 两处都能正确落地。
+                  navigateTo('oneclick');
                 }}
                 className="ui-btn ui-btn--primary"
               >

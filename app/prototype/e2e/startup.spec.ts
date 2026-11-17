@@ -6,6 +6,14 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('启动 · 项目库', () => {
+  test('冷启动先落在首页，而不是工作台', async ({ page }) => {
+    await page.goto('/desktop.html');
+    // 首屏（Splash 退场后）必须是项目库首页；工作台的驾驶舱流程卡不得抢先出现
+    await expect(page.getByRole('heading', { name: '项目库' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('cockpit-flow')).toHaveCount(0);
+    await expect(page.getByTestId('open-dashboard')).toBeVisible();
+  });
+
   test('页面打开显示项目库标题与 5 个演示工程', async ({ page }) => {
     await page.goto('/desktop.html');
     await expect(page.getByRole('heading', { name: '项目库' })).toBeVisible({ timeout: 20_000 });

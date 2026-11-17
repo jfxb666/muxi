@@ -16,10 +16,10 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* ---- 圆角阶梯：控件 10 / 卡片 16 / 弹层 20（圆形单独用 full） ---- */
-  --r-sm: 10px;
-  --r-md: 16px;
-  --r-lg: 20px;
+  /* ---- 圆角阶梯（SaaS 极简）：控件 8 / 卡片 10 / 弹层 12，利落不圆润 ---- */
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
   --radius-control: var(--r-sm);
   --radius-chip: var(--r-sm);
   --radius-field: var(--r-sm);
@@ -29,9 +29,9 @@
   /* ---- 描边统一 1px ---- */
   --stroke-w: 1px;
 
-  /* ---- 阴影只保留两档 ---- */
-  --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.28);
-  --shadow-overlay: 0 16px 40px -12px rgba(0, 0, 0, 0.65);
+  /* ---- 阴影只保留两档（极简：更浅、更贴地） ---- */
+  --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.24);
+  --shadow-overlay: 0 8px 24px -8px rgba(0, 0, 0, 0.5);
 
   /* ---- 字号阶梯 12/13/15/18/26：页面标题 26 / 区块标题 18 / 正文 15 / 辅助 13 / 极小 12 ---- */
   --text-page: 26px;
@@ -49,12 +49,8 @@ body {
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* 氛围底：左上主色辉光 + 右下 type-hook 微光，随主题换色（渐变无法走 utility，
-     属 AGENTS.md 允许的 var(--color-*) 例外区，已集中在本文件并注释） */
-  background-image:
-    radial-gradient(1100px 520px at 12% -8%, hsl(var(--color-brand-primary) / 0.07), transparent 60%),
-    radial-gradient(900px 480px at 96% 108%, hsl(var(--color-type-hook) / 0.06), transparent 62%);
-  background-attachment: fixed;
+  /* SaaS 极简：纯色底，不再铺大范围氛围辉光；层次交给表面色与 1px 描边 */
+  background-image: none;
 }
 
 /* ---- Impeccable「browser surfaces」:选区/光标也是设计的一部分 ---- */
@@ -114,7 +110,7 @@ textarea {
   position: sticky;
   bottom: 0;
   padding-top: var(--space-3);
-  background: linear-gradient(to bottom, transparent, hsl(var(--color-surface-base)) 28%);
+  background: hsl(var(--color-surface-base));
 }
 @media (min-width: 1080px) {
   .workspace-shell {
@@ -306,12 +302,12 @@ textarea {
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    height: 32px;
+    height: 30px;
     padding: 0 var(--space-3);
     border-radius: var(--radius-control);
     border: var(--stroke-w) solid transparent;
     font-size: var(--text-caption);
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1;
     white-space: nowrap;
     transition:
@@ -320,45 +316,29 @@ textarea {
       color var(--dur-hover) linear,
       opacity var(--dur-hover) linear;
   }
-  .ui-btn--md { height: 36px; padding: 0 var(--space-4); font-size: var(--text-body); }
+  .ui-btn--md { height: 34px; padding: 0 var(--space-4); font-size: var(--text-body); }
   /* 大按钮：开始页主行动点等关键 CTA 用，视觉分量与页面标题匹配 */
-  .ui-btn--lg { height: 44px; padding: 0 var(--space-6); font-size: var(--text-body); border-radius: var(--r-md); }
+  .ui-btn--lg { height: 40px; padding: 0 var(--space-6); font-size: var(--text-body); border-radius: var(--r-md); }
 
   .ui-btn--primary {
-    /* 渐变双 stop 约定（评审 P4）：亮 stop 用 brand-primary-hover、深 stop 用 brand-primary，
-       换主题时两个 token 一起换，渐变不会退化成纯色 */
-    background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
+    /* SaaS 极简：平实纯色，无渐变/内高光/外光晕；品牌色只在这一块点睛 */
+    background: hsl(var(--color-brand-primary));
     color: hsl(var(--color-text-inverse));
-    /* 顶边 1px 内高光 + 底边压暗 + 品牌色外光晕：主 CTA 是页面上最亮的一块 */
-    box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.32),
-      inset 0 -1px 0 hsl(0 0% 0% / 0.28),
-      0 4px 14px -4px hsl(var(--color-brand-primary) / 0.45);
+    box-shadow: none;
   }
   .ui-btn--primary:hover:not(:disabled) {
-    background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
-    filter: brightness(1.07) saturate(1.04);
-    box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.36),
-      inset 0 -1px 0 hsl(0 0% 0% / 0.28),
-      0 6px 20px -4px hsl(var(--color-brand-primary) / 0.55);
+    background: hsl(var(--color-brand-primary-hover));
+    box-shadow: none;
   }
   .ui-btn--primary:active:not(:disabled) {
-    filter: none;
-    box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.14),
-      inset 0 2px 4px hsl(0 0% 0% / 0.32),
-      0 2px 8px -4px hsl(var(--color-brand-primary) / 0.4);
+    background: hsl(var(--color-brand-primary));
+    filter: brightness(0.94);
   }
 
   .ui-btn--secondary {
     background: hsl(var(--color-surface-elevated));
     border-color: hsl(var(--color-border-strong));
     color: hsl(var(--color-text-primary));
-  }
-  .ui-btn--secondary:hover:not(:disabled) {
-    border-color: hsl(var(--color-brand-primary) / 0.6);
-    color: hsl(var(--color-brand-primary));
   }
 
   .ui-btn--ghost { background: transparent; color: hsl(var(--color-text-secondary)); }
@@ -433,7 +413,7 @@ textarea {
     background: hsl(var(--color-surface-raised));
     border: var(--stroke-w) solid hsl(var(--color-border-subtle));
     border-radius: var(--radius-card);
-    box-shadow: 0 1px 2px 0 hsl(0 0% 0% / 0.28), inset 0 1px 0 hsl(0 0% 100% / 0.03);
+    box-shadow: none;
   }
   .ui-panel {
     background: hsl(var(--color-surface-elevated));
@@ -696,15 +676,11 @@ textarea {
    blur(14px) 看不见内容只吃 GPU，半透明底还会让长面板透出身后滚动内容。
    收敛为「raised 实底 + 顶部 1px 内高光 + whisper 阴影」的产品卡；
    prefers-reduced-transparency 用户与老显卡同享一致观感。 */
+/* SaaS 极简：去内高光/暖色阴影，改为 token 化 1px hairline + 无阴影 */
 .u-glass {
   background: hsl(var(--color-surface-raised));
-  border: 1px solid hsl(0 0% 100% / 0.07);
-  box-shadow:
-    inset 0 1px 0 hsl(0 0% 100% / 0.05),
-    0 1px 3px hsl(20 30% 4% / 0.35);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .u-glass { border-color: hsl(var(--color-border-subtle)); }
+  border: 1px solid hsl(var(--color-border-subtle));
+  box-shadow: none;
 }
 
 /* ---- W2.3 钩子类型五色徽章(var(--color-*) 例外区,AGENTS.md 已备案):
@@ -717,41 +693,21 @@ textarea {
 .hook-spectacle { border-color: hsl(var(--color-status-success) / 0.55); background: hsl(var(--color-status-success) / 0.14); }
 .hook-other { border-color: hsl(var(--color-border-strong) / 0.55); background: hsl(var(--color-surface-elevated)); }
 
-/* 页面大标题（项目库/驾驶舱）：finesse 审查后移除渐变字（HARD BAN gradient text）。
-   改用「克制的双 tone」：单色暖白 + 首字品牌琥珀，重量对比代替色相花活 */
+/* 页面大标题：SaaS 极简纯色文字，无渐变字/首字着色花活 */
 .u-title-gradient {
   color: hsl(var(--color-text-primary));
 }
-.u-title-gradient::first-letter {
-  color: hsl(var(--color-brand-primary));
-}
 
-/* 空态巨型徽章：琥珀光环 + 内嵌高光 */
+/* 空态徽章：中性表面 + hairline，去光环 */
 .u-hero-badge {
-  background:
-    radial-gradient(circle at 30% 25%, hsl(var(--color-brand-primary) / 0.22), transparent 55%),
-    hsl(var(--color-surface-elevated));
-  border: 1px solid hsl(var(--color-brand-primary) / 0.35);
-  box-shadow:
-    inset 0 1px 0 hsl(0 0% 100% / 0.1),
-    0 8px 28px -10px hsl(var(--color-brand-primary) / 0.35);
+  background: hsl(var(--color-surface-elevated));
+  border: 1px solid hsl(var(--color-border-subtle));
+  box-shadow: none;
 }
 
-/* 工程列表行 hover：琥珀左侧光条 + 抬升 */
+/* 工程列表行 hover：SaaS 极简，纯中性底色变化，无彩色光条 */
 .u-project-row { position: relative; transition: background-color var(--dur-hover) linear; }
-.u-project-row::after {
-  content: '';
-  position: absolute;
-  left: 0; top: 12%; bottom: 12%;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-type-hook)));
-  opacity: 0;
-  transform: scaleY(0.4);
-  transition: opacity var(--dur-hover) linear, transform var(--dur-hover) var(--ease-standard);
-}
-.u-project-row:hover { background-color: hsl(var(--color-surface-elevated) / 0.7); }
-.u-project-row:hover::after { opacity: 1; transform: scaleY(1); }
+.u-project-row:hover { background-color: hsl(var(--color-surface-elevated) / 0.55); }
 
 /* 阶段进度轨（顶栏）：轨道 + 可点胶囊 */
 .u-stage-rail {
@@ -760,9 +716,9 @@ textarea {
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  background: hsl(var(--color-surface-base) / 0.85);
+  background: hsl(var(--color-surface-base));
   border: 1px solid hsl(var(--color-border-subtle));
-  box-shadow: inset 0 1px 2px hsl(0 0% 0% / 0.3);
+  box-shadow: none;
 }
 .u-stage-pill {
   display: inline-flex;
@@ -783,37 +739,18 @@ textarea {
 }
 .u-stage-pill[aria-current='step'] {
   color: hsl(var(--color-text-inverse));
-  background: linear-gradient(180deg, hsl(var(--color-brand-primary-hover)), hsl(var(--color-brand-primary)));
-  font-weight: 700;
-  box-shadow:
-    inset 0 1px 0 hsl(0 0% 100% / 0.4),
-    0 2px 10px -2px hsl(var(--color-brand-primary) / 0.5);
+  background: hsl(var(--color-brand-primary));
+  font-weight: 600;
+  box-shadow: none;
 }
 .u-stage-pill:disabled { color: hsl(var(--color-text-muted)); opacity: 0.45; cursor: not-allowed; }
 
-/* 头像式品牌块：带渐变与光晕 */
+/* 品牌块：平实品牌色，无渐变/内高光/光晕 */
 .u-logo-gem {
-  background: linear-gradient(145deg, hsl(var(--color-brand-primary-hover)) 0%, hsl(var(--color-brand-primary)) 100%);
-  box-shadow:
-    inset 0 1px 0 hsl(0 0% 100% / 0.45),
-    inset 0 -2px 4px hsl(0 0% 0% / 0.35),
-    0 4px 12px -3px hsl(var(--color-brand-primary) / 0.45);
+  background: hsl(var(--color-brand-primary));
+  box-shadow: none;
 }
-
-/* 封面缩略块：琥珀扫描光带 */
-.u-thumb-sheen { position: relative; overflow: hidden; }
-.u-thumb-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 42%, hsl(var(--color-brand-primary) / 0.18) 50%, transparent 58%);
-  transform: translateX(-120%);
-  transition: transform 0s;
-  pointer-events: none;
-}
-.group:hover .u-thumb-sheen::after { transform: translateX(120%); transition: transform 480ms var(--ease-out-soft); }
 
 @media (prefers-reduced-motion: reduce) {
-  .u-thumb-sheen::after { transition: none; }
-  .u-project-row::after { transition: opacity 120ms linear; transform: none; }
+  .u-project-row { transition: none; }
 }

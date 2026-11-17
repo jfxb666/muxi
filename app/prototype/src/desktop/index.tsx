@@ -57,7 +57,8 @@ interface NavigateDetail {
 }
 
 function DesktopShell() {
-  // 默认落在项目库；主进程有「上次打开的工程」时自动恢复进工作台（PRD G5）
+  // 每次打开都先进入首页（项目库）：页面态恒定从 start 起。
+  // 主进程「上次打开的工程」只回填工作台数据，不触发跳页（见下方启动 effect）。
   const [page, setPage] = useState<DesktopPageId>('start');
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 启动阶段：先展示 Splash（品牌 + 环境体检预取），结束再进开始页
@@ -91,7 +92,8 @@ function DesktopShell() {
   useEffect(() => {
     // 标记「在桌面壳里」：core/navigation.ts 据此改用窗口内切换
     window.__SLICE_DESKTOP__ = true;
-    // 恢复上次工程：主进程注册表里有 currentId 就回填工作台标识与阶段
+    // 回填上次工程数据供工作台使用，但绝不自动跳页：
+    // 每次冷启动先停在首页（项目库），是否进入工作台由用户显式点击工程卡决定。
     let alive = true;
     void (async () => {
       const current = await desktop?.projectCurrent?.().catch(() => null);
@@ -100,7 +102,7 @@ function DesktopShell() {
       store.loadProject(current.sourceDir, current.title);
       const stage = Math.min(3, Math.max(1, Number(current.stage) || 1)) as OneclickStage;
       store.setStage(stage);
-      setPage('oneclick');
+      // 不调用 setPage：保留用户落在首页的确定性。
     })();
 
     const handleNavigate = (event: Event) => {

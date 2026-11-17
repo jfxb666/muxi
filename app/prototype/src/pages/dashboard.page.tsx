@@ -129,15 +129,15 @@ export default function DashboardPage(): JSX.Element {
               title="还没有可判读的钩子点"
               description={
                 error ||
-                '先在产线跑完「分析」步骤，AI 识别出钩子点后，这里会给出梯队与强度分布。'
+                '先在项目库新建或打开工程，跑完「分析」步骤后，AI 识别出钩子点，这里会给出梯队与强度分布。'
               }
               action={
                 <button
                   type="button"
-                  onClick={() => navigateTo('oneclick')}
+                  onClick={() => navigateTo('start')}
                   className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
                 >
-                  去工作台分析
+                  回项目库建工程
                 </button>
               }
             />

@@ -20,6 +20,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { useOnboardingStore } from '../components/onboarding/onboarding.store';
 import { confirmDialog } from '../core/native-dialog';
 import { buildBatchPlan, type BatchStep } from '../utils/batch-factory';
+import { orderProjectsWithCurrentFirst } from '../utils/library-order';
 import {
   deriveProjectRowStatus,
   type ProjectRowAction,
@@ -109,7 +110,7 @@ function ProjectThumb({ project }: { project: ProjectSummary }) {
   return (
     <span
       aria-hidden="true"
-      className="u-thumb-sheen relative flex h-[54px] w-[96px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-[radial-gradient(circle_at_30%_20%,hsl(var(--color-surface-elevated)),hsl(var(--color-surface-base)))] text-body-lg font-semibold text-text-secondary"
+      className="relative flex h-[54px] w-[96px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-elevated text-body-lg font-semibold text-text-secondary"
     >
       {/* 字标先占位，首帧解出来后淡入盖住；取不到图也不会留下破图 */}
       <span className={ready ? 'opacity-0' : 'opacity-100'}>{monogram}</span>
@@ -292,6 +293,7 @@ const useOnboardingDone = (): boolean | null => {
 
 export default function StartPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'create' | 'refresh' | 'batch' | ''>('');
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
@@ -328,7 +330,9 @@ export default function StartPage() {
     setBusy('refresh');
     try {
       const result = await desktop.projectList();
-      setProjects(result.projects);
+      // 上次打开的工程置顶（A-3）：同一信息一处呈现，不另造「继续工作区」卡
+      setCurrentId(result.currentId);
+      setProjects(orderProjectsWithCurrentFirst(result.projects, result.currentId));
     } catch (error) {
       pushToast(`读取工程库失败：${String((error as Error)?.message || error)}`, 'error');
     } finally {
@@ -690,6 +694,7 @@ export default function StartPage() {
                 key={project.id}
                 project={project}
                 first={index === 0}
+                resume={project.id === currentId}
                 onAction={handleRowAction}
                 selected={selectedIds.has(project.id)}
                 onToggle={handleRowToggle}
@@ -718,12 +723,14 @@ export default function StartPage() {
 const ProjectRow = memo(function ProjectRow({
   project,
   first,
+  resume,
   onAction,
   selected,
   onToggle,
 }: {
   project: ProjectSummary;
   first: boolean;
+  resume: boolean;
   onAction: (project: ProjectSummary, status: ProjectRowStatus) => void;
   selected: boolean;
   onToggle: (projectId: string, checked: boolean) => void;
@@ -751,6 +758,7 @@ const ProjectRow = memo(function ProjectRow({
       data-testid="project-row"
       data-action={status.action}
       data-selected={selected}
+      data-resume={resume}
     >
       <input
         type="checkbox"
