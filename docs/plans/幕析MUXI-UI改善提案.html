@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>幕析 MUXI · UI 改善提案</title>
+<style>
+:root{
+  /* 影棚暖炭 —— 从「暗房 + 胶片 + 时间轴标记」推导 */
+  --ink:#141110; --base:#1B1715; --surf:#241F1B; --elev:#302923; --over:#3B322A;
+  --line:#4A3F36; --line2:#6B5C50;
+  --t1:#F7F4F1; --t2:#CFC6BE; --t3:#A99D93; --inv:#171310;
+  --amber:#FFB020; --amber-deep:#C97D06;
+  --cyan:#3ED9E8; --lime:#A8E63C; --red:#FF7A7A; --red-deep:#C42B2B;
+  --violet:#C79BFF; --slate:#8FA0B4;
+  --r1:5px; --r2:9px; --r3:14px;
+  --f:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+  --m:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --sh1:0 1px 3px rgba(0,0,0,.4);
+  --sh2:0 6px 22px rgba(0,0,0,.45);
+  --sh3:0 18px 50px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--base);color:var(--t1);font:14px/1.5 var(--f);overflow:hidden;-webkit-font-smoothing:antialiased}
+::selection{background:rgba(255,176,32,.34);color:#fff}
+input,textarea{caret-color:var(--amber)}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:var(--ink)}
+::-webkit-scrollbar-thumb{background:var(--over);border:3px solid var(--ink);border-radius:7px}
+::-webkit-scrollbar-thumb:hover{background:var(--line2)}
+::-webkit-scrollbar-corner{background:var(--ink)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:4px}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.n{font-variant-numeric:tabular-nums}
+h1,h2,h3,h4{letter-spacing:-.012em}
+
+/* shell */
+.app{display:flex;flex-direction:column;height:100vh}
+.bar{flex:0 0 58px;display:flex;align-items:center;gap:16px;padding:0 18px;
+  background:linear-gradient(180deg,#2A231D,#1B1715);border-bottom:1px solid var(--line);z-index:40}
+.logo{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.glyph{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:15px;
+  background:linear-gradient(150deg,var(--amber),var(--amber-deep));color:#2A1D02;box-shadow:0 3px 12px rgba(255,176,32,.3)}
+.logo b{font-size:15px}
+.logo em{font-style:normal;font-size:11.5px;color:var(--t3);letter-spacing:.02em}
+.nav{display:flex;gap:2px;background:var(--ink);padding:3px;border-radius:9px;border:1px solid var(--line)}
+.nav button{padding:6px 13px;border-radius:6px;font-size:12.5px;color:var(--t2);transition:.15s;white-space:nowrap}
+.nav button:hover{background:var(--surf);color:var(--t1)}
+.nav button[aria-selected=true]{background:linear-gradient(160deg,var(--amber),var(--amber-deep));color:#2A1D02;font-weight:650}
+.spacer{flex:1}
+.switch{display:flex;align-items:center;gap:3px;background:var(--ink);border:1px solid var(--line);border-radius:9px;padding:3px}
+.switch button{padding:5px 12px;border-radius:6px;font-size:12.5px;color:var(--t3);transition:.15s}
+.switch button[aria-pressed=true]{background:var(--over);color:var(--t1);font-weight:600}
+.switch button[data-mode=after][aria-pressed=true]{background:linear-gradient(160deg,var(--lime),#7CB821);color:#1A2405}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:8px;font-size:12.5px;
+  border:1px solid var(--line2);color:var(--t2);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--amber);color:var(--amber);background:rgba(255,176,32,.08)}
+.btn.pri{background:linear-gradient(160deg,var(--amber),var(--amber-deep));color:#2A1D02;border-color:transparent;font-weight:650}
+.btn.pri:hover{filter:brightness(1.1);color:#2A1D02}
+.btn.sm{padding:4px 9px;font-size:11.5px;border-radius:6px}
+.btn.ghost{border-color:var(--line)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn:disabled:hover{border-color:var(--line2);color:var(--t2);background:none}
+
+.stage{flex:1;overflow-y:auto;overflow-x:hidden}
+.view{display:none;min-height:100%}
+.view.on{display:block}
+.wrap{max-width:1400px;margin:0 auto;padding:22px 24px 80px}
+
+/* headings */
+.hd{margin-bottom:20px}
+.hd h1{font-size:27px;font-weight:700;line-height:1.2}
+.hd p{margin-top:7px;font-size:13.5px;color:var(--t2);max-width:76ch;line-height:1.65}
+.sec{margin-top:26px}
+.sec>h2{font-size:16px;font-weight:650;margin-bottom:4px;display:flex;align-items:center;gap:9px}
+.sec>.sub{font-size:12.5px;color:var(--t3);margin-bottom:13px;max-width:80ch;line-height:1.6}
+
+/* diagnosis cards */
+.grid{display:grid;gap:13px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:var(--r3);padding:16px;position:relative;overflow:hidden}
+.card .rail{position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c,var(--amber))}
+.card h3{font-size:14px;font-weight:650;margin-bottom:6px;display:flex;gap:8px;align-items:flex-start}
+.card p{font-size:12.8px;color:var(--t2);line-height:1.65}
+.card .ev{margin-top:9px;font-family:var(--m);font-size:11px;color:var(--t3);background:var(--ink);
+  border:1px solid var(--line);border-radius:5px;padding:4px 8px;display:inline-block;word-break:break-all}
+.kpi{font-size:30px;font-weight:750;line-height:1;letter-spacing:-.03em}
+.kpi-l{font-size:11.5px;color:var(--t3);margin-top:6px}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:20px;font-size:10.5px;font-weight:650;letter-spacing:.02em}
+.p-hi{background:rgba(255,122,122,.16);color:var(--red);border:1px solid rgba(255,122,122,.4)}
+.p-md{background:rgba(255,176,32,.15);color:var(--amber);border:1px solid rgba(255,176,32,.38)}
+.p-lo{background:rgba(143,160,180,.14);color:var(--slate);border:1px solid rgba(143,160,180,.34)}
+.p-ok{background:rgba(168,230,60,.14);color:var(--lime);border:1px solid rgba(168,230,60,.36)}
+.p-ai{background:rgba(199,155,255,.14);color:var(--violet);border:1px solid rgba(199,155,255,.34)}
+.p-cy{background:rgba(62,217,232,.13);color:var(--cyan);border:1px solid rgba(62,217,232,.34)}
+
+/* comparison frame */
+.cmp{border:1px solid var(--line);border-radius:var(--r3);overflow:hidden;background:var(--ink);box-shadow:var(--sh2)}
+.cmp-bar{display:flex;align-items:center;gap:10px;padding:9px 13px;background:var(--surf);border-bottom:1px solid var(--line)}
+.cmp-bar .tag{font-size:11px;font-weight:700;letter-spacing:.05em;padding:3px 9px;border-radius:5px}
+.cmp-bar .tag.b{background:rgba(255,122,122,.15);color:var(--red)}
+.cmp-bar .tag.a{background:rgba(168,230,60,.15);color:var(--lime)}
+.cmp-bar .desc{font-size:12px;color:var(--t3);flex:1}
+.canvas{position:relative;background:var(--base);min-height:520px}
+.pane{display:none} .pane.on{display:block}
+
+/* ── faithful "before" chrome ── */
+.b-top{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;
+  border-bottom:1px solid #3A322C;background:#1C1917}
+.b-top .l{display:flex;align-items:center;gap:8px;font-size:13px}
+.b-mark{width:22px;height:22px;border-radius:4px;background:#F59F0A;color:#1C1917;display:grid;place-items:center;font-size:11px;font-weight:700}
+.b-top .r{display:flex;align-items:center;gap:10px;font-size:12px;color:#A89B94}
+.b-chip{border:1px solid #4F4540;background:#2D2725;border-radius:4px;padding:3px 9px;font-size:11.5px;color:#C8C0BC;display:flex;align-items:center;gap:6px}
+.b-dot{width:7px;height:7px;border-radius:50%;background:#2EB860}
+.b-body{padding:22px 20px}
+.b-eyebrow{font-size:12px;color:#F59F0A;font-weight:500;margin-bottom:3px}
+.b-h1{font-size:16px;font-weight:600;color:#F6F4F4}
+.b-desc{font-size:13px;color:#C8C0BC;margin-top:5px;max-width:62ch}
+.b-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:-38px}
+.b-btn{border:1px solid #4F4540;background:#2D2725;color:#C8C0BC;border-radius:12px;padding:6px 14px;font-size:13px}
+.b-btn.pri{background:#F59F0A;color:#1C1917;border-color:#F59F0A;font-weight:600}
+.b-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:34px}
+.b-card{border:1px solid #4F4540;background:#2D2725;border-radius:16px;overflow:hidden;padding:12px}
+.b-cover{aspect-ratio:16/9;border-radius:12px;background:linear-gradient(140deg,#3E3632,#241F1B);position:relative;overflow:hidden}
+.b-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.b-badge{position:absolute;left:12px;top:12px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.15);
+  color:rgba(255,255,255,.9);border-radius:20px;padding:2px 11px;font-size:11px}
+.b-title{font-size:16px;font-weight:600;margin-top:12px;color:#F6F4F4}
+.b-path{font-size:13px;color:#A89B94;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-meta{display:flex;justify-content:space-between;font-size:12px;color:#A89B94;margin-top:12px}
+.b-open{width:100%;border:1px solid #4F4540;background:#1C1917;color:#F6F4F4;border-radius:12px;padding:7px;font-size:13px;margin-top:12px}
+.b-foot{font-size:13px;color:#A89B94;margin-top:26px}
+.b-foot a{color:#F59F0A;text-decoration:underline;margin-left:6px}
+.callout{position:absolute;z-index:5;background:rgba(255,122,122,.95);color:#2A0808;font-size:11px;font-weight:700;
+  padding:3px 9px;border-radius:5px;box-shadow:0 3px 12px rgba(0,0,0,.5);pointer-events:none;white-space:nowrap}
+.callout::after{content:'';position:absolute;left:14px;top:100%;border:5px solid transparent;border-top-color:rgba(255,122,122,.95)}
+.anno-off .callout{display:none}
+
+/* ── "after" prototype ── */
+.a-top{height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;
+  background:linear-gradient(180deg,#2A231D,#1F1A16);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+.a-top .l{display:flex;align-items:center;gap:9px}
+.a-search{position:relative;flex:1;max-width:340px}
+.a-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--t3)}
+.a-search input{width:100%;background:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:7px 10px 7px 31px;font-size:12.5px}
+.a-search input::placeholder{color:var(--t3)}
+.a-search input:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(255,176,32,.15)}
+.a-icon{position:relative;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--t2);border:1px solid transparent}
+.a-icon:hover{background:var(--elev);color:var(--t1);border-color:var(--line)}
+.a-badge{position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;border-radius:9px;background:var(--red);
+  color:#2A0808;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+.a-body{padding:18px}
+.hero{display:grid;grid-template-columns:1.55fr 1fr;gap:13px;margin-bottom:16px}
+.resume{display:flex;gap:14px;background:linear-gradient(115deg,#2E2620,#241F1B 62%);border:1px solid var(--line);
+  border-radius:var(--r3);padding:14px;position:relative;overflow:hidden}
+.resume::before{content:'';position:absolute;inset:0;background:radial-gradient(600px 180px at 8% 0%,rgba(255,176,32,.13),transparent 70%);pointer-events:none}
+.resume .thumb{width:132px;flex:0 0 132px;aspect-ratio:16/10;border-radius:9px;overflow:hidden;background:var(--elev);position:relative}
+.resume .thumb img{width:100%;height:100%;object-fit:cover}
+.resume .info{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.resume .lab{font-size:10.5px;letter-spacing:.09em;color:var(--amber);font-weight:700}
+.resume h3{font-size:17px;font-weight:680;margin-top:5px;line-height:1.3}
+.resume .stats{display:flex;gap:14px;margin-top:8px;font-size:12px;color:var(--t2);flex-wrap:wrap}
+.resume .stats b{color:var(--t1);font-weight:650}
+.resume .go{margin-top:auto;padding-top:11px;display:flex;gap:8px;align-items:center}
+.alerts{background:var(--surf);border:1px solid rgba(255,122,122,.34);border-radius:var(--r3);padding:13px;display:flex;flex-direction:column}
+.alerts .h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.alerts .h b{font-size:13px;font-weight:650;flex:1}
+.alerts ul{list-style:none;display:flex;flex-direction:column;gap:7px;flex:1}
+.alerts li{background:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.alerts li .t{font-size:12.3px;font-weight:600}
+.alerts li .d{font-size:11.3px;color:var(--t2);margin-top:3px;line-height:1.5}
+.alerts .f{display:flex;gap:7px;margin-top:10px}
+.filters{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:13px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.filters .count{font-size:12px;color:var(--t3);margin-right:auto}
+.seg{display:flex;gap:3px}
+.seg button{padding:4px 11px;border-radius:20px;font-size:11.5px;border:1px solid var(--line);color:var(--t2);transition:.14s}
+.seg button:hover{border-color:var(--line2);color:var(--t1)}
+.seg button[aria-pressed=true]{font-weight:650}
+.seg button[data-v=all][aria-pressed=true]{border-color:var(--amber);color:var(--amber);background:rgba(255,176,32,.12)}
+.seg button[data-v="1"][aria-pressed=true]{border-color:var(--slate);color:var(--slate);background:rgba(143,160,180,.12)}
+.seg button[data-v="2"][aria-pressed=true]{border-color:var(--cyan);color:var(--cyan);background:rgba(62,217,232,.12)}
+.seg button[data-v="3"][aria-pressed=true]{border-color:var(--lime);color:var(--lime);background:rgba(168,230,60,.12)}
+select.mini{background:var(--ink);border:1px solid var(--line2);border-radius:7px;padding:5px 9px;font-size:11.5px;color:var(--t2)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:13px}
+.pj{background:var(--surf);border:1px solid var(--line);border-radius:var(--r3);overflow:hidden;transition:.16s;cursor:pointer;position:relative;display:flex;flex-direction:column}
+.pj:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:var(--sh2)}
+.pj.miss{border-color:rgba(255,176,32,.4)}
+.pj .cov{aspect-ratio:16/9;background:var(--elev);position:relative;overflow:hidden}
+.pj .cov img{width:100%;height:100%;object-fit:cover;transition:.3s}
+.pj:hover .cov img{transform:scale(1.04)}
+.pj .cov .ph{width:100%;height:100%;display:grid;place-items:center;background:radial-gradient(circle at 32% 22%,#3B322A,#221D18);font-size:30px;font-weight:750;color:var(--t3)}
+.pj .st{position:absolute;right:9px;top:9px;padding:3px 10px;border-radius:20px;font-size:10.5px;font-weight:700;backdrop-filter:blur(6px)}
+.st1{background:rgba(143,160,180,.9);color:#12161B}
+.st2{background:rgba(62,217,232,.92);color:#04262A}
+.st3{background:rgba(168,230,60,.92);color:#1A2405}
+.pj .bd{padding:12px;display:flex;flex-direction:column;gap:7px;flex:1}
+.pj h4{font-size:14px;font-weight:650;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pj .pa{font-size:11px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--m)}
+.pj .me{display:flex;gap:9px;font-size:11px;color:var(--t3);flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.pj .me b{color:var(--t2);font-weight:600}
+.pj .ac{display:flex;gap:6px;padding:0 12px 12px}
+.pj .ac .btn{flex:1;justify-content:center}
+.warnbar{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.34);border-radius:8px;padding:7px 10px;font-size:11.3px;color:var(--amber);display:flex;gap:7px;align-items:center}
+.skel{background:var(--surf);border:1px solid var(--line);border-radius:var(--r3);overflow:hidden}
+.skel .s{background:linear-gradient(90deg,var(--elev) 25%,var(--over) 50%,var(--elev) 75%);background-size:200% 100%;animation:sh 1.3s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.skel .cov{aspect-ratio:16/9}
+.skel .bd{padding:12px;display:flex;flex-direction:column;gap:8px}
+.skel .l{height:11px;border-radius:4px}
+.emptybox{text-align:center;padding:48px 22px;border:1px dashed var(--line2);border-radius:var(--r3);background:var(--surf)}
+.emptybox .ic{width:52px;height:52px;border-radius:14px;background:rgba(255,176,32,.12);display:grid;place-items:center;margin:0 auto 13px;color:var(--amber)}
+.emptybox h3{font-size:16px;font-weight:650}
+.emptybox p{font-size:12.8px;color:var(--t2);margin-top:7px;max-width:48ch;margin-inline:auto;line-height:1.65}
+.errbox{display:flex;gap:12px;align-items:center;background:rgba(255,122,122,.08);border:1px solid rgba(255,122,122,.36);border-radius:var(--r2);padding:13px}
+.errbox .m{flex:1;font-size:12.8px}
+.errbox .m b{display:block;color:var(--red);margin-bottom:3px}
+
+/* workbench prototype */
+.wb{display:grid;grid-template-columns:236px minmax(0,1fr) 320px;gap:0;min-height:560px;background:var(--base)}
+.wb-rail{border-right:1px solid var(--line);background:#1E1A16;padding:13px;overflow-y:auto;max-height:620px}
+.wb-main{padding:15px;overflow-y:auto;max-height:620px;min-width:0}
+.wb-insp{border-left:1px solid var(--line);background:#1E1A16;display:flex;flex-direction:column;max-height:620px;position:relative}
+.wb-insp .scroll{flex:1;overflow-y:auto;padding:13px;display:flex;flex-direction:column;gap:11px;position:relative}
+.wb-insp .fade{position:absolute;left:0;right:11px;height:30px;pointer-events:none;opacity:0;transition:opacity .18s;
+  background:linear-gradient(180deg,rgba(30,26,22,0),#1E1A16 85%);z-index:1}
+.wb-insp.can-scroll .fade{opacity:1}
+.wb-insp .foot{padding:11px 13px;border-top:1px solid var(--line2);background:var(--surf);position:relative;z-index:2;
+  box-shadow:0 -8px 18px rgba(0,0,0,.4)}
+.pnl{background:var(--surf);border:1px solid var(--line);border-radius:var(--r2);padding:12px}
+.pnl>h4{font-size:12.5px;font-weight:650;margin-bottom:8px;display:flex;align-items:center;gap:7px}
+.ep{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:7px;font-size:12px;cursor:pointer;border:1px solid transparent}
+.ep:hover{background:var(--elev)}
+.ep[aria-current=true]{background:rgba(255,176,32,.12);border-color:rgba(255,176,32,.35);color:var(--amber);font-weight:600}
+.ep .s{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+.ep .c{margin-left:auto;font-size:10.5px;color:var(--t3)}
+.epgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+.epc{background:var(--surf);border:1px solid var(--line);border-radius:var(--r2);overflow:hidden;cursor:pointer;transition:.15s}
+.epc:hover{border-color:var(--line2);transform:translateY(-1px)}
+.epc .th{aspect-ratio:16/9;background:var(--elev);position:relative;display:grid;place-items:center;font-size:19px;font-weight:750;color:var(--t3)}
+.epc .th img{width:100%;height:100%;object-fit:cover}
+.epc .lb{padding:7px 9px;font-size:11.5px;display:flex;align-items:center;gap:6px}
+.epc .lb .s{width:6px;height:6px;border-radius:50%}
+.epc .lb .n{margin-left:auto;color:var(--t3);font-size:10.5px}
+.spin{width:13px;height:13px;border:2px solid rgba(255,176,32,.25);border-top-color:var(--amber);border-radius:50%;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.tl{background:var(--ink);border:1px solid var(--line);border-radius:var(--r2);padding:12px;position:relative}
+.tl-track{height:56px;background:linear-gradient(180deg,#221D18,#191512);border-radius:7px;position:relative;overflow:hidden;border:1px solid var(--line)}
+.tl-wave{position:absolute;inset:0;display:flex;align-items:center;gap:1px;padding:0 3px;opacity:.5}
+.tl-wave i{flex:1;background:var(--slate);border-radius:1px}
+.mk{position:absolute;top:6px;bottom:6px;border-radius:4px;cursor:grab;border:1px solid rgba(0,0,0,.3);display:grid;place-items:center;font-size:9.5px;font-weight:800;color:#0C1416}
+.mk.h{background:linear-gradient(180deg,var(--amber),var(--amber-deep))}
+.mk.k{background:linear-gradient(180deg,var(--cyan),#1FA8B6)}
+.mk[aria-selected=true]{outline:2px solid var(--t1);outline-offset:1px}
+.playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--red);pointer-events:none;box-shadow:0 0 8px rgba(255,122,122,.7)}
+.playhead::before{content:'';position:absolute;top:-1px;left:-4px;border:5px solid transparent;border-top-color:var(--red)}
+.ruler{display:flex;justify-content:space-between;font-size:10px;color:var(--t3);margin-top:5px;font-family:var(--m)}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.field label{font-size:11.5px;color:var(--t2);display:flex;justify-content:space-between}
+.field label b{color:var(--amber);font-family:var(--m)}
+.field input[type=number],.field input[type=text]{background:var(--ink);border:1px solid var(--line2);border-radius:6px;padding:6px 9px;font-size:12px}
+.field input:focus{outline:none;border-color:var(--amber)}
+input[type=range]{-webkit-appearance:none;width:100%;height:5px;border-radius:3px;background:var(--over)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--amber);border:2px solid var(--base);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.15)}
+.combo{display:flex;align-items:center;gap:9px;padding:8px 10px;background:var(--surf);border:1px solid var(--line);border-radius:8px;font-size:12px;cursor:pointer}
+.combo:hover{border-color:var(--line2)}
+.combo[aria-selected=true]{border-color:var(--amber);background:rgba(255,176,32,.08)}
+.combo .cb{width:15px;height:15px;border-radius:4px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:0 0 auto}
+.combo[aria-selected=true] .cb{background:var(--amber);border-color:var(--amber);color:#2A1D02}
+.combo .idx{font-family:var(--m);font-size:11px;color:var(--t3);width:26px}
+.combo .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo .du{font-family:var(--m);font-size:11px;color:var(--t2)}
+.grip{color:var(--t3);cursor:grab;font-size:13px;letter-spacing:-2px}
+.tdemo{position:absolute;right:0;top:0;bottom:0;width:412px;max-width:100%;display:flex;flex-direction:column}
+.tdemo-b{width:400px;max-width:100%}
+@media(max-width:900px){.tdemo,.tdemo-b{width:100%}.tdemo-note{display:none}}
+.bar-track{height:6px;border-radius:4px;background:var(--line2);overflow:hidden}
+.bar-fill{height:100%;background:linear-gradient(90deg,var(--amber),var(--lime));transition:width .3s}
+
+/* design system lab */
+.lab{display:grid;grid-template-columns:296px minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--surf);border:1px solid var(--line);border-radius:var(--r3);padding:15px;position:sticky;top:14px}
+.panel h3{font-size:13.5px;font-weight:650}
+.panel .s{font-size:11.5px;color:var(--t3);margin:4px 0 14px;line-height:1.55}
+.ctrl{margin-bottom:12px}
+.ctrl label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--t2);margin-bottom:5px}
+.ctrl label b{font-family:var(--m);color:var(--amber)}
+.sw{height:24px;border-radius:6px;border:1px solid var(--line);margin-top:5px;display:grid;place-items:center;font-family:var(--m);font-size:10px;font-weight:700}
+.tog{display:flex;align-items:center;justify-content:space-between;padding:7px 0;font-size:12px;color:var(--t2);border-top:1px solid var(--line)}
+.tsw{width:36px;height:20px;border-radius:11px;background:var(--over);border:1px solid var(--line2);position:relative;transition:.16s;flex:0 0 auto}
+.tsw::after{content:'';position:absolute;left:2px;top:1.5px;width:14px;height:14px;border-radius:50%;background:var(--t3);transition:.16s}
+.tsw[aria-pressed=true]{background:rgba(255,176,32,.3);border-color:var(--amber)}
+.tsw[aria-pressed=true]::after{left:18px;background:var(--amber)}
+.hr{height:1px;background:var(--line);margin:13px 0}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.3px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r2);overflow:hidden}
+th{background:var(--ink);padding:8px 11px;text-align:left;font-size:10.5px;letter-spacing:.05em;color:var(--t3);font-weight:650;border-bottom:1px solid var(--line)}
+td{padding:7px 11px;border-bottom:1px solid rgba(74,63,54,.55);color:var(--t2)}
+tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:rgba(255,255,255,.022)}
+.chipc{width:15px;height:15px;border-radius:4px;border:1px solid rgba(255,255,255,.15);display:inline-block;vertical-align:-3px;margin-right:5px}
+.vd{font-size:10px;font-weight:750;padding:2px 7px;border-radius:4px}
+.vd.p{background:rgba(168,230,60,.15);color:var(--lime)}
+.vd.f{background:rgba(255,122,122,.16);color:var(--red)}
+.typespec{display:flex;align-items:baseline;gap:14px;padding:11px 0;border-bottom:1px solid var(--line)}
+.typespec .meta{width:150px;flex:0 0 150px;font-family:var(--m);font-size:11px;color:var(--t3)}
+.typespec .demo{flex:1;min-width:0}
+.typespec .bad{color:var(--red);text-decoration:line-through;opacity:.65}
+
+/* plan list */
+.plan{display:flex;flex-direction:column;gap:9px}
+.pi{display:flex;gap:12px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r2);padding:12px 14px;align-items:flex-start}
+.pi .no{width:26px;height:26px;flex:0 0 26px;border-radius:7px;display:grid;place-items:center;font-size:12px;font-weight:750;background:var(--elev);color:var(--t2)}
+.pi.hi .no{background:rgba(255,122,122,.16);color:var(--red)}
+.pi.md .no{background:rgba(255,176,32,.15);color:var(--amber)}
+.pi .ct{flex:1;min-width:0}
+.pi h4{font-size:13.3px;font-weight:650}
+.pi p{font-size:12.3px;color:var(--t2);margin-top:4px;line-height:1.6}
+.pi .tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pi .rt{display:flex;flex-direction:column;gap:5px;align-items:flex-end;flex:0 0 auto}
+
+/* drawer + toast */
+.scrim{position:fixed;inset:0;background:rgba(12,9,7,.6);z-index:60;opacity:0;pointer-events:none;transition:.2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.drw{position:fixed;top:0;right:0;bottom:0;width:430px;max-width:94vw;background:var(--surf);border-left:1px solid var(--line2);
+  z-index:61;transform:translateX(100%);transition:transform .24s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;box-shadow:var(--sh3)}
+.drw.on{transform:none}
+.drw[inert]{pointer-events:none}
+.drw .h{padding:15px;border-bottom:1px solid var(--line);display:flex;gap:11px;align-items:flex-start}
+.drw .h h3{flex:1;font-size:15px;font-weight:650;line-height:1.4}
+.drw .b{flex:1;overflow-y:auto;padding:15px}
+.drw .b h5{font-size:10.5px;letter-spacing:.07em;color:var(--t3);margin:15px 0 6px;font-weight:650}
+.drw .b h5:first-child{margin-top:0}
+.drw .b p{font-size:12.8px;color:var(--t2);line-height:1.68}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(74,63,54,.5);font-size:12.3px}
+.kv span{color:var(--t3)} .kv b{color:var(--t1);font-weight:600;text-align:right}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(90px);opacity:0;z-index:70;
+  background:var(--over);border:1px solid var(--line2);border-radius:10px;padding:10px 15px;display:flex;gap:13px;align-items:center;
+  box-shadow:var(--sh3);font-size:12.8px;transition:.24s cubic-bezier(.22,1,.36,1)}
+.toast.on{transform:translateX(-50%);opacity:1}
+.toast button{color:var(--amber);font-weight:650}
+
+@media(max-width:1180px){
+  .wb{grid-template-columns:1fr;}
+  .wb-rail,.wb-insp{border:none;border-top:1px solid var(--line);max-height:none}
+  .lab{grid-template-columns:1fr}.panel{position:static}
+  .hero{grid-template-columns:1fr}
+}
+@media(max-width:860px){
+  .bar{flex-wrap:wrap;height:auto;padding:10px 12px;gap:9px}
+  .nav{order:3;width:100%;overflow-x:auto}
+  .spacer{display:none}
+  .wrap{padding:16px 13px 70px}
+  .b-grid{grid-template-columns:1fr}
+  .b-actions{margin-top:12px;justify-content:flex-start}
+  .hd h1{font-size:22px}
+  /* 原型顶栏在窄屏换行，避免阶段轨与任务/设置被挤出视口 */
+  .a-top{flex-wrap:wrap;height:auto;padding:10px 12px;gap:8px;position:static}
+  .a-top .l{flex:1 1 100%}
+  .a-top .a-search{flex:1 1 100%;max-width:none;order:4}
+  .a-top .seg{order:2;flex:1 1 100%}
+  .a-top .pill{order:3}
+  .a-top .a-icon,.a-top .btn{order:3}
+  .cmp-bar{flex-wrap:wrap}
+  .b-top{flex-wrap:wrap;height:auto;padding:8px 12px;gap:6px}
+}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="logo"><div class="glyph">幕</div><b>UI 改善提案</b><em>基于当前产品实况</em></div>
+    <nav class="nav" role="tablist" id="nav"></nav>
+    <div class="spacer"></div>
+    <div class="switch" id="modeSw">
+      <button data-mode="before" aria-pressed="false">现状</button>
+      <button data-mode="after" aria-pressed="true">改善后</button>
+    </div>
+    <button class="btn ghost sm" id="annoBtn" aria-pressed="true">标注</button>
+    <button class="btn" id="expBtn">导出方案</button>
+  </header>
+  <div class="stage" id="stage">
+    <section class="view on" id="v-overview"><div class="wrap" id="ovBody"></div></section>
+    <section class="view" id="v-home"><div class="wrap" id="homeBody"></div></section>
+    <section class="view" id="v-work"><div class="wrap" id="workBody"></div></section>
+    <section class="view" id="v-drawer"><div class="wrap" id="drwBody"></div></section>
+    <section class="view" id="v-system"><div class="wrap" id="sysBody"></div></section>
+    <section class="view" id="v-plan"><div class="wrap" id="planBody"></div></section>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drw" id="drw" role="dialog" aria-modal="true" aria-labelledby="drwT" inert>
+  <div class="h"><h3 id="drwT"></h3><button class="btn sm" id="drwX" aria-label="关闭">✕</button></div>
+  <div class="b" id="drwB"></div>
+</aside>
+<div class="toast" id="toast"><span id="toastM"></span><button id="toastA" hidden>撤销</button></div>
+
+<script>
+/* ═══════════ ICONS ═══════════ */
+const I={
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+  bell:'<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  warn:'<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  play:'<path d="m6 4 14 8-14 8Z"/>',
+  spark:'<path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8"/>',
+  down:'<path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  film:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 12h18"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  layers:'<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
+};
+const svg=(k,s=15)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]||''}</svg>`;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ═══════════ SEED DATA ═══════════ */
+const COVERS=[
+  'linear-gradient(135deg,#6B4A2F,#2A1D14)','linear-gradient(135deg,#2F4A5E,#141F2A)',
+  'linear-gradient(135deg,#5E2F44,#2A1420)','linear-gradient(135deg,#3F5E2F,#1B2A14)',
+  'linear-gradient(135deg,#5E4A2F,#2A2214)','linear-gradient(135deg,#3A2F5E,#19142A)',
+  'linear-gradient(135deg,#5E3A2F,#2A1914)','linear-gradient(135deg,#2F5E52,#142A25)',
+];
+let PROJECTS=[
+ {id:'p1',title:'老婆才是大明星，我摆摊全民追捧',dir:'D:\\原素材\\1115\\老婆才是大明星',stage:2,eps:24,w:1280,h:720,points:18,last:'2026-11-14T18:42',miss:false,cover:0},
+ {id:'p2',title:'重生之我在短剧里当反派',dir:'D:\\原素材\\1108\\重生反派',stage:3,eps:30,w:1080,h:1920,points:42,last:'2026-11-13T21:10',miss:false,cover:1},
+ {id:'p3',title:'闪婚老伴是豪门',dir:'E:\\剧集\\闪婚老伴',stage:1,eps:18,w:0,h:0,points:0,last:'2026-11-13T09:24',miss:false,cover:2},
+ {id:'p4',title:'离婚后前夫跪求复合',dir:'D:\\原素材\\1020\\离婚前夫',stage:3,eps:26,w:1280,h:720,points:55,last:'2026-11-11T16:03',miss:false,cover:3},
+ {id:'p5',title:'我在古代开超市',dir:'F:\\备份\\古代超市',stage:2,eps:22,w:1280,h:720,points:9,last:'2026-11-10T11:38',miss:true,cover:4},
+ {id:'p6',title:'千金归来手撕白莲花',dir:'D:\\原素材\\1102\\千金归来',stage:1,eps:16,w:1080,h:1920,points:0,last:'2026-11-09T14:52',miss:false,cover:5},
+ {id:'p7',title:'战神归来之奶爸传奇',dir:'D:\\原素材\\1028\\战神奶爸',stage:3,eps:32,w:1280,h:720,points:61,last:'2026-11-08T20:15',miss:false,cover:6},
+ {id:'p8',title:'总裁的替嫁新娘',dir:'E:\\剧集\\替嫁新娘',stage:2,eps:20,w:1280,h:720,points:14,last:'2026-11-07T10:07',miss:false,cover:7},
+];
+let TASKS=[
+ {id:'t1',kind:'analysis',label:'素材分析 · 闪婚老伴是豪门',status:'failed',phase:'probe',pct:0,
+  code:'E-2001',reason:'找不到 ffprobe.exe，无法读取视频时长与画布',action:'去设置指定 ffmpeg 路径',project:'p3'},
+ {id:'t2',kind:'analysis',label:'素材分析 · 我在古代开超市',status:'failed',phase:'probe',pct:0,
+  code:'E-2002',reason:'素材目录已移动或磁盘未挂载：F:\\备份\\古代超市',action:'重新定位目录',project:'p5'},
+ {id:'t3',kind:'analysis',label:'素材分析 · 千金归来手撕白莲花',status:'failed',phase:'ocr',pct:34,
+  code:'E-2103',reason:'第 7 集字幕识别超时，已完成 6/16 集',action:'从第 7 集续跑',project:'p6'},
+ {id:'t4',kind:'pipeline',label:'生成草稿 · 离婚后前夫跪求复合',status:'done',phase:'done',pct:100,
+  code:'',reason:'已生成 12 条时间线',action:'',project:'p4'},
+];
+const STAGES={1:{n:'素材',c:'var(--slate)',cls:'st1'},2:{n:'打点',c:'var(--cyan)',cls:'st2'},3:{n:'成片',c:'var(--lime)',cls:'st3'}};
+
+/* ═══════════ APP STATE ═══════════ */
+const VIEWS=[['overview','诊断总览'],['home','首页改版'],['work','工作台'],['drawer','抽屉与弹层'],['system','设计系统'],['plan','落地清单']];
+let A={view:'overview',mode:'after',anno:true,
+  q:'',filter:'all',sort:'recent',homeState:'ready',
+  wbStage:1,activeEp:1,selPoint:'m2',selCombo:['c1','c2','c4'],
+  fixed:{},drw:null};
+try{const s=localStorage.getItem('muxi-ui-plan');if(s)A.fixed=JSON.parse(s).fixed||{}}catch(e){}
+const persist=()=>{try{localStorage.setItem('muxi-ui-plan',JSON.stringify({fixed:A.fixed}))}catch(e){}};
+
+/* ═══════════ DIAGNOSIS (no PRD — judged on the product as it stands) ═══════════ */
+const DIAG=[
+ {id:'d1',sev:'hi',t:'两条一模一样的导航栏叠在首页顶部',
+  p:'外壳和页面各自渲染了一次顶栏。用户第一眼看到的就是重复界面，直接损伤「这软件做好了没」的判断。设置抽屉同样挂了两份，两个实例的开关状态互不相通。',
+  ev:'desktop/index.tsx:127 · start.page.tsx:166',fix:'顶栏与设置抽屉只由外壳提供，页面不再自挂。',area:'首页'},
+ {id:'d2',sev:'hi',t:'标题和正文一样大，整屏没有层级',
+  p:'代码里 37 处用了字号体系里不存在的类名（text-body-sm 31 处、text-title 6 处等），浏览器不生成任何规则，全部继承父级。结果「项目库」这种页标题实际只有 16px，和说明文字一样大。用户扫视时找不到落点。',
+  ev:'theme.json fontSize 仅 8 个键 · 37 处误用',fix:'改用已存在的 .ui-title-page(26px) / .ui-title-section(18px)，正文统一 14/13px 两档。',area:'全局'},
+ {id:'d3',sev:'hi',t:'一个工程时，首页 70% 是空白',
+  p:'三列网格只放了一张卡，右边两列全空，下方一直空到屏幕底。首屏没有「继续上次」，没有任务状态，没有搜索。用户每天开工都要先认出卡片再点按钮，而屏幕大部分面积没有承载任何信息。',
+  ev:'start.page.tsx:238 三列网格',fix:'首屏改为「继续上次 + 需要处理」双卡，下面才是可搜可筛的工程网格。',area:'首页'},
+ {id:'d4',sev:'hi',t:'失败提示写着「exit 2：」，冒号后面是空的',
+  p:'任务中心三条失败卡片长得完全一样，只有错误码没有原因，没有任何下一步动作。用户看完不知道是缺 ffmpeg、目录丢了、还是视频坏了，也不知道该点哪里。失败信息等于没有信息。',
+  ev:'project-library-routes.cjs:127 只回传 stderr 前 200 字符',fix:'后端分类回传结构化原因，前端每条失败给出对应的动作按钮。',area:'任务中心'},
+ {id:'d5',sev:'hi',t:'错误红字在深色底上几乎读不出来',
+  p:'实测错误色对三种背景分别是 3.54 / 2.98 / 2.39，正文要求 4.5。这不是某一处疏忽，是这个色值本身定错了，全应用凡是显示失败的地方都受影响。进度条轨道更极端，和卡片底色只差 1.19，看上去就是一条灰线。',
+  ev:'实测 theme.json status-error #D92626',fix:'文字用浅红 #FF7A7A，实心危险按钮另用深红 #C42B2B 配白字；轨道提到 3:1 以上。',area:'全局'},
+ {id:'d6',sev:'hi',t:'没分析完也能跳到打点和成片',
+  p:'阶段解锁条件只看「有没有选过目录」。截图里明明写着「尚未运行产线，缺少台词表」，阶段 2 和 3 却已经可以点。用户跳过去看到空界面，会以为软件坏了。',
+  ev:'oneclick-topbar.tsx:40',fix:'阶段 2 要求已分析出分集，阶段 3 要求至少一个打点；灰掉时用 title 说清缺什么。',area:'工作台'},
+ {id:'d7',sev:'hi',t:'勾选和排序不影响最终成片',
+  p:'用户在成片阶段挑要保留哪几条、拖拽调顺序，但构造生成参数时只传了条数和第一个名字，产线拿到数量自己重排。两个核心交互对结果零影响——这是界面在骗用户，比任何视觉问题都严重。',
+  ev:'utils/oneclick-compose.ts:124-134',fix:'把所选组合的起止点与顺序写进生成参数，产线按传入顺序建稿。',area:'成片'},
+ {id:'d8',sev:'md',t:'空态用了满密度的三栏布局',
+  p:'工作台没导入素材时，左栏 280px 只写「还没有分集」，中栏一张卡，右栏三个参数面板堆叠还被截断。整屏都在说「这里什么都没有」，却占满了工作界面的密度。空态应该引导下一步，而不是展示一个空的工作台。',
+  ev:'workspace-shell 三栏 280/1fr/340',fix:'未导入时收起左右栏，中栏改为单列引导；导入后再展开三栏。',area:'工作台'},
+ {id:'d9',sev:'md',t:'右栏参数被截断，没有滚动提示',
+  p:'右栏内容超出高度时直接切在滑块中间，底部主按钮压在上面。虽然技术上可滚动，但没有任何视觉提示告诉用户下面还有内容，看起来像是渲染坏了。',
+  ev:'workspace-inspector 独立滚动无渐隐',fix:'滚动区底部加渐隐遮罩，主按钮区加顶部分隔与投影，明确「这里还有内容」。',area:'工作台'},
+ {id:'d10',sev:'md',t:'设置说保存了，其实没存',
+  p:'「保存并关闭」只是关闭对话框；素材目录校验通过后不写配置；片尾库切个页签就清零。三处都在告诉用户「好了」，实际什么都没存。这类问题比崩溃更伤信任，因为用户不会立刻发现。',
+  ev:'settings-drawer.tsx:497 / :796 · ending-library-panel.tsx:112',fix:'按钮真正提交草稿；校验成功即写配置；片尾清单提升到工程级持久化。',area:'设置'},
+ {id:'d11',sev:'md',t:'任务中心在首页够不着，Esc 也关不掉',
+  p:'任务抽屉只挂在工作台，退回首页就再也看不到失败任务。而且它没被算进「弹层已打开」，所以抽屉开着时按 Delete 会删掉背后时间轴上的点，按 Esc 也关不掉它。',
+  ev:'oneclick.page.tsx:73 漏了 tasksOpen',fix:'首页顶栏加任务入口与角标；把任务抽屉纳入弹层状态与 Esc 链。',area:'全局'},
+ {id:'d12',sev:'md',t:'轮子造好了没人用',
+  p:'骨架卡组件写好了、空态组件写好了、Toast 组件写好了，但骨架卡零引用、空态只有 4 处用、首页自己手写了一个没有无障碍语义的浮层。同一个概念在应用里有好几种长相。',
+  ev:'ui/skeleton.tsx:19 零引用 · ui/empty-state.tsx 仅 4 处',fix:'加载/空/提示三类统一走共享组件，页面不再自造。',area:'全局'},
+ {id:'d13',sev:'lo',t:'离线桌面应用却在联网拉字体',
+  p:'样式表第一行远程加载谷歌字体，断网时阻塞渲染。而且下载的 Manrope 没有被任何字族引用，纯属白拉。',
+  ev:'fonts.css:1-2',fix:'删掉未使用的远程字体，需要的本地自托管。',area:'全局'},
+ {id:'d14',sev:'lo',t:'只有一个琥珀色，状态之间分不开',
+  p:'素材、打点、成片三个阶段的胶囊长得一模一样，成功和进行中都是琥珀。用户无法靠颜色快速判断一个工程走到哪一步、一个任务是好是坏。',
+  ev:'start.page.tsx:85 统一白色半透明',fix:'阶段用三种色相区分：素材冷灰、打点青、成片酸绿；成功/失败/进行中各自独立语义色。',area:'全局'},
+];
+
+/* ═══════════ PLAN ═══════════ */
+const PLAN=[
+ {id:'a1',lv:'hi',t:'修掉双顶栏与双设置抽屉',d:'删掉页面内自挂的那一份，统一由外壳提供。改动量一行级别，但它是用户第一眼看到的东西。',eff:'0.5 小时',imp:'首屏观感',area:'首页'},
+ {id:'a2',lv:'hi',t:'把 37 处幽灵字号类换成真实类',d:'标题走 .ui-title-page / .ui-title-section，正文收敛到 14 / 13 两档。层级立刻回来，不需要新增任何 token。',eff:'2 小时',imp:'全局可读性',area:'全局'},
+ {id:'a3',lv:'hi',t:'重配错误色与进度轨道',d:'文字浅红、实心按钮深红配白字、轨道提到 3:1。改三个值，全应用的失败提示一起变清楚。',eff:'1 小时',imp:'全局可读性',area:'全局'},
+ {id:'a4',lv:'hi',t:'生成参数带上勾选与顺序',d:'这条是正确性不是美观。把所选组合的起止点与顺序写进 spec，产线按传入顺序建稿。',eff:'半天',imp:'结果正确',area:'成片'},
+ {id:'a5',lv:'hi',t:'首页首屏换成「继续上次 + 需要处理」',d:'把每天真正要做的两件事提到第一屏，工程网格下沉。配合任务入口，失败不再断链。',eff:'1 天',imp:'日常效率',area:'首页'},
+ {id:'a6',lv:'hi',t:'失败信息结构化 + 每条给动作',d:'后端按 stderr 分类，前端渲染原因与对应按钮（去设置 / 重新定位 / 续跑）。让用户看完就知道点哪。',eff:'1 天',imp:'可恢复性',area:'任务中心'},
+ {id:'a7',lv:'md',t:'阶段门禁按真实进度解锁',d:'阶段 2 要已出分集，阶段 3 要有点。灰掉时说清缺什么，而不是让人跳进空界面。',eff:'2 小时',imp:'流程可信',area:'工作台'},
+ {id:'a8',lv:'md',t:'空态收起三栏，改单列引导',d:'没素材时不展示空工作台。导入后再展开三栏，密度随内容增长。',eff:'半天',imp:'首次体验',area:'工作台'},
+ {id:'a9',lv:'md',t:'设置真正落盘 + 片尾持久化',d:'保存按钮提交草稿、校验通过即写配置、片尾清单存到工程级。消除「说存了其实没存」。',eff:'1 天',imp:'信任',area:'设置'},
+ {id:'a10',lv:'md',t:'首页搜索 / 阶段筛选 / 排序',d:'复用成片网格已有的过滤范式，纯前端派生。工程超过一屏后这是刚需。',eff:'半天',imp:'日常效率',area:'首页'},
+ {id:'a11',lv:'md',t:'阶段与状态配色分离',d:'素材冷灰、打点青、成片酸绿；成功酸绿、失败浅红、进行中琥珀、AI 紫。让颜色承担信息。',eff:'3 小时',imp:'扫视效率',area:'全局'},
+ {id:'a12',lv:'md',t:'右栏滚动渐隐 + 主按钮分隔',d:'底部渐隐提示还有内容，主按钮区加顶部分隔与投影，不再像被截断。',eff:'2 小时',imp:'工作台观感',area:'工作台'},
+ {id:'a13',lv:'md',t:'弹层统一无障碍能力',d:'任务中心、AI 配置、引导改用与设置抽屉同一套 Dialog，白拿焦点陷阱、Esc、焦点归还。',eff:'半天',imp:'键盘可用',area:'全局'},
+ {id:'a14',lv:'lo',t:'加载 / 空 / 提示收敛到共享组件',d:'骨架卡、空态、Toast 都已存在，把页面自造的版本换掉，同一概念只有一种长相。',eff:'半天',imp:'一致性',area:'全局'},
+ {id:'a15',lv:'lo',t:'删掉远程字体依赖',d:'离线应用不该联网拉字体，且拉了还没用。',eff:'0.5 小时',imp:'离线可靠',area:'全局'},
+ {id:'a16',lv:'lo',t:'目录丢失检测与重新定位',d:'列表时校验目录是否存在，卡片标「目录已移动」并把按钮换成重新定位，而不是等分析失败才发现。',eff:'1 天',imp:'可恢复性',area:'首页'},
+];
+
+/* ═══════════ NAV / MODE ═══════════ */
+function renderNav(){
+  $('nav').innerHTML=VIEWS.map(([k,l])=>`<button role="tab" data-view="${k}" aria-selected="${A.view===k}">${l}</button>`).join('');
+}
+function setView(v){
+  A.view=v;renderNav();
+  document.querySelectorAll('.view').forEach(s=>s.classList.remove('on'));
+  $('v-'+v).classList.add('on');
+  $('stage').scrollTop=0;
+  const hasCmp=['home','work','drawer'].includes(v);
+  $('modeSw').style.display=hasCmp?'':'none';
+  $('annoBtn').style.display=(hasCmp&&A.mode==='before')?'':'none';
+  ({overview:renderOverview,home:renderHome,work:renderWork,drawer:renderDrawerView,system:renderSystem,plan:renderPlan}[v])();
+}
+function setMode(m){
+  A.mode=m;
+  document.querySelectorAll('#modeSw button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===m)));
+  $('annoBtn').style.display=(m==='before'&&['home','work','drawer'].includes(A.view))?'':'none';
+  ({home:renderHome,work:renderWork,drawer:renderDrawerView}[A.view]||(()=>{}))();
+}
+function cmpFrame(title,desc,before,after){
+  return `<div class="cmp ${A.anno?'':'anno-off'}">
+    <div class="cmp-bar">
+      <span class="tag ${A.mode==='before'?'b':'a'}">${A.mode==='before'?'现状':'改善后'}</span>
+      <span class="desc">${esc(desc)}</span>
+      <span style="font-size:11.5px;color:var(--t3)">${esc(title)}</span>
+    </div>
+    <div class="canvas">
+      <div class="pane ${A.mode==='before'?'on':''}">${before}</div>
+      <div class="pane ${A.mode==='after'?'on':''}">${after}</div>
+    </div></div>`;
+}
+
+/* ═══════════ OVERVIEW ═══════════ */
+function renderOverview(){
+  const hi=DIAG.filter(d=>d.sev==='hi').length,md=DIAG.filter(d=>d.sev==='md').length,lo=DIAG.filter(d=>d.sev==='lo').length;
+  $('ovBody').innerHTML=`
+  <div class="hd">
+    <h1>现在这个产品，问题不在「不够好看」</h1>
+    <p>抛开任何规格文档，只看三张实际截图和代码跑出来的结果：界面在几个地方<b>说了假话</b>——保存按钮没保存、勾选不影响成片、失败提示没有原因。
+    视觉层面的层级塌陷和配色单一，是这些问题的放大器。下面 ${DIAG.length} 条按「对用户的实际伤害」排序，不按文档符合度。</p>
+  </div>
+  <div class="grid g4">
+    ${[['严重',hi,'var(--red)','说了假话 / 第一眼就坏'],['中等',md,'var(--amber)','效率与信任损耗'],['轻微',lo,'var(--slate)','一致性与打磨'],['落地项',PLAN.length,'var(--lime)','已排好优先级']]
+      .map(([l,v,c,s])=>`<div class="card"><div class="rail" style="--c:${c}"></div><div class="kpi n" style="color:${c}">${v}</div><div class="kpi-l">${l} · ${s}</div></div>`).join('')}
+  </div>
+  <div class="sec">
+    <h2>${svg('warn',16)} 先修这三条，它们不是审美问题</h2>
+    <p class="sub">这三条会让用户对软件失去基本信任，且都不是「设计得不好看」，是行为与显示不一致。</p>
+    <div class="grid g3">
+      ${['d7','d10','d4'].map(id=>{const d=DIAG.find(x=>x.id===id);return `
+        <div class="card"><div class="rail" style="--c:var(--red)"></div>
+          <h3><span class="pill p-hi">严重</span></h3>
+          <p style="font-size:13.5px;color:var(--t1);font-weight:600;margin-bottom:6px">${esc(d.t)}</p>
+          <p>${esc(d.p)}</p>
+          <div class="ev">${esc(d.ev)}</div>
+          <div style="margin-top:10px"><button class="btn sm" data-diag="${d.id}">看修法</button></div>
+        </div>`}).join('')}
+    </div>
+  </div>
+  <div class="sec">
+    <h2>${svg('layers',16)} 全部诊断</h2>
+    <p class="sub">点任意一条展开原因、证据与修法。这些结论来自实际读码与实测配色，不是对照文档挑出来的。</p>
+    <div class="grid g2">
+      ${DIAG.map(d=>{const pc={hi:'p-hi',md:'p-md',lo:'p-lo'}[d.sev],cc={hi:'var(--red)',md:'var(--amber)',lo:'var(--slate)'}[d.sev];
+        return `<div class="card"><div class="rail" style="--c:${cc}"></div>
+        <h3><span class="pill ${pc}">${{hi:'严重',md:'中等',lo:'轻微'}[d.sev]}</span><span style="flex:1">${esc(d.t)}</span></h3>
+        <p>${esc(d.p)}</p>
+        <div class="ev">${esc(d.ev)}</div>
+        <div style="margin-top:10px;display:flex;gap:7px;align-items:center">
+          <button class="btn sm" data-diag="${d.id}">修法</button>
+          <span class="pill p-lo">${esc(d.area)}</span>
+        </div></div>`}).join('')}
+    </div>
+  </div>
+  <div class="sec">
+    <h2>${svg('arrow',16)} 怎么看这份提案</h2>
+    <div class="grid g3">
+      ${[['首页改版','完整可交互原型：搜索、筛选、排序、继续上次、任务告警、骨架/空/错误态都能点。'],
+         ['工作台 / 抽屉','三阶段与任务中心的改善版，同样可操作，不是静态图。'],
+         ['设计系统','字号层级修正对照 + 配色实验室，拖滑块实时算对比度。']]
+        .map(([t,d],i)=>`<div class="card"><div class="rail" style="--c:var(--cyan)"></div>
+          <h3>${esc(t)}</h3><p>${esc(d)}</p>
+          <div style="margin-top:11px"><button class="btn sm" data-view="${['home','work','system'][i]}">打开</button></div></div>`).join('')}
+    </div>
+    <p class="sub" style="margin-top:14px">顶部「现状 / 改善后」随时切换对照；切到现状时可开「标注」看问题点位置。</p>
+  </div>`;
+}
+
+/* ═══════════ HOME ═══════════ */
+function homeBefore(){
+  const p=PROJECTS[0];
+  return `<div>
+    <div class="b-top"><div class="l"><span class="b-mark">幕</span><b>幕析</b><span style="color:#A89B94">项目库</span></div>
+      <div class="r"><span>引导</span><span class="b-chip"><span class="b-dot"></span>可以出片</span></div></div>
+    <div class="b-top"><div class="l"><span class="b-mark">幕</span><b>幕析</b><span style="color:#A89B94">项目库</span></div>
+      <div class="r"><span>引导</span><span class="b-chip"><span class="b-dot"></span>可以出片</span></div></div>
+    <div class="b-body">
+      <div class="b-eyebrow">MUXI · 短剧切片工作台</div>
+      <div class="b-h1">项目库</div>
+      <div class="b-desc">一部剧一个工程。素材、打点、参数、草稿全部留在本机，切剧不会串数据。</div>
+      <div class="b-actions"><button class="b-btn">刷新</button><button class="b-btn pri">＋ 新建项目</button></div>
+      <div class="b-grid">
+        <div class="b-card">
+          <div class="b-cover" style="background:${COVERS[p.cover]}"><span class="b-badge">素材</span></div>
+          <div class="b-title">${esc(p.title)}</div>
+          <div class="b-path">${esc(p.dir)}</div>
+          <div class="b-meta"><span>未探测画布</span><span>上次打开 2026-11-14</span></div>
+          <button class="b-open">打开工程</button>
+        </div>
+        <div></div><div></div>
+      </div>
+      <div class="b-foot">设置、片尾库、模板库已收进工作台右侧抽屉；旧版单页入口不再出现在主路径。<a>重新看一遍引导</a></div>
+    </div>
+    <div class="callout" style="left:20px;top:52px">① 顶栏重复渲染</div>
+    <div class="callout" style="left:20px;top:150px">② 标题只有 16px，和正文一样大</div>
+    <div class="callout" style="left:430px;top:300px">③ 两列全空，首屏 70% 无信息</div>
+    <div class="callout" style="left:20px;top:470px">④ 没有集数 · 没有搜索 · 看不到失败任务</div>
+  </div>`;
+}
+function filteredProjects(){
+  const q=A.q.trim().toLowerCase();
+  let r=PROJECTS.filter(p=>{
+    if(A.filter!=='all'&&String(p.stage)!==A.filter)return false;
+    if(!q)return true;
+    return p.title.toLowerCase().includes(q)||p.dir.toLowerCase().includes(q);
+  });
+  r=[...r].sort((a,b)=>{
+    if(A.sort==='recent')return b.last.localeCompare(a.last);
+    if(A.sort==='title')return a.title.localeCompare(b.title,'zh-Hans-CN');
+    if(A.sort==='stage')return b.stage-a.stage||b.last.localeCompare(a.last);
+    return b.eps-a.eps;
+  });
+  return r;
+}
+function homeAfter(){
+  const fails=TASKS.filter(t=>t.status==='failed');
+  const resume=PROJECTS[0];
+  const list=filteredProjects();
+  const st=STAGES[resume.stage];
+  let body='';
+  if(A.homeState==='loading'){
+    body=`<div class="pgrid">${[0,1,2,3].map(()=>`<div class="skel"><div class="s cov"></div><div class="bd"><div class="s l" style="width:80%"></div><div class="s l" style="width:55%"></div><div class="s l" style="width:40%"></div><div class="s l" style="height:28px;margin-top:6px"></div></div></div>`).join('')}</div>`;
+  }else if(A.homeState==='error'){
+    body=`<div class="errbox"><span style="color:var(--red)">${svg('warn',20)}</span>
+      <div class="m"><b>读取工程库失败</b>无法访问本机工程注册表，可能是权限或磁盘问题。你的工程没有丢失。</div>
+      <button class="btn sm" data-hstate="ready">${svg('refresh',13)} 重试</button></div>`;
+  }else if(A.homeState==='empty'){
+    body=`<div class="emptybox"><div class="ic">${svg('folder',24)}</div>
+      <h3>还没有工程</h3><p>选一个放着整季视频的文件夹，就能建一个独立工程。同一部剧再次打开会复用，不会重复占空间。</p>
+      <div style="margin-top:15px;display:flex;gap:9px;justify-content:center"><button class="btn pri" data-hstate="ready">${svg('plus',14)} 选择素材目录</button>
+      <button class="btn" data-hstate="ready">先用示例工程试一遍</button></div></div>`;
+  }else if(!list.length){
+    body=`<div class="emptybox"><div class="ic">${svg('search',24)}</div><h3>没有匹配的工程</h3>
+      <p>换个关键词，或把阶段筛选切回「全部」。</p>
+      <div style="margin-top:14px"><button class="btn" data-clearfilter>清空筛选条件</button></div></div>`;
+  }else{
+    body=`<div class="pgrid">${list.map(p=>{const s=STAGES[p.stage];return `
+      <article class="pj ${p.miss?'miss':''}" data-open="${p.id}" tabindex="0" role="button" aria-label="打开 ${esc(p.title)}">
+        <div class="cov">${p.w?`<div class="ph" style="background:${COVERS[p.cover]}">${p.eps}</div>`:`<div class="ph">${p.eps}</div>`}
+          <span class="st ${s.cls}">${s.n}</span></div>
+        <div class="bd">
+          <h4>${esc(p.title)}</h4>
+          <div class="pa" title="${esc(p.dir)}">${esc(p.dir)}</div>
+          ${p.miss?`<div class="warnbar">${svg('warn',13)} 目录已移动</div>`:''}
+          <div class="me"><span><b class="n">${p.eps}</b> 集</span>
+            <span>${p.w?`<b class="n">${p.w}×${p.h}</b>`:'未探测'}</span>
+            ${p.points?`<span><b class="n">${p.points}</b> 点</span>`:''}
+            <span style="margin-left:auto">${p.last.slice(5,10)}</span></div>
+        </div>
+        <div class="ac"><button class="btn sm ${p.miss?'':'ghost'}" data-open="${p.id}">${p.miss?'重新定位':'打开工程'}</button></div>
+      </article>`}).join('')}</div>`;
+  }
+  return `<div>
+    <div class="a-top">
+      <div class="l"><span class="glyph" style="width:26px;height:26px;font-size:13px">幕</span><b style="font-size:14px">幕析</b>
+        <span style="font-size:12px;color:var(--t3)">项目库</span></div>
+      <div class="a-search">${svg('search',14)}<input id="hq" type="search" placeholder="搜索剧名或素材路径" value="${esc(A.q)}" aria-label="搜索工程"></div>
+      <div class="spacer"></div>
+      <span class="pill p-ok">${svg('check',11)} 环境就绪</span>
+      <button class="a-icon" data-opentasks aria-label="任务中心">${svg('bell',17)}${fails.length?`<span class="a-badge n">${fails.length}</span>`:''}</button>
+      <button class="a-icon" aria-label="设置">${svg('gear',17)}</button>
+      <button class="btn pri sm" data-hstate="empty">${svg('plus',13)} 新建</button>
+    </div>
+    <div class="a-body">
+      <div class="hero">
+        <div class="resume">
+          <div class="thumb" style="background:${COVERS[resume.cover]}"></div>
+          <div class="info">
+            <span class="lab">继续上次</span>
+            <h3>${esc(resume.title)}</h3>
+            <div class="stats"><span>阶段 <b style="color:${st.c}">${st.n}</b></span><span><b class="n">${resume.eps}</b> 集</span>
+              <span>已打 <b class="n">${resume.points}</b> 点</span><span>${resume.last.slice(5,10)} ${resume.last.slice(11,16)}</span></div>
+            <div class="go"><button class="btn pri sm" data-open="${resume.id}">${svg('play',13)} 继续${st.n}</button>
+              <button class="btn sm ghost" data-open="${resume.id}">工程详情</button></div>
+          </div>
+        </div>
+        <div class="alerts">
+          <div class="h"><span style="color:var(--red)">${svg('warn',15)}</span><b>需要你处理</b>
+            <span class="pill p-hi n">${fails.length}</span></div>
+          <ul>${fails.slice(0,2).map(t=>`<li><div class="t">${esc(t.label.replace('素材分析 · ',''))}</div>
+            <div class="d">${esc(t.reason)}</div></li>`).join('')}</ul>
+          <div class="f"><button class="btn sm" data-opentasks>查看全部</button>
+            <button class="btn sm pri" data-retryall>一键重试</button></div>
+        </div>
+      </div>
+      <div class="filters">
+        <span class="count">全部工程 <b class="n" style="color:var(--t1)">${list.length}</b> / ${PROJECTS.length}</span>
+        <div class="seg">${[['all','全部'],['1','素材'],['2','打点'],['3','成片']].map(([v,l])=>
+          `<button data-filter="${v}" data-v="${v}" aria-pressed="${A.filter===v}">${l}</button>`).join('')}</div>
+        <select class="mini" id="hsort" aria-label="排序">
+          <option value="recent"${A.sort==='recent'?' selected':''}>最近打开</option>
+          <option value="title"${A.sort==='title'?' selected':''}>剧名</option>
+          <option value="stage"${A.sort==='stage'?' selected':''}>阶段进度</option>
+          <option value="eps"${A.sort==='eps'?' selected':''}>集数</option>
+        </select>
+        <select class="mini" id="hstate" aria-label="演示状态">
+          <option value="ready"${A.homeState==='ready'?' selected':''}>正常</option>
+          <option value="loading"${A.homeState==='loading'?' selected':''}>加载中</option>
+          <option value="empty"${A.homeState==='empty'?' selected':''}>空态</option>
+          <option value="error"${A.homeState==='error'?' selected':''}>读取失败</option>
+        </select>
+      </div>
+      ${body}
+    </div></div>`;
+}
+function renderHome(){
+  $('homeBody').innerHTML=`
+  <div class="hd"><h1>首页：从「文件夹列表」变成「工作台的家」</h1>
+    <p>现在首页第一屏只有一张卡和大量空白。改后第一屏回答两个问题：<b>我昨天做到哪了</b>、<b>有没有出事</b>。
+    工程网格下沉，并且可搜、可筛、可排序。下面的改善版是真的能点的——试试搜索、切阶段、切状态、点卡片。</p></div>
+  ${cmpFrame('S1 项目库','左：现状复刻（含双顶栏与空白）　右：可交互改善原型',homeBefore(),homeAfter())}
+  <div class="sec"><h2>${svg('spark',16)} 这一屏改了什么</h2>
+    <div class="grid g3">
+      ${[['一条顶栏','删掉页面自挂的那份，搜索、任务、设置都收进这一条 56px 的栏里。'],
+         ['继续上次','取最近打开的工程，按钮文案跟着阶段走：继续素材 / 继续打点 / 继续成片。'],
+         ['需要你处理','失败任务直接出现在首屏，每条写清原因，给一键重试与查看全部。'],
+         ['阶段色胶囊','素材冷灰、打点青、成片酸绿，移到卡片右上，一眼看出进度。'],
+         ['集数上卡','分集数本来就已经取回来了，只是之前被丢掉，现在显示在元信息里。'],
+         ['四态齐备','加载用骨架卡、空态给引导、读取失败给重试、筛选无结果给清空入口。']]
+        .map(([t,d])=>`<div class="card"><div class="rail" style="--c:var(--lime)"></div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}
+    </div></div>`;
+  const q=$('hq');
+  if(q){q.addEventListener('input',e=>{A.q=e.target.value;const p=e.target.selectionStart;renderHome();const n=$('hq');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}});}
+  const s=$('hsort');if(s)s.addEventListener('change',e=>{A.sort=e.target.value;renderHome()});
+  const hs=$('hstate');if(hs)hs.addEventListener('change',e=>{A.homeState=e.target.value;renderHome()});
+}
+
+/* ═══════════ WORKBENCH ═══════════ */
+const EPS=[
+ {n:1,st:'done',pts:6},{n:2,st:'done',pts:5},{n:3,st:'run',pts:0},{n:4,st:'wait',pts:0},
+ {n:5,st:'fail',pts:0},{n:6,st:'done',pts:7},{n:7,st:'wait',pts:0},{n:8,st:'done',pts:4},
+];
+const POINTS=[
+ {id:'m1',t:'h',a:8,b:16,lb:'开场冲突'},
+ {id:'m2',t:'h',a:28,b:39,lb:'身份揭露'},
+ {id:'m3',t:'k',a:52,b:58,lb:'悬念钩子'},
+ {id:'m4',t:'h',a:68,b:79,lb:'当众反击'},
+ {id:'m5',t:'k',a:88,b:94,lb:'结尾悬念'},
+];
+const COMBOS=[
+ {id:'c1',n:'01',nm:'开场冲突 → 身份揭露',du:'3:42',eps:'1–3'},
+ {id:'c2',n:'02',nm:'身份揭露 → 悬念钩子',du:'4:15',eps:'3–5'},
+ {id:'c3',n:'03',nm:'当众反击 → 结尾悬念',du:'2:58',eps:'5–7'},
+ {id:'c4',n:'04',nm:'开场冲突 → 当众反击',du:'5:06',eps:'1–6'},
+ {id:'c5',n:'05',nm:'悬念钩子 → 结尾悬念',du:'3:21',eps:'4–8'},
+];
+function workBefore(){
+  return `<div>
+    <div class="b-top"><div class="l"><span class="b-mark">幕</span><span style="color:#A89B94">项目库</span>
+      <span style="margin-left:12px;font-size:12px">老婆才是大明星,我摆摊全民追捧</span></div>
+      <div class="r"><span class="b-chip" style="border-color:#F59F0A;color:#F59F0A">① 素材 0</span>
+        <span class="b-chip">② 打点</span><span class="b-chip">③ 成片</span>
+        <span class="b-chip">可生成 0 条</span><span>任务</span></div></div>
+    <div style="display:grid;grid-template-columns:250px minmax(0,1fr) 300px;gap:14px;padding:16px">
+      <div>
+        <div class="b-card" style="border-radius:12px;padding:12px"><div style="font-size:14px;font-weight:600">工程结构</div>
+          <div style="font-size:12px;color:#A89B94;margin-top:4px">已分析 0/0</div></div>
+        <div class="b-card" style="border-radius:12px;padding:16px;margin-top:12px;color:#A89B94;font-size:13px">还没有分集。先在素材阶段导入目录。</div>
+      </div>
+      <div>
+        <div class="b-card" style="border-radius:12px;padding:16px">
+          <div style="font-size:16px;font-weight:600">第一步 · 导入素材</div>
+          <div style="font-size:14px;font-weight:600;margin-top:12px">老婆才是大明星,我摆摊全民追捧</div>
+          <div style="font-size:12px;color:#A89B94;margin-top:3px">D:\\原素材\\1115\\老婆才是大明星,我摆摊全民追捧</div>
+          <div style="background:#1C1917;border-radius:10px;padding:14px;margin-top:14px">
+            <div style="font-size:13px;color:#C8C0BC">尚未运行产线，缺少 subs_abs.tsv 台词表。</div>
+            <button class="b-btn" style="margin-top:10px;border-color:#F59F0A;color:#F59F0A">去第 2 步「识别与打点」生成台词表 →</button>
+          </div>
+          <button class="b-btn pri" style="width:100%;margin-top:14px;padding:10px">开始 AI 分析</button>
+          <div style="font-size:12px;color:#A89B94;margin-top:10px">台词表由第 2 步 AI 理解自动生成——去识别与打点 →</div>
+        </div>
+      </div>
+      <div style="overflow:hidden;max-height:430px">
+        <div class="b-card" style="border-radius:12px;padding:14px"><div style="font-size:14px;font-weight:600">组合预估</div>
+          <div style="font-size:12px;color:#A89B94;margin-top:5px">改动即时预估,保存后写回工程参数。</div>
+          <div style="font-size:13px;color:#F59F0A;margin-top:10px">暂无可组合</div>
+          <div style="font-size:12px;color:#C8C0BC;margin-top:6px;line-height:1.6">没有可用高光开头：请先跑产线并执行 AI 识别高光/钩子。</div></div>
+        <div class="b-card" style="border-radius:12px;padding:14px;margin-top:12px"><div style="font-size:14px;font-weight:600">风格预设</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+            ${['打脸逆袭','身份揭露','甜宠误会','复仇爽感'].map(x=>`<div style="border:1px solid #4F4540;border-radius:8px;padding:8px"><div style="font-size:12.5px;font-weight:600">${x}</div><div style="font-size:10.5px;color:#A89B94;margin-top:3px">只找${x}…</div></div>`).join('')}
+          </div></div>
+        <div class="b-card" style="border-radius:12px;padding:14px;margin-top:12px"><div style="font-size:14px;font-weight:600">顺剪工程规则</div>
+          <div style="font-size:12.5px;margin-top:10px">每条时长</div>
+          <div style="background:#1C1917;border-radius:8px;padding:10px;margin-top:8px">
+            <div style="font-size:12px;color:#C8C0BC">最短时长</div>
+            <div style="height:4px;background:#4F4540;border-radius:2px;margin-top:8px"><div style="width:20%;height:100%;background:#3B82F6;border-radius:2px"></div></div>
+          </div></div>
+      </div>
+    </div>
+    <div class="callout" style="left:250px;top:8px">① 没分析完，阶段 2/3 却已可点</div>
+    <div class="callout" style="left:16px;top:120px">② 280px 只放一句「还没有分集」</div>
+    <div class="callout" style="left:640px;top:300px">③ 右栏切在滑块中间，无滚动提示</div>
+    <div class="callout" style="left:290px;top:400px">④ 空态却占满三栏工作密度</div>
+  </div>`;
+}
+function workAfter(){
+  const st=A.wbStage;
+  const analyzed=EPS.filter(e=>e.st==='done').length;
+  const unlocked=s=>s===1||(s===2&&analyzed>0)||(s===3&&POINTS.length>0);
+  const rail=`
+    <div class="pnl" style="margin-bottom:11px">
+      <h4>${svg('film',13)} 工程结构</h4>
+      <div style="font-size:11.5px;color:var(--t3)">已分析 <b class="n" style="color:var(--t1)">${analyzed}</b> / ${EPS.length} 集</div>
+      <div class="bar-track" style="margin-top:8px"><div class="bar-fill" style="width:${analyzed/EPS.length*100}%"></div></div>
+    </div>
+    ${EPS.map(e=>{const c={done:'var(--lime)',run:'var(--amber)',wait:'var(--line2)',fail:'var(--red)'}[e.st];
+      return `<div class="ep" data-ep="${e.n}" aria-current="${A.activeEp===e.n}">
+        <span class="s" style="background:${c}"></span>第 ${e.n} 集
+        ${e.st==='run'?'<span class="spin" style="margin-left:4px"></span>':''}
+        <span class="c n">${e.pts?e.pts+' 点':{run:'分析中',fail:'失败',wait:'待分析'}[e.st]||''}</span></div>`}).join('')}`;
+  let main='',insp='',foot='';
+  if(st===1){
+    main=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <h3 style="font-size:15px;font-weight:650;flex:1">素材 · ${EPS.length} 集</h3>
+        <span class="pill p-ok n">${analyzed} 已分析</span><span class="pill p-md n">1 进行中</span><span class="pill p-hi n">1 失败</span></div>
+      <div class="epgrid">${EPS.map(e=>{const c={done:'var(--lime)',run:'var(--amber)',wait:'var(--line2)',fail:'var(--red)'}[e.st];
+        return `<div class="epc" data-ep="${e.n}"><div class="th" style="background:${COVERS[(e.n-1)%8]}">${e.n}
+          ${e.st==='run'?'<span class="spin" style="position:absolute;right:7px;top:7px"></span>':''}</div>
+          <div class="lb"><span class="s" style="background:${c}"></span>第 ${e.n} 集
+            <span class="n">${e.pts?e.pts+' 点':{run:'分析中',fail:'重跑',wait:'待分析'}[e.st]||''}</span></div></div>`}).join('')}</div>
+      <div class="errbox" style="margin-top:13px"><span style="color:var(--red)">${svg('warn',18)}</span>
+        <div class="m"><b>第 5 集分析失败</b>字幕识别超时，前 4 集已完成，可从第 5 集续跑。</div>
+        <button class="btn sm" data-toast="已从第 5 集续跑">从第 5 集续跑</button></div>`;
+    insp=`<div class="pnl"><h4>${svg('spark',13)} 分析进度</h4>
+        <div style="font-size:11.5px;color:var(--t2)">正在识别第 3 集字幕</div>
+        <div class="bar-track" style="margin-top:8px"><div class="bar-fill" style="width:38%"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--t3);margin-top:6px"><span class="n">3 / 8 集</span><span class="n">38%</span></div></div>
+      <div class="pnl"><h4>组合预估</h4>
+        <div style="font-size:24px;font-weight:750;color:var(--lime)" class="n">${COMBOS.length}</div>
+        <div style="font-size:11.5px;color:var(--t3)">条可生成 · 基于 ${POINTS.length} 个打点</div></div>
+      <div class="pnl"><h4>风格预设</h4>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px">
+          ${['打脸逆袭','身份揭露','甜宠误会','复仇爽感'].map((x,i)=>`<button class="btn sm ${i===0?'pri':'ghost'}" style="justify-content:center" data-toast="已套用「${x}」">${x}</button>`).join('')}
+        </div></div>
+      <div class="pnl"><h4>顺剪规则</h4>
+        <div class="field"><label>最短时长 <b id="minV">120 秒</b></label><input type="range" id="minDur" min="60" max="420" value="120"></div>
+        <div class="field"><label>最长时长 <b id="maxV">300 秒</b></label><input type="range" id="maxDur" min="120" max="600" value="300"></div>
+        <div class="field"><label>相邻重叠上限 <b id="ovV">60%</b></label><input type="range" id="ovl" min="0" max="90" value="60"></div>
+        <div class="field" style="margin-bottom:0"><label>片尾段数 <b id="endV">2 段</b></label><input type="range" id="endN" min="0" max="8" value="2"></div></div>
+      <div class="pnl"><h4>${svg('spark',13)} AI 识别</h4>
+        <div style="font-size:11.5px;color:var(--t2);line-height:1.6">已配置模型，台词表就绪后自动找高光与钩子。</div>
+        <div class="kv" style="margin-top:8px"><span>模型</span><b>deepseek-chat</b></div>
+        <div class="kv"><span>台词表</span><b style="color:var(--lime)">已就绪</b></div>
+        <button class="btn sm ghost" style="width:100%;justify-content:center;margin-top:9px" data-toast="已打开 AI 识别配置">识别配置</button></div>`;
+    foot=`<button class="btn pri" style="width:100%;justify-content:center" data-gostage="2">${svg('arrow',14)} 去打点（已分析 ${analyzed} 集）</button>`;
+  }else if(st===2){
+    main=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <h3 style="font-size:15px;font-weight:650;flex:1">打点 · 第 ${A.activeEp} 集</h3>
+        <span class="pill p-md">高光 ${POINTS.filter(p=>p.t==='h').length}</span>
+        <span class="pill p-cy">钩子 ${POINTS.filter(p=>p.t==='k').length}</span></div>
+      <div style="aspect-ratio:16/9;background:${COVERS[0]};border-radius:var(--r2);border:1px solid var(--line);display:grid;place-items:center;margin-bottom:12px">
+        <span style="color:var(--t2);font-size:12.5px">第 ${A.activeEp} 集预览</span></div>
+      <div class="tl">
+        <div class="tl-track" id="tlTrack">
+          <div class="tl-wave">${Array.from({length:80},(_,i)=>`<i style="height:${18+Math.abs(Math.sin(i*.7))*32}%"></i>`).join('')}</div>
+          ${POINTS.map(p=>`<div class="mk ${p.t}" data-pt="${p.id}" aria-selected="${A.selPoint===p.id}" style="left:${p.a}%;width:${p.b-p.a}%" title="${esc(p.lb)}">${p.t==='h'?'H':'K'}</div>`).join('')}
+          <div class="playhead" style="left:34%"></div>
+        </div>
+        <div class="ruler"><span>00:00</span><span>02:30</span><span>05:00</span><span>07:30</span><span>10:00</span></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:11px;flex-wrap:wrap">
+        <button class="btn sm" data-toast="已在播放头添加高光点">${svg('plus',12)} 高光点 <span style="color:var(--t3)">H</span></button>
+        <button class="btn sm" data-toast="已在播放头添加钩子点">${svg('plus',12)} 钩子点 <span style="color:var(--t3)">K</span></button>
+        <button class="btn sm ghost" data-toast="已撤销上一步">撤销 <span style="color:var(--t3)">Ctrl+Z</span></button>
+      </div>`;
+    const sp=POINTS.find(p=>p.id===A.selPoint)||POINTS[0];
+    insp=`<div class="pnl"><h4>${svg('clock',13)} 当前点</h4>
+        <div style="display:flex;gap:6px;margin-bottom:10px">
+          <span class="pill ${sp.t==='h'?'p-md':'p-cy'}">${sp.t==='h'?'高光':'钩子'}</span>
+          <span style="font-size:12.5px;font-weight:600;align-self:center">${esc(sp.lb)}</span></div>
+        <div class="field"><label>入点（秒）</label><input type="number" id="ptA" value="${(sp.a*6).toFixed(1)}" step="0.1"></div>
+        <div class="field"><label>出点（秒）</label><input type="number" id="ptB" value="${(sp.b*6).toFixed(1)}" step="0.1"></div>
+        <div style="font-size:11px;color:var(--t3);line-height:1.55">数值可直接输入，不必只靠拖拽。键盘用户用 <b style="color:var(--t2)">[</b> / <b style="color:var(--t2)">]</b> 设入出点。</div></div>
+      <div class="pnl"><h4>本集点列表</h4>
+        ${POINTS.map(p=>`<div class="ep" data-pt="${p.id}" aria-current="${A.selPoint===p.id}">
+          <span class="s" style="background:${p.t==='h'?'var(--amber)':'var(--cyan)'}"></span>${esc(p.lb)}
+          <span class="c n">${(p.a*6).toFixed(0)}–${(p.b*6).toFixed(0)}s</span></div>`).join('')}</div>`;
+    foot=`<button class="btn pri" style="width:100%;justify-content:center" data-gostage="3">${svg('arrow',14)} 用这版打点去成片</button>`;
+  }else{
+    main=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <h3 style="font-size:15px;font-weight:650;flex:1">成片 · ${COMBOS.length} 条组合</h3>
+        <span class="pill p-ok n">已选 ${A.selCombo.length}</span>
+        <button class="btn sm ghost" data-selectall>${A.selCombo.length===COMBOS.length?'取消全选':'全选'}</button></div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        ${COMBOS.map(c=>`<div class="combo" data-combo="${c.id}" aria-selected="${A.selCombo.includes(c.id)}" tabindex="0" role="checkbox" aria-checked="${A.selCombo.includes(c.id)}">
+          <span class="grip" title="拖拽排序">⋮⋮</span>
+          <span class="cb">${A.selCombo.includes(c.id)?svg('check',11):''}</span>
+          <span class="idx n">${c.n}</span><span class="nm">${esc(c.nm)}</span>
+          <span style="font-size:10.5px;color:var(--t3)">第 ${c.eps} 集</span>
+          <span class="du n">${c.du}</span></div>`).join('')}
+      </div>
+      <div class="pnl" style="margin-top:12px;border-color:rgba(168,230,60,.3)">
+        <h4 style="color:var(--lime)">${svg('check',13)} 勾选与顺序会写进生成参数</h4>
+        <p style="font-size:11.8px;color:var(--t2);line-height:1.6">当前将按 <b style="color:var(--t1)">${A.selCombo.map(id=>COMBOS.find(c=>c.id===id).n).join(' → ')||'（未选）'}</b> 的顺序建稿。
+        现状是只传条数、产线自己重排——这条是本次最优先的正确性修复。</p></div>`;
+    insp=`<div class="pnl"><h4>${svg('down',13)} 导出</h4>
+        <div class="field"><label>草稿名</label><input type="text" value="老婆才是大明星_切片"></div>
+        <div class="field"><label>输出目录</label><input type="text" value="D:\\剪映草稿"></div>
+        <div class="tog" style="border-top:none;padding-top:2px"><span>同名自动加序号</span><button class="tsw" aria-pressed="true" data-tog></button></div></div>
+      <div class="pnl"><h4>导出前检查</h4>
+        ${[['已选组合',A.selCombo.length+' 条',true],['片尾素材','已配置 2 段',true],['磁盘剩余','42.6 GB',true],['命名冲突','无',true]]
+          .map(([k,v,ok])=>`<div class="kv"><span>${k}</span><b style="color:${ok?'var(--lime)':'var(--red)'}">${v}</b></div>`).join('')}</div>
+      <div class="pnl"><h4>预估</h4>
+        <div style="font-size:24px;font-weight:750;color:var(--lime)" class="n">${A.selCombo.length}</div>
+        <div style="font-size:11.5px;color:var(--t3)">条时间线 · 约 ${A.selCombo.length*3} 分钟</div></div>`;
+    foot=`<button class="btn pri" style="width:100%;justify-content:center" ${A.selCombo.length?'':'disabled'} data-generate>${svg('spark',14)} 生成 ${A.selCombo.length} 条草稿</button>`;
+  }
+  return `<div>
+    <div class="a-top">
+      <div class="l"><span class="glyph" style="width:26px;height:26px;font-size:13px">幕</span>
+        <span style="font-size:12.5px;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">老婆才是大明星，我摆摊全民追捧</span></div>
+      <div class="seg" style="margin-left:8px">
+        ${[1,2,3].map(s=>{const u=unlocked(s);return `<button data-wbstage="${s}" data-v="${s}" aria-pressed="${st===s}" ${u?'':'disabled title="'+(s===2?'先完成素材分析':'先在阶段 2 打至少 1 个点')+'"'} style="${u?'':'opacity:.4;cursor:not-allowed'}">
+          <span class="n">${s}</span> ${STAGES[s].n}</button>`}).join('')}
+      </div>
+      <div class="spacer"></div>
+      <span class="pill p-ok n">可生成 ${COMBOS.length} 条</span>
+      <button class="a-icon" data-opentasks aria-label="任务中心">${svg('bell',17)}<span class="a-badge n">${TASKS.filter(t=>t.status==='failed').length}</span></button>
+      <button class="a-icon" aria-label="设置">${svg('gear',17)}</button>
+    </div>
+    <div class="wb">
+      <aside class="wb-rail">${rail}</aside>
+      <main class="wb-main">${main}</main>
+      <aside class="wb-insp"><div class="scroll">${insp}</div><div class="fade"></div><div class="foot">${foot}</div></aside>
+    </div></div>`;
+}
+function renderWork(){
+  $('workBody').innerHTML=`
+  <div class="hd"><h1>工作台：让密度跟着内容走</h1>
+    <p>现状是无论有没有素材，都摊开一个满密度三栏界面，左栏 280px 只写一句话，右栏参数被切在滑块中间。
+    改后阶段按真实进度解锁、分集卡带完整状态、右栏有滚动提示、成片阶段的勾选与顺序真正影响输出。下面三个阶段都能切换操作。</p></div>
+  ${cmpFrame('S2–S4 工作台','左：现状复刻　右：可交互改善原型（试试切阶段、点分集、点时间轴、勾选组合）',workBefore(),workAfter())}
+  <div class="sec"><h2>${svg('spark',16)} 关键改动</h2>
+    <div class="grid g3">
+      ${[['阶段按进度解锁','阶段 2 要已分析出分集，阶段 3 要有点。灰掉时鼠标悬停说清缺什么，而不是让人跳进空界面。'],
+         ['分集五态','待分析 / 分析中 / 已分析 / 失败 / 缺台词，各自有颜色与动作。失败卡直接给「从第 N 集续跑」。'],
+         ['打点可键盘操作','点详情提供入出点数值输入，不再只能拖拽。时间轴上的点可聚焦、可键盘调整。'],
+         ['右栏滚动提示','滚动区底部渐隐，主按钮区独立分隔，不再看起来像被截断。'],
+         ['勾选顺序进 spec','成片阶段明确显示「将按 01 → 02 → 04 的顺序建稿」，让正确性修复看得见。'],
+         ['导出前检查','已选条数、片尾、磁盘、命名冲突四项前置校验，生成前就知道会不会失败。']]
+        .map(([t,d])=>`<div class="card"><div class="rail" style="--c:var(--cyan)"></div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}
+    </div></div>`;
+  const mn=$('minDur'),mx=$('maxDur');
+  if(mn)mn.addEventListener('input',e=>{$('minV').textContent=e.target.value+' 秒'});
+  if(mx)mx.addEventListener('input',e=>{$('maxV').textContent=e.target.value+' 秒'});
+  const ov=$('ovl'),en=$('endN');
+  if(ov)ov.addEventListener('input',e=>{$('ovV').textContent=e.target.value+'%'});
+  if(en)en.addEventListener('input',e=>{$('endV').textContent=e.target.value+' 段'});
+  wireInspectorFade();
+}
+function wireInspectorFade(){
+  const insp=document.querySelector('#workBody .wb-insp');
+  if(!insp)return;
+  const sc=insp.querySelector('.scroll'),fd=insp.querySelector('.fade'),ft=insp.querySelector('.foot');
+  if(!sc||!fd||!ft)return;
+  const update=()=>{
+    const more=sc.scrollHeight-sc.clientHeight-sc.scrollTop>2;
+    insp.classList.toggle('can-scroll',more);
+    fd.style.bottom=ft.offsetHeight+'px';
+  };
+  sc.addEventListener('scroll',update,{passive:true});
+  if(window.ResizeObserver){
+    const ro=new ResizeObserver(update);
+    ro.observe(sc);ro.observe(ft);
+    [...sc.children].forEach(c=>ro.observe(c));
+  }
+  update();
+  requestAnimationFrame(update);
+  setTimeout(update,120);
+}
+
+/* ═══════════ DRAWERS ═══════════ */
+function drawerBefore(){
+  return `<div style="position:relative;min-height:520px;background:#1C1917">
+    <div style="position:absolute;inset:0;background:rgba(0,0,0,.3)"></div>
+    <div class="tdemo-b" style="position:absolute;right:0;top:0;bottom:0;background:#2D2725;border-left:1px solid #4F4540;padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:15px">任务中心</b><span style="color:#A89B94">✕</span></div>
+      ${[1,2,3].map(()=>`<div style="background:#1C1917;border:1px solid #4F4540;border-radius:8px;padding:12px;margin-top:12px">
+        <div style="display:flex;justify-content:space-between"><span style="font-size:13px">素材分析</span><span style="font-size:11px;color:#D92626">失败</span></div>
+        <div style="height:6px;background:#2D2725;border-radius:3px;margin-top:9px"></div>
+        <div style="display:flex;justify-content:space-between;margin-top:9px"><span style="font-size:11px;color:#A89B94">准备 · 0%</span>
+          <span style="font-size:11px;border:1px solid #4F4540;border-radius:4px;padding:2px 8px;color:#C8C0BC">重试</span></div>
+        <div style="font-size:11px;color:#A89B94;margin-top:8px">素材探测失败（exit 2）：</div>
+      </div>`).join('')}
+      <div style="position:absolute;bottom:16px;left:16px"><span style="font-size:12px;border:1px solid #4F4540;border-radius:6px;padding:5px 11px;color:#C8C0BC">清空已完成</span></div>
+    </div>
+    <div class="callout" style="left:20px;top:30px">① 三条失败长得一样，无法区分</div>
+    <div class="callout" style="left:20px;top:150px">② 「exit 2：」冒号后是空的</div>
+    <div class="callout" style="left:20px;top:270px">③ 进度轨道与底色差 1.19，看不见</div>
+    <div class="callout" style="left:20px;top:390px">④ 失败红字 3.54:1，读不清</div>
+  </div>`;
+}
+function drawerAfter(){
+  const fails=TASKS.filter(t=>t.status==='failed'),done=TASKS.filter(t=>t.status==='done');
+  return `<div style="position:relative;min-height:520px;background:var(--base)">
+    <div style="position:absolute;inset:0;background:rgba(12,9,7,.3)"></div>
+    <div class="tdemo" style="background:var(--surf);border-left:1px solid var(--line2)">
+      <div style="padding:14px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px">
+        <b style="font-size:14.5px;flex:1">任务中心</b><span class="pill p-hi n">${fails.length} 失败</span>
+        <button class="a-icon" style="width:28px;height:28px" aria-label="关闭">${svg('x',15)}</button></div>
+      <div style="flex:1;overflow-y:auto;padding:13px;display:flex;flex-direction:column;gap:10px">
+        ${fails.map(t=>`<div style="background:var(--ink);border:1px solid rgba(255,122,122,.32);border-radius:9px;padding:11px">
+          <div style="display:flex;align-items:flex-start;gap:8px">
+            <span style="color:var(--red);margin-top:1px">${svg('warn',14)}</span>
+            <div style="flex:1;min-width:0"><div style="font-size:12.8px;font-weight:650">${esc(t.label)}</div>
+              <div style="font-size:10.5px;color:var(--t3);font-family:var(--m);margin-top:2px">${t.code}</div></div></div>
+          <div style="font-size:11.8px;color:var(--t2);margin-top:8px;line-height:1.6">${esc(t.reason)}</div>
+          ${t.pct?`<div class="bar-track" style="margin-top:9px"><div class="bar-fill" style="width:${t.pct}%"></div></div>
+            <div style="font-size:10.5px;color:var(--t3);margin-top:4px" class="n">已完成 ${t.pct}%</div>`:''}
+          <div style="display:flex;gap:6px;margin-top:10px">
+            <button class="btn sm pri" data-toast="${esc(t.action)}">${esc(t.action)}</button>
+            <button class="btn sm ghost" data-toast="已打开日志">看日志</button></div>
+        </div>`).join('')}
+        ${done.map(t=>`<div style="background:var(--ink);border:1px solid var(--line);border-radius:9px;padding:11px;opacity:.75">
+          <div style="display:flex;align-items:center;gap:8px"><span style="color:var(--lime)">${svg('check',14)}</span>
+            <div style="flex:1;font-size:12.5px">${esc(t.label)}</div><span class="pill p-ok">已完成</span></div>
+          <div style="font-size:11.5px;color:var(--t3);margin-top:6px">${esc(t.reason)}</div></div>`).join('')}
+      </div>
+      <div style="padding:11px 13px;border-top:1px solid var(--line);display:flex;gap:7px">
+        <button class="btn sm ghost" data-toast="已清空 1 条已完成记录（失败记录保留）">清空已完成</button>
+        <button class="btn sm ghost" data-toast="诊断包已导出">导出诊断包</button></div>
+    </div>
+    <div class="tdemo-note" style="position:absolute;left:22px;top:26px;max-width:330px">
+      <div class="card" style="background:rgba(36,31,27,.94)"><div class="rail" style="--c:var(--lime)"></div>
+        <h3>抽屉背后仍可读</h3><p>遮罩降到 30% 且不加模糊，工作台保持可见。Esc 可关闭，焦点锁在抽屉内，关闭后归还触发元素。</p></div>
+    </div>
+  </div>`;
+}
+function renderDrawerView(){
+  $('drwBody').innerHTML=`
+  <div class="hd"><h1>抽屉：让失败变成可执行的下一步</h1>
+    <p>现状的任务中心三条失败卡片长得一模一样，只有「exit 2：」而冒号后面是空的。
+    改后每条失败写清<b>具体原因</b>并给出<b>对应动作</b>——缺 ffmpeg 就去设置、目录丢了就重新定位、识别超时就从那一集续跑。</p></div>
+  ${cmpFrame('S5 任务中心','左：现状复刻　右：改善版（按钮可点）',drawerBefore(),drawerAfter())}
+  <div class="sec"><h2>${svg('spark',16)} 三类弹层的统一规矩</h2>
+    <div class="grid g3">
+      ${[['遮罩 30% 不模糊','背后工作台保持可读，用户不会失去上下文。设置抽屉现在用了模糊，要一起去掉。'],
+         ['Esc 一律能关','任务中心现在没被算进弹层状态，Esc 关不掉、快捷键还会穿透删掉背后的点。纳入统一弹层链。'],
+         ['焦点锁与归还','打开时焦点移入、Tab 循环锁在层内、关闭后归还触发按钮。设置抽屉已有这套，其余三个复用即可。'],
+         ['失败保留证据','「清空已完成」现在连失败一起删了。改成只清成功记录，失败证据留着排查。'],
+         ['进度条看得见','轨道对底色至少 3:1，并补上无障碍进度语义，读屏能播报百分比。'],
+         ['宽度统一','同类弹层用同一档宽度，不再 420 / 480 / 640 各写各的。']]
+        .map(([t,d])=>`<div class="card"><div class="rail" style="--c:var(--violet)"></div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}
+    </div></div>`;
+}
+
+/* ═══════════ DESIGN SYSTEM ═══════════ */
+const T={err:50,errS:70,mut:62,bd:28,tr:16,el:22,br:50};
+const TDEF={...T}, TFIX={err:76,errS:78,mut:66,bd:56,tr:46,el:22,br:56};
+let LAB={fail:false,non:true};
+function hsl2rgb(h,s,l){s/=100;l/=100;const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;
+  let r=0,g=0,b=0;if(h<60)[r,g,b]=[c,x,0];else if(h<120)[r,g,b]=[x,c,0];else if(h<180)[r,g,b]=[0,c,x];
+  else if(h<240)[r,g,b]=[0,x,c];else if(h<300)[r,g,b]=[x,0,c];else[r,g,b]=[c,0,x];
+  return [r+m,g+m,b+m].map(v=>Math.round(v*255));}
+const lum=([r,g,b])=>{const f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(r)+.7152*f(g)+.0722*f(b)};
+const cr=(a,b)=>{const[x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+.05)/(y+.05)};
+const hx=r=>'#'+r.map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+function pal(){return{
+  'surface-base':hsl2rgb(20,10,10),'surface-raised':hsl2rgb(20,10,16),'surface-elevated':hsl2rgb(20,10,T.el),
+  'text-primary':hsl2rgb(20,10,96),'text-secondary':hsl2rgb(20,10,76),'text-muted':hsl2rgb(20,10,T.mut),
+  'text-inverse':hsl2rgb(20,12,9),
+  'brand-primary':hsl2rgb(38,92,T.br),'status-success':hsl2rgb(142,60,45),
+  'status-error':hsl2rgb(0,T.errS,T.err),'error-solid':hsl2rgb(0,T.errS,Math.min(T.err,46)),
+  'border-control':hsl2rgb(20,10,T.bd),'progress-track':hsl2rgb(20,10,T.tr)};}
+const TYPE_FIX=[
+ ['页标题','text-title','不存在 → 继承 16px','.ui-title-page','26px / 700'],
+ ['区块标题','text-title-sm','不存在 → 继承 16px','.ui-title-section','18px / 600'],
+ ['卡片标题','text-h3','存在','text-h3','20px / 600'],
+ ['正文','text-body-sm','不存在 → 继承 16px','text-body','14px / 400'],
+ ['辅助文字','text-caption','存在','text-caption','13px / 400'],
+ ['元信息','text-micro','存在','text-micro','12px / 400'],
+];
+function renderSystem(){
+  $('sysBody').innerHTML=`
+  <div class="hd"><h1>设计系统：先把层级和颜色修对</h1>
+    <p>不需要重做视觉方向。暖炭 + 琥珀这套底子是对的，问题出在两处：<b>字号类名大面积不存在</b>导致层级塌陷，
+    <b>错误色本身不达标</b>导致所有失败提示读不清。修好这两处，再让颜色承担状态信息，界面立刻不一样。</p></div>
+  <div class="sec"><h2>${svg('layers',16)} 字号：37 处引用了不存在的类</h2>
+    <p class="sub">字号体系里只有 8 个键，代码却用了 4 个不存在的。浏览器不生成规则，元素直接继承父级——这就是标题和正文一样大的原因。右边是现成可用的替代。</p>
+    <table><thead><tr><th style="width:110px">用途</th><th style="width:150px">现在写的</th><th style="width:190px">实际渲染</th><th style="width:170px">应该用</th><th>目标</th></tr></thead>
+      <tbody>${TYPE_FIX.map(([u,cur,real,fix,target])=>{const bad=real.includes('不存在');
+        return `<tr><td style="color:var(--t1);font-weight:600">${u}</td>
+        <td><code style="font-family:var(--m);font-size:11.5px;color:${bad?'var(--red)':'var(--t2)'}">${cur}</code></td>
+        <td style="color:${bad?'var(--red)':'var(--t3)'};font-size:11.5px">${real}</td>
+        <td><code style="font-family:var(--m);font-size:11.5px;color:var(--lime)">${fix}</code></td>
+        <td class="n" style="font-family:var(--m);font-size:11.5px">${target}</td></tr>`}).join('')}</tbody></table>
+    <div class="card" style="margin-top:14px"><div class="rail" style="--c:var(--amber)"></div>
+      <h3>层级修好之后长这样</h3>
+      <div style="margin-top:12px">
+        <div style="font-size:26px;font-weight:700;letter-spacing:-.015em">项目库</div>
+        <div style="font-size:14px;color:var(--t2);margin-top:7px;max-width:62ch">一部剧一个工程。素材、打点、参数、草稿全部留在本机，切剧不会串数据。</div>
+        <div style="font-size:18px;font-weight:600;margin-top:18px">需要你处理</div>
+        <div style="font-size:13px;color:var(--t3);margin-top:5px">3 个任务失败，其中 1 个是环境问题</div>
+      </div></div>
+  </div>
+  <div class="sec"><h2>${svg('spark',16)} 配色实验室</h2>
+    <p class="sub">拖动滑块实时重算全部配对。点「应用修正值」可以看到从多项不达标变成全部通过——修正值都是算出来的最小改动，不是凭感觉调的。</p>
+    <div class="lab">
+      <div class="panel">
+        <h3>Token 调校</h3><p class="s">基线取自当前 theme.json。修正值为实测通过 AA 的最小改动。</p>
+        ${[['err','错误色 明度',40,86],['errS','错误色 饱和度',40,100],['mut','弱文字 明度',55,80],['bd','控件边框 明度',24,66],['tr','进度轨道 明度',14,58],['el','抬升面 明度',18,34],['br','主色 明度',40,70]]
+          .map(([k,l,mn,mx])=>`<div class="ctrl"><label>${l} <b id="v-${k}">${T[k]}%</b></label>
+            <input type="range" id="t-${k}" min="${mn}" max="${mx}" value="${T[k]}" aria-label="${l}"></div>`).join('')}
+        <div class="sw" id="swErr"></div>
+        <div class="hr"></div>
+        <div class="tog"><span>只看未通过</span><button class="tsw" id="labFail" aria-pressed="${LAB.fail}"></button></div>
+        <div class="tog"><span>含非文本 3:1</span><button class="tsw" id="labNon" aria-pressed="${LAB.non}"></button></div>
+        <div class="hr"></div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <button class="btn sm pri" id="labFix">应用修正值</button>
+          <button class="btn sm ghost" id="labReset">还原</button>
+          <button class="btn sm ghost" id="labCopy">复制 hex</button></div>
+      </div>
+      <div id="matrix" style="display:flex;flex-direction:column;gap:15px"></div>
+    </div>
+  </div>
+  <div class="sec"><h2>${svg('film',16)} 让颜色承担状态</h2>
+    <p class="sub">现在只有一个琥珀色，三个阶段和三种任务状态长得一样。下面这套是从「暗房 + 胶片 + 时间轴标记」推出来的，每个色相有明确职责。</p>
+    <div class="grid g4">
+      ${[['琥珀','var(--amber)','主操作 · 高光点 · 进行中'],['青','var(--cyan)','打点阶段 · 钩子点'],['酸绿','var(--lime)','成片阶段 · 成功'],['浅红','var(--red)','失败文字 · 危险提示'],['深红','var(--red-deep)','危险按钮填充'],['紫','var(--violet)','AI 相关'],['冷灰','var(--slate)','素材阶段 · 中性'],['暖炭','var(--surf)','面与容器']]
+        .map(([n,c,r])=>`<div class="card" style="padding:13px"><div style="height:38px;border-radius:8px;background:${c};margin-bottom:10px"></div>
+          <h3 style="font-size:13px">${n}</h3><p style="font-size:11.5px">${r}</p></div>`).join('')}
+    </div></div>`;
+  ['err','errS','mut','bd','tr','el','br'].forEach(k=>{
+    const el=$('t-'+k);if(el)el.addEventListener('input',e=>{T[k]=+e.target.value;renderMatrix()});
+  });
+  $('labFail').addEventListener('click',()=>{LAB.fail=!LAB.fail;$('labFail').setAttribute('aria-pressed',String(LAB.fail));renderMatrix()});
+  $('labNon').addEventListener('click',()=>{LAB.non=!LAB.non;$('labNon').setAttribute('aria-pressed',String(LAB.non));renderMatrix()});
+  $('labFix').addEventListener('click',()=>{Object.assign(T,TFIX);syncLab();toast('已应用修正值 — 全部配对通过 AA')});
+  $('labReset').addEventListener('click',()=>{Object.assign(T,TDEF);syncLab();toast('已还原为当前 theme.json 值')});
+  $('labCopy').addEventListener('click',()=>{const P=pal();
+    navigator.clipboard.writeText('{\n'+Object.entries(P).map(([k,v])=>`  "${k}": "${hx(v)}"`).join(',\n')+'\n}')
+      .then(()=>toast('已复制当前 token（hex）')).catch(()=>toast('复制失败，请手动选择'))});
+  renderMatrix();
+}
+function syncLab(){['err','errS','mut','bd','tr','el','br'].forEach(k=>{const e=$('t-'+k);if(e)e.value=T[k]});renderMatrix()}
+function renderMatrix(){
+  const P=pal();
+  ['err','errS','mut','bd','tr','el','br'].forEach(k=>{const e=$('v-'+k);if(e)e.textContent=T[k]+'%'});
+  const sw=$('swErr');if(sw){sw.style.background=hx(P['status-error']);sw.style.color=hx(P['surface-base']);sw.textContent=hx(P['status-error'])}
+  const surfs=['surface-base','surface-raised','surface-elevated'];
+  const texts=['text-primary','text-secondary','text-muted','brand-primary','status-success','status-error'];
+  const G=[];
+  const rt=[];texts.forEach(f=>surfs.forEach(b=>{const r=cr(P[f],P[b]);rt.push({f,b,r,need:4.5,ok:r>=4.5})}));
+  G.push({t:'正文文字 × 背景',h:'正文需 4.5:1。错误色现在三个背景全不达标，这是全应用问题不是个案。',rows:rt});
+  const rb=[];[['text-primary','error-solid'],['text-inverse','brand-primary'],['text-inverse','status-success']].forEach(([f,b])=>{
+    const r=cr(P[f],P[b]);rb.push({f,b,r,need:4.5,ok:r>=4.5})});
+  G.push({t:'按钮文字 × 填充',h:'亮底（琥珀 / 酸绿）配深色字，深底（深红）配白字。危险按钮必须用独立的深红填充，不能拿文字用的浅红当底色。',rows:rb});
+  if(LAB.non){const rn=[];[['border-control','surface-base'],['border-control','surface-raised'],['border-control','surface-elevated'],
+    ['progress-track','surface-base'],['progress-track','surface-raised'],['brand-primary','surface-base']].forEach(([f,b])=>{
+      const r=cr(P[f],P[b]);rn.push({f,b,r,need:3,ok:r>=3})});
+    G.push({t:'非文本组件 × 容器',h:'控件边框、进度轨道、焦点指示需 3:1。装饰性卡片描边不在此列。',rows:rn});}
+  $('matrix').innerHTML=G.map(g=>{
+    const nf=g.rows.filter(r=>!r.ok).length, rows=LAB.fail?g.rows.filter(r=>!r.ok):g.rows;
+    return `<div><h3 style="font-size:13px;font-weight:650;display:flex;gap:9px;align-items:center;margin-bottom:4px">${g.t}
+      <span class="vd ${nf?'f':'p'}">${nf?nf+' 项未通过':'全部通过'}</span></h3>
+      <p style="font-size:11.5px;color:var(--t3);margin-bottom:9px;line-height:1.55">${g.h}</p>
+      ${rows.length?`<table><thead><tr><th>组合</th><th style="width:92px">对比度</th><th style="width:88px">需 ${g.rows[0].need}</th></tr></thead><tbody>
+        ${rows.map(r=>`<tr><td><span class="chipc" style="background:${hx(P[r.f])}"></span><span class="chipc" style="background:${hx(P[r.b])}"></span>
+          <span style="font-family:var(--m);font-size:11px">${r.f} / ${r.b}</span></td>
+          <td class="n" style="font-family:var(--m);font-weight:650;color:${r.ok?'var(--lime)':'var(--red)'}">${r.r.toFixed(2)}</td>
+          <td><span class="vd ${r.ok?'p':'f'}">${r.ok?'PASS':'FAIL'}</span></td></tr>`).join('')}
+        </tbody></table>`:`<p style="font-size:12px;color:var(--lime)">这一组全部达标。</p>`}</div>`;
+  }).join('');
+}
+
+/* ═══════════ PLAN ═══════════ */
+function renderPlan(){
+  const done=PLAN.filter(p=>A.fixed[p.id]).length;
+  $('planBody').innerHTML=`
+  <div class="hd"><h1>落地清单</h1>
+    <p>${PLAN.length} 项，按「对用户的实际伤害 × 改动成本」排序。前六项建议一批做完——它们要么在说假话，要么是第一眼就能看到的问题。
+    标记进度会存在本机，可随时导出成 Markdown 交给同事。</p></div>
+  <div class="grid g4" style="margin-bottom:18px">
+    ${[['优先',PLAN.filter(p=>p.lv==='hi').length,'var(--red)'],['其次',PLAN.filter(p=>p.lv==='md').length,'var(--amber)'],['打磨',PLAN.filter(p=>p.lv==='lo').length,'var(--slate)'],['已标记完成',done,'var(--lime)']]
+      .map(([l,v,c])=>`<div class="card"><div class="rail" style="--c:${c}"></div><div class="kpi n" style="color:${c}">${v}</div><div class="kpi-l">${l}</div></div>`).join('')}
+  </div>
+  <div class="plan">${PLAN.map((p,i)=>`
+    <div class="pi ${p.lv}" style="${A.fixed[p.id]?'opacity:.5':''}">
+      <div class="no n">${A.fixed[p.id]?'✓':i+1}</div>
+      <div class="ct"><h4>${esc(p.t)}</h4><p>${esc(p.d)}</p>
+        <div class="tags"><span class="pill ${{hi:'p-hi',md:'p-md',lo:'p-lo'}[p.lv]}">${{hi:'优先',md:'其次',lo:'打磨'}[p.lv]}</span>
+          <span class="pill p-lo">${esc(p.area)}</span><span class="pill p-cy">${esc(p.eff)}</span><span class="pill p-ai">${esc(p.imp)}</span></div></div>
+      <div class="rt"><button class="btn sm ${A.fixed[p.id]?'ghost':'pri'}" data-plan="${p.id}">${A.fixed[p.id]?'取消':'标记完成'}</button></div>
+    </div>`).join('')}</div>`;
+}
+
+/* ═══════════ DRAWER / TOAST ═══════════ */
+let lastFocus=null;
+function openDiag(id){
+  const d=DIAG.find(x=>x.id===id);if(!d)return;
+  lastFocus=document.activeElement;
+  $('drwT').textContent=d.t;
+  $('drwB').innerHTML=`
+    <div style="display:flex;gap:7px;margin-bottom:13px"><span class="pill ${{hi:'p-hi',md:'p-md',lo:'p-lo'}[d.sev]}">${{hi:'严重',md:'中等',lo:'轻微'}[d.sev]}</span><span class="pill p-lo">${esc(d.area)}</span></div>
+    <div class="kv"><span>编号</span><b style="font-family:var(--m)">${d.id}</b></div>
+    <div class="kv"><span>证据</span><b style="font-family:var(--m);font-size:11px;max-width:62%">${esc(d.ev)}</b></div>
+    <h5>为什么伤用户</h5><p>${esc(d.p)}</p>
+    <h5>怎么修</h5><div style="background:var(--ink);border:1px solid var(--line);border-left:2px solid var(--lime);border-radius:7px;padding:11px;font-size:12.5px;color:var(--t2);line-height:1.65">${esc(d.fix)}</div>`;
+  showDrw();
+}
+function openProject(id){
+  const p=PROJECTS.find(x=>x.id===id);if(!p)return;
+  lastFocus=document.activeElement;
+  const s=STAGES[p.stage];
+  $('drwT').textContent=p.title;
+  $('drwB').innerHTML=`
+    <div style="aspect-ratio:16/9;border-radius:10px;background:${COVERS[p.cover]};margin-bottom:13px"></div>
+    <div style="display:flex;gap:7px;margin-bottom:13px"><span class="pill" style="background:${s.c};color:#12161B">${s.n}</span>
+      ${p.miss?'<span class="pill p-md">目录已移动</span>':''}</div>
+    <div class="kv"><span>素材目录</span><b style="font-family:var(--m);font-size:10.5px;max-width:60%;word-break:break-all">${esc(p.dir)}</b></div>
+    <div class="kv"><span>分集</span><b class="n">${p.eps} 集</b></div>
+    <div class="kv"><span>画布</span><b class="n">${p.w?p.w+'×'+p.h:'未探测'}</b></div>
+    <div class="kv"><span>已打点</span><b class="n">${p.points}</b></div>
+    <div class="kv"><span>上次打开</span><b class="n">${p.last.replace('T',' ')}</b></div>
+    <h5>下一步</h5><p>${p.miss?'素材目录已移动或磁盘未挂载。重新选择目录即可恢复，工程数据不会丢失。':'这个工程停在'+s.n+'阶段，打开后会直接回到该阶段，不用重新走前面的步骤。'}</p>
+    <div style="display:flex;gap:8px;margin-top:15px"><button class="btn pri" data-toast="${p.miss?'已打开目录选择':'已进入 '+s.n+' 阶段'}">${p.miss?'重新定位':'继续'+s.n}</button>
+      <button class="btn ghost" data-toast="已复制工程路径">复制路径</button></div>`;
+  showDrw();
+}
+function openTasks(){
+  lastFocus=document.activeElement;
+  const fails=TASKS.filter(t=>t.status==='failed');
+  $('drwT').textContent='任务中心';
+  $('drwB').innerHTML=`<div style="display:flex;gap:7px;margin-bottom:13px"><span class="pill p-hi n">${fails.length} 失败</span>
+    <span class="pill p-ok n">${TASKS.length-fails.length} 已完成</span></div>
+    ${TASKS.map(t=>`<div style="background:var(--ink);border:1px solid ${t.status==='failed'?'rgba(255,122,122,.32)':'var(--line)'};border-radius:9px;padding:11px;margin-bottom:9px">
+      <div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${t.status==='failed'?'var(--red)':'var(--lime)'};margin-top:1px">${svg(t.status==='failed'?'warn':'check',14)}</span>
+        <div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:650">${esc(t.label)}</div>
+          ${t.code?`<div style="font-family:var(--m);font-size:10.5px;color:var(--t3);margin-top:2px">${t.code}</div>`:''}</div></div>
+      <div style="font-size:11.8px;color:var(--t2);margin-top:8px;line-height:1.6">${esc(t.reason)}</div>
+      ${t.action?`<div style="margin-top:9px"><button class="btn sm pri" data-toast="${esc(t.action)}">${esc(t.action)}</button></div>`:''}
+    </div>`).join('')}`;
+  showDrw();
+}
+function showDrw(){
+  $('scrim').classList.add('on');
+  const d=$('drw');d.removeAttribute('inert');d.classList.add('on');
+  void d.offsetHeight;$('drwX').focus();
+}
+function closeDrw(){
+  $('scrim').classList.remove('on');
+  const d=$('drw');d.classList.remove('on');d.setAttribute('inert','');
+  if(lastFocus&&lastFocus.focus)lastFocus.focus();
+}
+let tT=null,undo=null;
+function toast(m,u){
+  $('toastM').textContent=m;undo=u||null;$('toastA').hidden=!u;
+  $('toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('toast').classList.remove('on'),4000);
+}
+
+/* ═══════════ EVENTS ═══════════ */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-view],[data-mode],[data-diag],[data-open],[data-opentasks],[data-filter],[data-hstate],[data-clearfilter],[data-wbstage],[data-ep],[data-pt],[data-combo],[data-selectall],[data-gostage],[data-generate],[data-plan],[data-toast],[data-tog],[data-retryall],#annoBtn,#expBtn,#drwX,#scrim,#toastA');
+  if(!t)return;
+  const d=t.dataset;
+  if(d.view){setView(d.view);return}
+  if(d.mode){setMode(d.mode);return}
+  if(t.id==='annoBtn'){A.anno=!A.anno;t.setAttribute('aria-pressed',String(A.anno));
+    document.querySelectorAll('.cmp').forEach(c=>c.classList.toggle('anno-off',!A.anno));return}
+  if(d.diag){openDiag(d.diag);return}
+  if(d.opentasks!==undefined){openTasks();return}
+  if(d.open){openProject(d.open);return}
+  if(d.filter){A.filter=d.filter;renderHome();return}
+  if(d.hstate){A.homeState=d.hstate;renderHome();return}
+  if(d.clearfilter!==undefined){A.q='';A.filter='all';renderHome();return}
+  if(d.wbstage){if(t.disabled)return;A.wbStage=+d.wbstage;renderWork();return}
+  if(d.gostage){A.wbStage=+d.gostage;renderWork();toast('已切到「'+STAGES[+d.gostage].n+'」阶段');return}
+  if(d.ep){A.activeEp=+d.ep;renderWork();return}
+  if(d.pt){A.selPoint=d.pt;renderWork();return}
+  if(d.combo){const i=A.selCombo.indexOf(d.combo);
+    if(i>=0)A.selCombo.splice(i,1);else A.selCombo.push(d.combo);renderWork();return}
+  if(d.selectall!==undefined){A.selCombo=A.selCombo.length===COMBOS.length?[]:COMBOS.map(c=>c.id);renderWork();return}
+  if(d.generate!==undefined){if(t.disabled)return;
+    const order=A.selCombo.map(id=>COMBOS.find(c=>c.id===id).n).join(' → ');
+    toast('已按 '+order+' 的顺序提交 '+A.selCombo.length+' 条草稿');return}
+  if(d.plan){const prev=!!A.fixed[d.plan];A.fixed[d.plan]=!prev;persist();renderPlan();
+    toast(prev?'已取消标记':'已标记完成',()=>{A.fixed[d.plan]=prev;persist();renderPlan();toast('已撤销')});return}
+  if(d.tog!==undefined){t.setAttribute('aria-pressed',String(t.getAttribute('aria-pressed')!=='true'));return}
+  if(d.retryall!==undefined){toast('已重试 3 个失败任务');return}
+  if(d.toast){toast(d.toast);return}
+  if(t.id==='drwX'||t.id==='scrim'){closeDrw();return}
+  if(t.id==='toastA'){if(undo)undo();$('toast').classList.remove('on');return}
+  if(t.id==='expBtn'){exportPlan();return}
+});
+document.addEventListener('keydown',e=>{
+  const open=$('drw').classList.contains('on');
+  if(e.key==='Escape'&&open){closeDrw();return}
+  if(e.key==='Tab'&&open){
+    const f=[...$('drw').querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x=>!x.closest('[inert]')&&x.getClientRects().length);
+    if(!f.length)return;
+    if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f[f.length-1].focus()}
+    else if(!e.shiftKey&&document.activeElement===f[f.length-1]){e.preventDefault();f[0].focus()}
+    return;
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.dataset&&(e.target.dataset.open||e.target.dataset.combo)){
+    e.preventDefault();e.target.click();
+  }
+});
+function exportPlan(){
+  const md=`# 幕析 MUXI · UI 改善方案\n\n生成：${new Date().toLocaleString('zh-CN')}\n依据：当前产品实况与代码实测，不引用任何规格文档。\n\n## 一、诊断（${DIAG.length} 条）\n\n`+
+    DIAG.map(d=>`### [${{hi:'严重',md:'中等',lo:'轻微'}[d.sev]}] ${d.t}\n\n- 范围：${d.area}\n- 证据：\`${d.ev}\`\n\n${d.p}\n\n**修法**：${d.fix}\n`).join('\n---\n\n')+
+    `\n\n## 二、落地清单（${PLAN.length} 项）\n\n`+
+    PLAN.map((p,i)=>`${i+1}. **${p.t}** — ${p.d}\n   - 优先级：${{hi:'优先',md:'其次',lo:'打磨'}[p.lv]} · 范围：${p.area} · 预估：${p.eff} · 收益：${p.imp} · 状态：${A.fixed[p.id]?'已完成':'待处理'}`).join('\n')+
+    `\n\n## 三、字号修正\n\n| 用途 | 现在 | 应该用 | 目标 |\n|---|---|---|---|\n`+
+    TYPE_FIX.map(([u,c,r,f,t])=>`| ${u} | \`${c}\`（${r}） | \`${f}\` | ${t} |`).join('\n')+
+    `\n\n## 四、配色修正（实测通过 AA）\n\n\`\`\`json\n`+
+    (()=>{const P=pal();const save={...T};Object.assign(T,TFIX);const Q=pal();Object.assign(T,save);
+      return Object.entries(Q).map(([k,v])=>`  "${k}": "${hx(v)}"`).join(',\n')})()+
+    `\n\`\`\`\n`;
+  const b=new Blob([md],{type:'text/markdown;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='MUXI-UI改善方案.md';a.click();URL.revokeObjectURL(a.href);
+  toast('已导出完整方案（诊断 + 清单 + 字号 + 配色）');
+}
+
+/* ═══════════ BOOT ═══════════ */
+renderNav();setView('overview');
+</script>
+</body>
+</html>
