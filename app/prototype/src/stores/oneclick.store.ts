@@ -50,8 +50,6 @@ interface OneclickProjectState {
   estimateBusy: boolean;
   /** 右栏参数改动缓存:未落盘,仅喂给 comboEstimate({overrides});显式保存后清空 */
   paramOverrides: Record<string, unknown>;
-  /** AI 识别配置模态开关(阶段 2 右栏入口) */
-  aiModalOpen: boolean;
   /** 阶段 3 勾选的预估组合序号(combo.no) */
   selection: number[];
   /** 作品名称模板(可含命名 token;空白时组件回落工程名) */
@@ -132,7 +130,6 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   estimate: null,
   estimateBusy: false,
   paramOverrides: {},
-  aiModalOpen: false,
   selection: [],
   exportName: '',
   nameDedupe: true,
@@ -198,7 +195,6 @@ export interface OneclickStoreState extends OneclickProjectState {
   setEstimateBusy: (estimateBusy: boolean) => void;
   /** 右栏参数改动缓存整体替换(未落盘,仅喂实时预估) */
   setParamOverrides: (paramOverrides: Record<string, unknown>) => void;
-  setAiModalOpen: (aiModalOpen: boolean) => void;
   /** 阶段 3 勾选集整体写入(combo.no) */
   setSelection: (selection: number[]) => void;
   /** W3.2 变体工厂:以所选(或第一条)组合为基底,钩子点×3开头×2结尾批量生成变体并入导出队列 */
@@ -267,7 +263,6 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
   setEstimate: (estimate) => set({ estimate }),
   setEstimateBusy: (estimateBusy) => set({ estimateBusy }),
   setParamOverrides: (paramOverrides) => set({ paramOverrides }),
-  setAiModalOpen: (aiModalOpen) => set({ aiModalOpen }),
   setSelection: (selection) => set({ selection }),
   addVariants: () => {
     const state = get();

@@ -112,13 +112,13 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     ids.forEach((id) => cancel(id));
   };
 
-  /** 一键重试：与旧版单任务重试同一语义(分析回 stage1 触发闭环；产线回 stage3 重生成) */
+  /** 一键重试：v5 五步语义(识别回②触发闭环；产线回⑤重新生成) */
   const retryRow = async (kind: TaskRowInput['kind']) => {
     if (kind === 'analysis') {
-      useOneclickStore.getState().setStage(1);
+      useOneclickStore.getState().setStage(2);
       window.setTimeout(() => window.dispatchEvent(new Event('muxi:analyze')), 50);
     } else {
-      useOneclickStore.getState().setStage(3);
+      useOneclickStore.getState().setStage(5);
     }
     onClose();
   };

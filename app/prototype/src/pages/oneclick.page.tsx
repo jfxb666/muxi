@@ -26,6 +26,9 @@ import { ComposePreview } from '../components/oneclick/compose-preview';
 import { ExportPanel } from '../components/oneclick/export-panel';
 import { GenerateBar } from '../components/oneclick/generate-bar';
 import { PointDetail } from '../components/oneclick/point-detail';
+import { RecognizeStep } from '../components/oneclick/recognize-step';
+import { EmptyState } from '../components/ui/empty-state';
+import { SectionCard, HintLine } from '../components/settings/help';
 import { useOneclickStore } from '../stores/oneclick.store';
 import { desktop } from '../desktop/bridge';
 
@@ -90,7 +93,7 @@ export default function OneclickPage() {
         },
         {
           inputFocused,
-          modalOpen: s.helpOpen || s.aiModalOpen || settingsOpen,
+          modalOpen: s.helpOpen || settingsOpen,
           stage: s.stage,
           stageUnlocked: s.materialDir !== '',
           generating: s.analyzing || s.runPhase === 'running',
@@ -101,7 +104,6 @@ export default function OneclickPage() {
         event.preventDefault();
         event.stopPropagation();
         if (s.helpOpen) useOneclickStore.getState().setHelpOpen(false);
-        else if (s.aiModalOpen) useOneclickStore.getState().setAiModalOpen(false);
         else setSettingsOpen(false);
         return;
       }
@@ -160,23 +162,29 @@ export default function OneclickPage() {
         <div className="workspace-shell">
           <main className="workspace-main flex min-w-0 flex-col gap-base">
             {stage === 1 ? <StageImport /> : null}
-            {stage === 2 ? <StageMark /> : null}
-            {stage === 3 ? <StageCompose /> : null}
+            {stage === 2 ? <RecognizeStep /> : null}
+            {stage === 3 ? <StageMark /> : null}
+            {stage === 4 ? <StageCompose /> : null}
+            {stage === 5 ? <StageExport /> : null}
           </main>
-          <aside aria-label="当前阶段操作" className="workspace-inspector">
+          <aside aria-label="当前步骤操作" className="workspace-inspector">
             <div className="workspace-inspector-body flex flex-col gap-base">
-              {stage === 1 ? <ParamPanel /> : null}
-              {stage === 2 ? (
+              {stage === 1 ? <ImportSummaryAside /> : null}
+              {stage === 2 ? <RecognizeAside /> : null}
+              {stage === 3 ? (
                 <>
                   <PointDetail />
                   <MarkerQualityPanel />
                 </>
               ) : null}
-              {stage === 3 ? <ExportPanel /> : null}
+              {stage === 4 ? <ParamPanel /> : null}
+              {stage === 5 ? <ExportSummaryAside /> : null}
             </div>
             {stage === 1 ? <StageImportFooter /> : null}
-            {stage === 2 ? <StageMarkFooter /> : null}
-            {stage === 3 ? <GenerateBar /> : null}
+            {stage === 2 ? <RecognizeFooter /> : null}
+            {stage === 3 ? <StageMarkFooter /> : null}
+            {stage === 4 ? <StageComposeFooter /> : null}
+            {stage === 5 ? <GenerateBar /> : null}
           </aside>
         </div>
       </main>
@@ -234,7 +242,7 @@ export default function OneclickPage() {
               ))}
             </ul>
             <p className="mt-snug text-micro text-text-muted">
-              输入框聚焦时快捷键不生效;Esc 依次关闭:帮助 → 识别弹窗 → 设置。
+              输入框聚焦时快捷键不生效;Esc 依次关闭:帮助 → 设置。
             </p>
           </div>
         </div>
@@ -243,100 +251,243 @@ export default function OneclickPage() {
   );
 }
 
-/** 阶段 1 主区:素材导入 + 分集网格(分析按钮随 MaterialGrid 内聚,不再三处入口) */
+/** 步骤 1 主区:素材导入 + 分集网格(导入与增删查内聚) */
 function StageImport() {
   return <MaterialGrid />;
 }
 
-/** 阶段 2 主区:视频播放器 + 时间轴打点轨(点详情移到右栏控制台) */
+/** 步骤 3 主区:视频播放器 + 时间轴打点轨(点详情移到右栏控制台) */
 function StageMark() {
   return <MarkerTimeline showPointDetail={false} />;
 }
 
-/** 阶段 1 吸底主操作:分析中给进度 + 取消;完成给「去打点」(W7.1 主出口);
- *  未完成给开始分析(含未导入禁用态;全部已分析时按钮改为「去打点」直达下一阶段) */
-function StageImportFooter() {
-  const setStage = useOneclickStore((s) => s.setStage);
+/** 步骤 1 右栏:工程信息摘要 + 识别预期(参数归位:组合策略在④,此处不出现) */
+function ImportSummaryAside() {
+  const projectName = useOneclickStore((s) => s.projectName);
   const materialDir = useOneclickStore((s) => s.materialDir);
   const tags = useOneclickStore((s) => s.tags);
-  const analyzing = useOneclickStore((s) => s.analyzing);
-  const analyzeProgress = useOneclickStore((s) => s.analyzeProgress);
   const episodes = tags?.episodes ?? [];
-  const analyzedCount = episodes.filter((e) => e.pointCount > 0).length;
-  // 全部分集都有 AI 点 = 分析闭环完成,主按钮让位给「去打点」(不再悬一个无意义的「开始分析」)
-  const analysisComplete = !analyzing && materialDir !== '' && episodes.length > 0 && analyzedCount === episodes.length;
-  const analyzeLabel = (() => {
-    if (!analyzing) return '开始分析';
-    const total = analyzeProgress?.total ?? 0;
-    const current = analyzeProgress?.current ?? 0;
-    // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说分析中
-    return total > 0 ? `分析中 · 第 ${Math.max(current, 1)}/${total} 批` : '分析中…';
-  })();
-  /** 取消进行中的分析:台词预处理与 AI 识别都可能占着「分析中」,两个取消都发,主进程各自兜底 */
-  const cancelAnalyze = () => {
-    void desktop?.analysisCancel?.();
-    void desktop?.aiAnalyzeCancel?.();
-  };
   return (
-    <div className="flex flex-col gap-tight">
-      {analyzing ? (
+    <>
+      <SectionCard title="工程信息" desc="工程级规则(剧名/画布/模板)在设置抽屉维护。">
+        <ul className="flex flex-col gap-micro text-caption text-text-secondary">
+          <li className="flex items-center justify-between gap-snug">
+            <span>剧名</span>
+            <span className="max-w-[20ch] truncate text-text-primary" title={projectName}>
+              {projectName || '—'}
+            </span>
+          </li>
+          <li className="flex items-center justify-between gap-snug">
+            <span>分集</span>
+            <span className="u-num text-text-primary">{episodes.length > 0 ? `${episodes.length} 集` : '—'}</span>
+          </li>
+          <li className="flex flex-col gap-micro">
+            <span>素材目录</span>
+            <span className="break-all font-mono text-micro text-text-muted" title={materialDir}>
+              {materialDir || '—'}
+            </span>
+          </li>
+        </ul>
         <button
           type="button"
-          data-testid="analyze-cancel-footer"
-          onClick={cancelAnalyze}
-          className="w-full rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-status-error hover:text-status-error"
+          className="ui-btn ui-btn--secondary mt-tight w-full"
+          onClick={() => window.dispatchEvent(new Event('muxi:open-settings'))}
         >
-          取消分析
+          工程设置
         </button>
-      ) : analysisComplete ? (
-        <button
-          type="button"
-          data-testid="goto-mark-footer"
-          onClick={() => setStage(2)}
-          className="ui-btn ui-btn--primary w-full"
-        >
-          去打点 · 进入剪辑 →
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
-          disabled={!materialDir}
-          title={materialDir ? '' : '先在项目库或导入条选择素材目录'}
-          className="ui-btn ui-btn--primary w-full"
-        >
-          {analyzeLabel}
-        </button>
-      )}
-    </div>
+      </SectionCard>
+      <SectionCard title="识别预期" desc="下一步做什么、会得到什么。">
+        <HintLine>
+          进入「AI 识别」后,按整季识别高光点/钩子点并生成旁白;已识别的分集自动跳过,不重复处理。
+        </HintLine>
+      </SectionCard>
+    </>
   );
 }
 
-/** 阶段 2 吸底主操作:有点才能去成片 */
-function StageMarkFooter() {
+/** 步骤 2 右栏:本地识别信息卡(无调用费用的口径照实说,不造数据) */
+function RecognizeAside() {
+  const analyzeResult = useOneclickStore((s) => s.analyzeResult);
+  const cached = analyzeResult?.batchesCached ?? 0;
+  return (
+    <SectionCard title="本地识别" desc="识别在本机/自有 Key 上完成。">
+      <ul className="flex flex-col gap-micro text-caption text-text-secondary">
+        <li>命中缓存的批次 0 次调用;未命中批次每批 1 次模型调用(自有 Key 额度)。</li>
+        <li>本地规则模式 0 次调用、0 消耗。</li>
+        {analyzeResult?.ok ? (
+          <li className="u-num text-text-primary">
+            上次识别:缓存复用 {cached} 批{analyzeResult.used ? ` + 模型调用 ${analyzeResult.batchesCalled ?? 0} 次` : '(本地规则)'}
+          </li>
+        ) : null}
+      </ul>
+    </SectionCard>
+  );
+}
+
+/** 步骤 5 右栏:导出摘要卡(确认前最后看一眼) */
+function ExportSummaryAside() {
+  const estimate = useOneclickStore((s) => s.estimate);
+  const selection = useOneclickStore((s) => s.selection);
+  const exportName = useOneclickStore((s) => s.exportName);
+  const projectName = useOneclickStore((s) => s.projectName);
+  const total = estimate?.combos.length ?? 0;
+  return (
+    <SectionCard title="导出摘要" desc="确认前最后看一眼。">
+      <ul className="flex flex-col gap-micro text-caption text-text-secondary">
+        <li className="flex items-center justify-between gap-snug">
+          <span>组合</span>
+          <span className="u-num text-text-primary">
+            共 {total} 条{selection.length > 0 ? ` · 已选 ${selection.length} 条` : ''}
+          </span>
+        </li>
+        <li className="flex items-center justify-between gap-snug">
+          <span>命名预览</span>
+          <span className="max-w-[20ch] truncate text-text-primary" title={exportName || projectName}>
+            {exportName || projectName || '—'}
+          </span>
+        </li>
+      </ul>
+      <HintLine tone={selection.length > 0 ? 'ok' : 'warn'}>
+        {selection.length > 0 ? '已选组合将进入导出队列。' : '尚未勾选组合:回组合预览勾选后再来导出。'}
+      </HintLine>
+    </SectionCard>
+  );
+}
+
+/** 步骤 1 吸底主操作:进入②识别(未导入禁用+原因);识别进行中给「查看识别进度」直达② */
+function StageImportFooter() {
   const setStage = useOneclickStore((s) => s.setStage);
-  const points = useOneclickStore((s) => s.points);
-  // 门禁看全工程点数:成片组合跨集取点,只看当前集会误锁(其他集有点也进不去)
-  const totalPoints = points.length;
+  const materialDir = useOneclickStore((s) => s.materialDir);
+  const analyzing = useOneclickStore((s) => s.analyzing);
+  if (analyzing) {
+    return (
+      <button
+        type="button"
+        data-testid="analyze-progress-footer"
+        onClick={() => setStage(2)}
+        className="ui-btn ui-btn--primary w-full"
+      >
+        识别进行中 · 查看进度 →
+      </button>
+    );
+  }
   return (
     <button
       type="button"
-      onClick={() => setStage(3)}
-      disabled={totalPoints === 0}
+      data-testid="goto-recognize-footer"
+      onClick={() => setStage(2)}
+      disabled={!materialDir}
+      title={materialDir ? '' : '请先导入素材'}
       className="ui-btn ui-btn--primary w-full"
-      title={totalPoints === 0 ? '至少保留 1 个标记点才能去成片' : ''}
     >
-      用这版打点去成片
+      开始 AI 识别 →
     </button>
   );
 }
 
-/** 阶段 3 主区:真实预览(紧凑行)+ 组合表 */
+/** 步骤 2 吸底主操作:开始识别(复用 muxi:analyze 统一入口);演示集/识别中按态切换 */
+function RecognizeFooter() {
+  const demoId = useOneclickStore((s) => s.demoId);
+  const materialDir = useOneclickStore((s) => s.materialDir);
+  const setStage = useOneclickStore((s) => s.setStage);
+  if (demoId) {
+    return (
+      <button type="button" onClick={() => setStage(3)} className="ui-btn ui-btn--primary w-full">
+        去高光预览(演示) →
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="start-recognize-footer"
+      onClick={() => window.dispatchEvent(new Event('muxi:analyze'))}
+      disabled={!materialDir}
+      title={materialDir ? '' : '请先在步骤 1 导入素材'}
+      className="ui-btn ui-btn--primary w-full"
+    >
+      开始识别
+    </button>
+  );
+}
+
+/** 步骤 3 吸底主操作:有点才能去组合(门禁看全工程点数,组合跨集取点) */
+function StageMarkFooter() {
+  const setStage = useOneclickStore((s) => s.setStage);
+  const points = useOneclickStore((s) => s.points);
+  const totalPoints = points.length;
+  return (
+    <button
+      type="button"
+      onClick={() => setStage(4)}
+      disabled={totalPoints === 0}
+      className="ui-btn ui-btn--primary w-full"
+      title={totalPoints === 0 ? '至少保留 1 个标记点才能去组合' : ''}
+    >
+      用这版打点去组合
+    </button>
+  );
+}
+
+/** 步骤 4 吸底主操作:有组合结果才能去导出 */
+function StageComposeFooter() {
+  const setStage = useOneclickStore((s) => s.setStage);
+  const estimate = useOneclickStore((s) => s.estimate);
+  const comboCount = estimate?.combos.length ?? 0;
+  return (
+    <button
+      type="button"
+      onClick={() => setStage(5)}
+      disabled={comboCount === 0}
+      className="ui-btn ui-btn--primary w-full"
+      title={comboCount === 0 ? '暂无组合结果:先回到高光预览打点,或调整策略生成组合' : ''}
+    >
+      去导出 →
+    </button>
+  );
+}
+
+/** 步骤 4 主区:真实预览(紧凑行)+ 组合表;无点时空态回③(§4.1 门禁矩阵) */
 function StageCompose() {
+  const points = useOneclickStore((s) => s.points);
+  const setStage = useOneclickStore((s) => s.setStage);
+  if (points.length === 0) {
+    return (
+      <EmptyState
+        title="还没有打点"
+        description="组合由高光点与钩子点推导而来:先回高光预览打点,或运行 AI 识别生成候选点。"
+        action={
+          <button type="button" className="ui-btn ui-btn--secondary" onClick={() => setStage(3)}>
+            回高光预览
+          </button>
+        }
+      />
+    );
+  }
   return (
     <>
       <ComposePreview />
       <ComposeGrid />
     </>
   );
+}
+
+/** 步骤 5 主区:导出设置(手风琴);无组合结果时空态回④ */
+function StageExport() {
+  const estimate = useOneclickStore((s) => s.estimate);
+  const setStage = useOneclickStore((s) => s.setStage);
+  if ((estimate?.combos.length ?? 0) === 0) {
+    return (
+      <EmptyState
+        title="还没有组合结果"
+        description="导出队列由组合结果勾选而来:回组合预览确认策略与勾选,再来导出。"
+        action={
+          <button type="button" className="ui-btn ui-btn--secondary" onClick={() => setStage(4)}>
+            回组合预览
+          </button>
+        }
+      />
+    );
+  }
+  return <ExportPanel />;
 }

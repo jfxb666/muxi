@@ -1,7 +1,7 @@
 /**
- * oneclick 左栏素材区(Task 3):导入三通道(拖拽 / 选夹 / 粘贴路径)+ 演示集选剧
- * + 分集网格(material-tags 聚合;演示集走渲染态数据,真实路径指向示例项目素材)
- * + 增量分析按钮(三态提示,文案照 ui-upgrade-plan §5 原文)。
+ * 步骤①素材区(v5):导入三通道(拖拽 / 选夹 / 粘贴路径)+ 演示集选剧
+ * + 分集网格(material-tags 聚合;演示集走渲染态数据,真实路径指向示例项目素材)。
+ * v5 归位:AI 识别改在②页发起(共享 utils/oneclick-analyze),本页只看进度与产物计数。
  */
 import { FolderOpen } from 'lucide-react';
 import React, { useCallback } from 'react';
@@ -10,12 +10,10 @@ import {
   demoMaterialDir,
   DEMO_DATASETS,
   gridRowsFromTags,
-  type AiAnalyzeBatches,
   type DemoDataset,
 } from '../../utils/oneclick-material';
 import { desktop, type DesktopAppInfo } from '../../desktop/bridge';
 import { useOneclickStore } from '../../stores/oneclick.store';
-import { useTaskStore } from '../../stores/task.store';
 import { pushToast } from '../ui/toast';
 import { PipelineProgress } from '../ui/pipeline-progress';
 
@@ -169,54 +167,13 @@ export function MaterialGrid() {
     useOneclickStore.getState().applyDemo(demo, dir);
   };
 
-  const runAnalyze = async () => {
-    const s = useOneclickStore.getState();
-    if (!desktop?.aiAnalyze || s.analyzing || !s.materialDir || s.demoId) return;
-    s.setAnalyzing(true);
-    s.setAnalyzeProgress({ current: 0, total: 0, percent: 0 });
-    try {
-      // 首启闭环:缺台词表时先跑素材分析(探测→OCR→合并 subs_abs.tsv),再跑 AI 高光识别
-      if (desktop.analysisRun && needsSubtitles) {
-        // 任务标签记剧名：项目库行按 label===工程标题 判定「分析中/查看队列」(W1.3)
-        const taskId = useTaskStore.getState().start('analysis', s.projectName || '素材分析');
-        const analysis = await desktop.analysisRun();
-        if (!analysis.ok) {
-          const cancelled = /取消|cancel/i.test(analysis.reason || '');
-          useTaskStore.getState().finish('analysis', cancelled ? 'cancelled' : 'failed', analysis.reason);
-          if (!cancelled) pushToast(analysis.reason || '素材分析失败', 'error');
-          return;
-        }
-        useTaskStore.getState().finish('analysis', 'done');
-        void taskId;
-      }
-      const result = (await desktop.aiAnalyze()) as AiAnalyzeBatches;
-      useOneclickStore.getState().setAnalyzeResult(result);
-      if (!result.ok) return;
-      // 分析完成后刷新网格,新增点数与「已分析」状态即时可见
-      const refreshed = await desktop.materialTags();
-      useOneclickStore.getState().setTags(refreshed);
-    } catch (error) {
-      pushToast(`分析失败:${String((error as Error)?.message || error)}`, 'error');
-    } finally {
-      useOneclickStore.getState().setAnalyzing(false);
-      useOneclickStore.getState().setAnalyzeProgress(null);
-    }
-  };
+  // v5:识别发起统一在②页(RecognizeStep 监听 muxi:analyze);本页只展示进度与结果提示
 
-  // 右栏吸底主按钮通过全局事件触发同一套分析闭环，避免两处实现分叉
-  React.useEffect(() => {
-    const handler = () => {
-      void runAnalyze();
-    };
-    window.addEventListener('muxi:analyze', handler);
-    return () => window.removeEventListener('muxi:analyze', handler);
-  });
-
-  // W6.2:打开分集卡回调稳定化(行组件 memo 后滚动/分析态刷新只重渲染受影响卡片)
+  // W6.2:打开分集卡回调稳定化(行组件 memo 后滚动/识别态刷新只重渲染受影响卡片)
   const openEpisode = useCallback((episode: number) => {
     const s = useOneclickStore.getState();
     s.setActiveEpisode(episode);
-    s.setStage(2);
+    s.setStage(3);
   }, []);
 
   // W6.2:行数据 useMemo( tags 引用不变时跳过重算)
@@ -235,12 +192,12 @@ export function MaterialGrid() {
     if (analyzing) {
       const total = analyzeProgress?.total ?? 0;
       const current = analyzeProgress?.current ?? 0;
-      // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说分析中
-      return total > 0 ? `分析中 · 第 ${Math.max(current, 1)}/${total} 批` : '分析中…';
+      // 总批数已知时带「第 N/M 批」；未知(起跑第一秒)只说识别中
+      return total > 0 ? `识别中 · 第 ${Math.max(current, 1)}/${total} 批` : '识别中…';
     }
     const cached = analyzeResult?.batchesCached ?? 0;
     const total = analyzeResult?.batchesTotal ?? 0;
-    if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `分析剩余 ${total - cached} 批`;
+    if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `识别剩余 ${total - cached} 批`;
     return '开始 AI 分析';
   })();
 
@@ -251,7 +208,7 @@ export function MaterialGrid() {
         data-testid="material-empty"
       >
         <div className="flex items-center justify-between gap-snug">
-          <h2 className="text-h3 font-semibold text-text-primary">第一步 · 导入素材</h2>
+          <h2 className="text-h3 font-semibold text-text-primary">① 素材导入</h2>
           <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro font-medium text-text-secondary">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-text-muted" />
             待导入
@@ -344,7 +301,7 @@ export function MaterialGrid() {
       data-testid="material-loaded"
     >
       <div className="flex items-center justify-between gap-snug">
-        <h2 className="text-h3 font-semibold text-text-primary">第一步 · 导入素材</h2>
+        <h2 className="text-h3 font-semibold text-text-primary">① 素材导入</h2>
         <span className="text-micro text-text-muted">已导入</span>
       </div>
       <div className="flex flex-col gap-micro">
@@ -362,7 +319,7 @@ export function MaterialGrid() {
               onClick={() => useOneclickStore.getState().setStage(2)}
               className="inline-flex items-center gap-micro self-start rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-micro text-caption font-medium text-brand-primary u-t-hover hover:bg-brand-primary/20"
             >
-              去第 2 步「识别与打点」生成台词表 →
+              去②「AI 识别」生成台词表 →
             </button>
           ) : null}
         </div>
@@ -370,12 +327,12 @@ export function MaterialGrid() {
         <>
           <div className="flex items-center justify-between gap-snug">
             <p className="text-caption text-text-secondary">
-              已分析 <b className="u-num text-text-primary">{analyzedCount}</b>/{rows.length} 集
+              已识别 <b className="u-num text-text-primary">{analyzedCount}</b>/{rows.length} 集
             </p>
             {analyzedCount < rows.length ? (
-              <span className="text-micro text-text-muted">剩余 {rows.length - analyzedCount} 集待分析(F2 增量)</span>
+              <span className="text-micro text-text-muted">剩余 {rows.length - analyzedCount} 集待识别(增量,不重复处理)</span>
             ) : (
-              <span className="text-micro font-medium text-status-success">全部集已分析</span>
+              <span className="text-micro font-medium text-status-success">全部集已识别</span>
             )}
           </div>
           {/* W7.1「去剪辑」网格横幅:分析闭环完成后,下一步动作直接给入口,不再只靠卡片暗示 */}
@@ -385,15 +342,15 @@ export function MaterialGrid() {
               className="flex items-center justify-between gap-snug rounded-md border border-brand-primary/40 bg-brand-primary/10 px-snug py-tight"
             >
               <p className="text-caption text-text-secondary">
-                分析完成,共识别 <b className="u-num text-text-primary">{rows.reduce((sum, r) => sum + r.pointCount, 0)}</b> 个打点
+                识别完成,共 <b className="u-num text-text-primary">{rows.reduce((sum, r) => sum + r.pointCount, 0)}</b> 个打点
               </p>
               <button
                 type="button"
                 data-testid="goto-mark-banner-btn"
-                onClick={() => useOneclickStore.getState().setStage(2)}
+                onClick={() => useOneclickStore.getState().setStage(3)}
                 className="ui-btn ui-btn--primary shrink-0"
               >
-                去打点 · 进入剪辑 →
+                去高光预览 →
               </button>
             </div>
           ) : null}
@@ -402,12 +359,12 @@ export function MaterialGrid() {
               <EpisodeCard key={row.episode} row={row} onOpen={openEpisode} />
             ))}
           </div>
-          <p className="text-micro text-text-muted">点卡片进入该集打点；徽章计数 = 已识别的高光 / 钩子数量</p>
+          <p className="text-micro text-text-muted">点卡片进入该集高光预览;徽章计数 = 已识别的高光 / 钩子数量</p>
         </>
       )}
       {isDemo ? (
         <p className="rounded-md bg-surface-base px-snug py-tight text-caption text-text-muted">
-          演示数据,不参与预估与分析
+          演示数据,不参与预估与识别
         </p>
       ) : (
         <div className="flex flex-col gap-tight">
@@ -422,7 +379,7 @@ export function MaterialGrid() {
           ) : null}
           {needsSubtitles ? (
             <p className="text-caption text-text-secondary">
-              {hint || analyzeResult?.reason} 台词表由第 2 步 AI 理解自动生成——
+              {hint || analyzeResult?.reason} 台词表由②「AI 识别」自动生成——
               <button
                 type="button"
                 onClick={() => useOneclickStore.getState().setStage(2)}
@@ -453,7 +410,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`进入第 ${row.episode} 集打点`}
+      aria-label={`进入第 ${row.episode} 集高光预览`}
       onClick={() => onOpen(row.episode)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {

@@ -13,7 +13,6 @@ import { createEstimateGate, debouncedEstimate, filterOverrides, maxModeDisables
 import { PARAM_TIER_LABEL, TIERED_PARAM_GROUPS, defaultOpenGroups, type TieredParamGroup } from '../../utils/param-tiers';
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig, type ProjectConfigApi } from '../settings/project-config';
-import { AiConfigModal } from './ai-config-modal';
 import { StylePresetCards } from './style-preset-cards';
 import { EstimateBar } from './estimate-bar';
 import { StructurePanel } from './structure-panel';
@@ -76,7 +75,6 @@ export function ParamPanel() {
   const estimate = useOneclickStore((s) => s.estimate);
   const setEstimate = useOneclickStore((s) => s.setEstimate);
   const setEstimateBusy = useOneclickStore((s) => s.setEstimateBusy);
-  const setAiModalOpen = useOneclickStore((s) => s.setAiModalOpen);
   const materialDir = useOneclickStore((s) => s.materialDir);
   // W3.3 E5 规则分组手风琴:只展开新手 3 组,进阶/专家折叠,收起时显示项数
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(defaultOpenGroups);
@@ -158,9 +156,6 @@ export function ParamPanel() {
           保存全部修改({overriddenKeys.length})
         </button>
       ) : null}
-      <button type="button" className="ui-btn ui-btn--secondary" onClick={() => setAiModalOpen(true)}>
-        AI 识别配置
-      </button>
     </div>
   );
 
@@ -270,8 +265,6 @@ export function ParamPanel() {
           })}
         </ul>
       </SectionCard>
-
-      <AiConfigModal api={api} />
     </>
   );
 }
