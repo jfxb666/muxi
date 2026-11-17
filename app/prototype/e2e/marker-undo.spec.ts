@@ -5,15 +5,18 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 
-/** 打开桌面壳并进入剧一阶段 2 打点(种子 3 个点都在第 1 集) */
+/** 打开桌面壳并进入剧一步骤 3 高光(种子 3 个点都在第 1 集) */
 const openMarkerStage = async (page: Page) => {
   await page.goto('/desktop.html');
   // Splash 播完 + 项目库列表渲染
   await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
   await page.locator('[data-testid="project-row"]').first().getByRole('button').nth(1).click();
+  // 行动按钮「识别」直达②;回步骤 1 素材网格再进分集卡
+  await expect(page.getByTestId('recognize-step')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('workflow-stepsbar').getByRole('button', { name: '素材' }).click();
   await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
-  // 分集卡 → 阶段 2 打点
-  await page.getByRole('button', { name: '进入第 1 集打点' }).click();
+  // 分集卡 → 步骤 3 高光
+  await page.getByRole('button', { name: '进入第 1 集高光预览' }).click();
   await expect(page.getByTestId('marker-timeline')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('marker-track')).toBeVisible();
 };

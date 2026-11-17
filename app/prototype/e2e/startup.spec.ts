@@ -50,11 +50,11 @@ test.describe('启动 · 项目库', () => {
     await expect(factory).toBeDisabled();
   });
 
-  test('项目行有四节点迷你进度与「分析」行动按钮', async ({ page }) => {
+  test('项目行有五节点迷你进度与「识别」行动按钮', async ({ page }) => {
     await page.goto('/desktop.html');
     const firstRow = page.getByTestId('project-row').first();
     await expect(firstRow).toBeVisible({ timeout: 20_000 });
     await expect(firstRow.getByTestId('project-mini-pipeline')).toBeVisible();
-    await expect(firstRow.getByTestId('project-action-analyze')).toContainText('分析');
+    await expect(firstRow.getByTestId('project-action-analyze')).toContainText('识别');
   });
 });

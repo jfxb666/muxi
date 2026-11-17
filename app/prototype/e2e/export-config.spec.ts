@@ -1,21 +1,26 @@
 /**
  * W6.1 E2E · 关键路径 4:导出配置(桌面壳单文档内驱动)。
- * 打开剧一 → 阶段 3 成片 → 导出方式/黄金3秒/作品名命名 token →
+ * 打开剧一 → 步骤 5 导出(经步骤 4 组合) → 导出方式/黄金3秒/作品名命名 token →
  * 命名预览与梯队摘要按选择实时变化,勾选后可一键生成。
  */
 import { test, expect, type Page } from '@playwright/test';
 
-/** 打开桌面壳并进入剧一阶段 3 成片(导出面板常驻右栏) */
+/** 打开桌面壳并进入剧一步骤 5 导出(经步骤 4 组合的「去导出」门禁) */
 const openExportStage = async (page: Page) => {
   await page.goto('/desktop.html');
   await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
   await page.locator('[data-testid="project-row"]').first().getByRole('button').nth(1).click();
+  // 行动按钮「识别」直达②;回步骤 1 素材网格
+  await expect(page.getByTestId('recognize-step')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('workflow-stepsbar').getByRole('button', { name: '素材' }).click();
   await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: '进入第 1 集打点' }).click();
-  // 有打点后页脚按钮 → 阶段 3 成片
-  const toCompose = page.getByRole('button', { name: '用这版打点去成片' });
+  await page.getByRole('button', { name: '进入第 1 集高光预览' }).click();
+  // 有打点后页脚按钮 → 步骤 4 组合 → 「去导出」→ 步骤 5
+  const toCompose = page.getByRole('button', { name: '用这版打点去组合' });
   await expect(toCompose).toBeEnabled({ timeout: 15_000 });
   await toCompose.click();
+  await expect(page.getByTestId('compose-grid')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '去导出' }).click();
   await expect(page.getByTestId('export-panel')).toBeVisible({ timeout: 15_000 });
 };
 
@@ -66,11 +71,24 @@ test.describe('导出配置', () => {
   });
 
   test('梯队摘要与生成条就绪(勾选后可生成)', async ({ page }) => {
-    await openExportStage(page);
+    // v5:全选在步骤④组合页完成,「去导出」进⑤后再断言摘要与生成条
+    await page.goto('/desktop.html');
+    await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
+    await page.locator('[data-testid="project-row"]').first().getByRole('button').nth(1).click();
+    await expect(page.getByTestId('recognize-step')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('workflow-stepsbar').getByRole('button', { name: '素材' }).click();
+    await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: '进入第 1 集高光预览' }).click();
+    const toCompose = page.getByRole('button', { name: '用这版打点去组合' });
+    await expect(toCompose).toBeEnabled({ timeout: 15_000 });
+    await toCompose.click();
+    await expect(page.getByTestId('compose-grid')).toBeVisible({ timeout: 15_000 });
 
     // 全选 3 条组合 → 梯队徽章计数出现(摘要收纳进「合成摘要」折叠组,展开后可见)
     await page.getByTestId('compose-select-all').check();
     await expect(page.getByTestId('compose-summary-surge')).toContainText('1');
+    await page.getByRole('button', { name: '去导出' }).click();
+    await expect(page.getByTestId('export-panel')).toBeVisible({ timeout: 15_000 });
     await page.locator('[data-testid="export-group-digest"] summary').click();
     await expect(page.getByTestId('export-tier-digest')).toBeVisible();
     await expect(page.getByTestId('batch-summary')).toContainText('3');

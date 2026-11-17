@@ -22,42 +22,43 @@ const newProjectByKeyboard = async (page: Page) => {
 test.describe('键盘走查 · 新建→打点→导出', () => {
   test('纯键盘新建工程进工作台', async ({ page }) => {
     await newProjectByKeyboard(page);
-    await expect(page.getByText('第一步 · 导入素材', { exact: false })).toBeVisible();
-    // 吸底「开始分析」键盘可达且可用
-    const analyze = page.getByRole('button', { name: '开始分析' });
+    await expect(page.getByText('① 素材导入', { exact: false })).toBeVisible();
+    // 吸底「开始 AI 识别」键盘可达且可用
+    const analyze = page.getByRole('button', { name: '开始 AI 识别' });
     await expect(analyze).toBeEnabled();
     await analyze.focus();
     await expect(analyze).toBeFocused();
   });
 
-  test('纯键盘完成 新建→分析→打点→成片→导出→生成', async ({ page }) => {
+  test('纯键盘完成 新建→识别→高光→组合→导出→生成', async ({ page }) => {
     await newProjectByKeyboard(page);
 
-    // 分析:Enter「开始分析」→ mock 桥秒回 → 分集网格出现
-    await page.getByRole('button', { name: '开始分析' }).focus();
+    // 识别:Enter「开始 AI 识别」进② → Enter「开始识别」→ mock 桥秒回,自动承接③
+    await page.getByRole('button', { name: '开始 AI 识别' }).focus();
     await page.keyboard.press('Enter');
-    // W7 驾驶舱后「全部集已分析」在流程卡与素材网格各出现一次,限定素材网格内的徽章
-    await expect(page.getByTestId('material-loaded').getByText('全部集已分析', { exact: true })).toBeVisible({ timeout: 15_000 });
-
-    // 打点:分集卡是 role=button + tabIndex=0,键盘 Enter 进入第 1 集
-    const episodeCard = page.getByRole('button', { name: '进入第 1 集打点' });
-    await episodeCard.focus();
-    await expect(episodeCard).toBeFocused();
+    const startRecognize = page.getByTestId('start-recognize-footer');
+    await expect(startRecognize).toBeVisible({ timeout: 15_000 });
+    await startRecognize.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('marker-timeline')).toBeVisible({ timeout: 15_000 });
 
-    // 成片:吸底「用这版打点去成片」Enter(种子 3 点在库,按钮可用)
-    const toCompose = page.getByRole('button', { name: '用这版打点去成片' });
+    // 组合:吸底「用这版打点去组合」Enter(种子 3 点在库,按钮可用)
+    const toCompose = page.getByRole('button', { name: '用这版打点去组合' });
     await expect(toCompose).toBeEnabled();
     await toCompose.focus();
     await expect(toCompose).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('compose-grid')).toBeVisible({ timeout: 15_000 });
 
-    // 导出:组合表全选(Space 勾选 checkbox)→ 生成按钮 Enter → 结果卡
+    // 导出:组合表全选(Space 勾选)→ 「去导出」Enter 进⑤ → 生成按钮 Enter → 结果卡
     await page.getByTestId('compose-select-all').focus();
     await page.keyboard.press('Space');
     await expect(page.getByTestId('compose-batch-summary')).toContainText('3 条已选');
+    const toExport = page.getByRole('button', { name: '去导出' });
+    await expect(toExport).toBeEnabled();
+    await toExport.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('export-panel')).toBeVisible({ timeout: 15_000 });
     const start = page.getByTestId('generate-start');
     await expect(start).toBeEnabled();
     await start.focus();

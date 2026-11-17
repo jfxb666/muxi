@@ -148,10 +148,14 @@ const openProjectToWorkspace = async (
   // 只应用一次：先进工作台，再由页面按 store 状态渲染，避免外壳与页面各推一次来回跳阶段
   navigateTo('oneclick');
   store.loadProject(target.sourceDir, target.title);
-  // 旧持久值(1..3 三段)按语义映射到 v5 五步:{1→1, 2→3 高光, 3→4 组合}
+  // 显式 targetStage 已是五步语义,直接钳位;回落 registry 持久值时才做旧值映射
+  // (旧持久值 1..3 三段:1 素材 / 2 识别+打点→3 高光 / 3 成片+导出→4 组合)
   const LEGACY_MAP: Record<number, OneclickStage> = { 1: 1, 2: 3, 3: 4 };
-  const rawStage = Math.round(Number(targetStage ?? target.stage) || 1);
-  const stage = LEGACY_MAP[rawStage] ?? (Math.min(5, Math.max(1, rawStage)) as OneclickStage);
+  const clampStage = (n: number) => Math.min(5, Math.max(1, Math.round(Number(n)) || 1)) as OneclickStage;
+  const stage =
+    targetStage !== undefined
+      ? clampStage(targetStage)
+      : (LEGACY_MAP[Math.round(Number(target.stage) || 1)] ?? clampStage(target.stage));
   store.setStage(stage);
   return { ok: true };
 };

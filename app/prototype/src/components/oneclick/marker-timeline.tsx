@@ -481,7 +481,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
   if (!materialDir) {
     return (
       <div className="flex flex-col gap-snug">
-        <p className="text-caption text-text-muted">先在第一步导入素材,再进入打点。</p>
+        <p className="text-caption text-text-muted">先在①导入素材,再进入打点。</p>
       </div>
     );
   }
@@ -494,7 +494,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
       data-testid="marker-timeline-root"
     >
       <div className="flex items-center justify-between gap-snug">
-        <h2 className="text-h3 font-semibold text-text-primary">第二步 · 识别与打点</h2>
+        <h2 className="text-h3 font-semibold text-text-primary">③ 高光预览</h2>
         <span className="inline-flex items-center gap-micro rounded-full border border-brand-primary/30 bg-brand-primary/10 px-snug py-micro text-micro font-medium text-brand-primary">
           {episodePointCount} 个打点
         </span>

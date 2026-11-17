@@ -32,7 +32,7 @@ const seedCombos = () => {
   return combos;
 };
 
-/** 打开桌面壳 → 剧一 → 阶段 3 成片(组合表挂载) */
+/** 打开桌面壳 → 剧一 → 步骤 4 组合(组合表挂载) */
 const openComposeStage = async (page: Page) => {
   await page.goto('/desktop.html');
   await page.evaluate((rows) => {
@@ -40,9 +40,12 @@ const openComposeStage = async (page: Page) => {
   }, seedCombos());
   await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
   await page.locator('[data-testid="project-row"]').first().getByRole('button').nth(1).click();
+  // 行动按钮「识别」直达②;回步骤 1 素材网格
+  await expect(page.getByTestId('recognize-step')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('workflow-stepsbar').getByRole('button', { name: '素材' }).click();
   await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: '进入第 1 集打点' }).click();
-  const toCompose = page.getByRole('button', { name: '用这版打点去成片' });
+  await page.getByRole('button', { name: '进入第 1 集高光预览' }).click();
+  const toCompose = page.getByRole('button', { name: '用这版打点去组合' });
   await expect(toCompose).toBeEnabled({ timeout: 15_000 });
   await toCompose.click();
   await expect(page.getByTestId('compose-grid')).toBeVisible({ timeout: 15_000 });

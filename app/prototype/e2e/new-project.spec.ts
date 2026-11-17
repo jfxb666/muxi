@@ -1,7 +1,7 @@
 /**
  * W6.1 E2E · 关键路径 2:新建工程(桌面壳单文档内驱动)。
  * 项目库 → 新建项目 → mock 选目录 + projectCreate 落库 → 进入工作台,
- * 工程名/素材目录上屏,阶段 1 可见;回项目库能看到新工程行。
+ * 工程名/素材目录上屏,步骤 1 可见;回项目库能看到新工程行。
  */
 import { test, expect } from '@playwright/test';
 
@@ -16,10 +16,10 @@ test.describe('新建工程', () => {
     // mock materialTags 立即回 2 集 → 网格直接是已导入态。
     await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('material-loaded').getByText('新剧素材', { exact: true })).toBeVisible();
-    await expect(page.getByText('第一步 · 导入素材', { exact: false })).toBeVisible();
-    // W7 驾驶舱流程卡出现(工作台骨架),阶段 1 主按钮「开始分析」可用
+    await expect(page.getByText('① 素材导入', { exact: false })).toBeVisible();
+    // v5 吸顶步骤轨出现(工作台骨架),步骤 1 主按钮「开始 AI 识别」可用
     await expect(page.getByTestId('workflow-stepsbar')).toBeVisible();
-    await expect(page.getByRole('button', { name: '开始分析' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '开始 AI 识别' })).toBeEnabled();
   });
 
   test('新建后回项目库可见第 6 个工程行', async ({ page }) => {
