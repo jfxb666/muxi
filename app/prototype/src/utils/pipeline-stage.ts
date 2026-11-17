@@ -48,8 +48,8 @@ const failedKind = (tasks: PipelineStageInput['tasks'], kind: string): boolean =
 
 export function derivePipelineStages(
   input: PipelineStageInput,
-  /** 当前工作台阶段（1/2/3），用于把当前节点标成 active 行进态 */
-  targetStage?: 1 | 2 | 3,
+  /** 当前工作台阶段（1..5 五步），用于把当前节点标成 active 行进态 */
+  targetStage?: 1 | 2 | 3 | 4 | 5,
 ): PipelineNode[] {
   const {
     materialDir,
@@ -65,9 +65,9 @@ export function derivePipelineStages(
   const analysisFailed = failedKind(tasks, 'analysis');
   const pipelineFailed = failedKind(tasks, 'pipeline');
 
-  // 当前行进节点：阶段 1 在「分析」节点，阶段 2 在「打点」节点，阶段 3 在「成片」节点
+  // 当前行进节点（v5 五步）：1→素材 2→分析 3→打点 4→成片 5→导出
   const focusIndex =
-    targetStage === 1 ? 1 : targetStage === 2 ? 2 : targetStage === 3 ? 3 : -1;
+    targetStage === 1 ? 0 : targetStage === 2 ? 1 : targetStage === 3 ? 2 : targetStage === 4 ? 3 : targetStage === 5 ? 4 : -1;
 
   const mk = (
     key: PipelineNode['key'],
@@ -93,11 +93,11 @@ export function derivePipelineStages(
   let analyzeState: PipelineNodeState = 'blocked';
   if (analyzing) analyzeState = 'active';
   else if (hasTags(tags)) analyzeState = 'done';
-  const analyzeNode = mk('analyze', '分析', analyzeState, analysisFailed, imported && !analysisFailed);
+  const analyzeNode = mk('analyze', 'AI 识别', analyzeState, analysisFailed, imported && !analysisFailed);
 
   const markNode = mk(
     'mark',
-    '打点',
+    '高光',
     points.length > 0 ? 'done' : 'blocked',
     false,
     workbenchOpen,
@@ -106,7 +106,7 @@ export function derivePipelineStages(
   let composeState: PipelineNodeState = 'blocked';
   if (runPhase === 'done') composeState = 'done';
   else if (selection.length > 0) composeState = 'active';
-  const composeNode = mk('compose', '成片', composeState, pipelineFailed, workbenchOpen);
+  const composeNode = mk('compose', '组合', composeState, pipelineFailed, workbenchOpen);
 
   const nodes = [importNode, analyzeNode, markNode, composeNode];
 

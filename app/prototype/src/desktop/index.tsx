@@ -36,11 +36,21 @@ const PAGE_LABEL: Record<DesktopPageId, string> = {
   dashboard: '驾驶舱',
 };
 
-/** 旧页 → 工作台阶段（PRD 4.2 重定向） */
+/**
+ * 五步 stage 持久值兼容(v5):主进程 config 里存的是 1..3 三段值,
+ * 按语义映射到五步 {1→1 素材, 2→3 高光, 3→4 组合};越界值钳回 1..5。
+ */
+const LEGACY_PERSISTED_STAGE: Record<number, OneclickStage> = { 1: 1, 2: 3, 3: 4 };
+const normalizePersistedStage = (value: unknown): OneclickStage => {
+  const numeric = Math.round(Number(value) || 1);
+  return LEGACY_PERSISTED_STAGE[numeric] ?? (Math.min(5, Math.max(1, numeric)) as OneclickStage);
+};
+
+/** 旧页 → 工作台阶段（PRD 4.2 重定向，v5 五步语义） */
 const LEGACY_STAGE: Record<string, OneclickStage> = {
   import: 1,
-  understand: 2,
-  cut: 3,
+  understand: 3,
+  cut: 4,
 };
 
 const isDesktopPageId = (value: unknown): value is DesktopPageId =>
@@ -100,7 +110,7 @@ function DesktopShell() {
       if (!alive || !current) return;
       const store = useOneclickStore.getState();
       store.loadProject(current.sourceDir, current.title);
-      const stage = Math.min(3, Math.max(1, Number(current.stage) || 1)) as OneclickStage;
+      const stage = normalizePersistedStage(current.stage);
       store.setStage(stage);
       // 不调用 setPage：保留用户落在首页的确定性。
     })();

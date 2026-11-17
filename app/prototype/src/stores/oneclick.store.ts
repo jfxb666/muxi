@@ -20,8 +20,8 @@ import { demoTagsFor, type AiAnalyzeBatches, type DemoDataset } from '../utils/o
 import { generateVariants, pickEndings, pickOpenings } from '../utils/variant-factory';
 import { pushToast } from './toast.store';
 
-/** 三段阶段:1 导入与规则 → 2 识别与打点 → 3 成片预览与导出 */
-export type OneclickStage = 1 | 2 | 3;
+/** 五步阶段(v5):1 素材导入 → 2 AI 识别 → 3 高光预览 → 4 组合预览 → 5 导出设置 */
+export type OneclickStage = 1 | 2 | 3 | 4 | 5;
 
 /** 工程作用域局部态:字段加进 INITIAL_PROJECT_STATE 即被 reset/load 整体覆盖 */
 interface OneclickProjectState {

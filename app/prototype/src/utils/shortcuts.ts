@@ -6,6 +6,8 @@ export type ShortcutAction =
   | 'stage-1'
   | 'stage-2'
   | 'stage-3'
+  | 'stage-4'
+  | 'stage-5'
   | 'toggle-play'
   | 'add-highlight'
   | 'add-hook'
@@ -27,7 +29,7 @@ export interface ShortcutEnv {
   inputFocused: boolean;
   /** 帮助/识别配置/设置任一浮层打开 */
   modalOpen: boolean;
-  stage: 1 | 2 | 3;
+  stage: 1 | 2 | 3 | 4 | 5;
   stageUnlocked: boolean;
   /** 识别中或合成运行中(P1-1 生成锁) */
   generating: boolean;
@@ -47,20 +49,22 @@ export function resolveShortcut(event: ShortcutKeyEvent, env: ShortcutEnv): Shor
     return null;
   }
   if (event.key === '?') return 'help';
-  if (event.key === '1' || event.key === '2' || event.key === '3') {
+  if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4' || event.key === '5') {
     if (!env.stageUnlocked || env.generating) return null;
     return ('stage-' + event.key) as ShortcutAction;
   }
-  if (env.stage === 2 && !env.generating) {
+  // v5:打点快捷键属于步骤 3(高光预览)
+  if (env.stage === 3 && !env.generating) {
     if (event.key === 'h' || event.key === 'H') return 'add-highlight';
     if (event.key === 'k' || event.key === 'K') return 'add-hook';
     if (event.key === 'Delete' || event.key === 'Backspace') return 'delete-point';
   }
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.key === 'z' || event.key === 'Z')) {
-    if (env.stage === 3 && !env.generating) return 'undo';
+    // v5:组合撤销属于步骤 4/5
+    if ((env.stage === 4 || env.stage === 5) && !env.generating) return 'undo';
     return null;
   }
-  if (event.key === ' ' && (env.stage === 2 || env.stage === 3) && !env.generating) {
+  if (event.key === ' ' && (env.stage === 3 || env.stage === 4) && !env.generating) {
     return 'toggle-play';
   }
   return null;

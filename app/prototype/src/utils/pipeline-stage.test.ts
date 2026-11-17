@@ -116,20 +116,20 @@ test('标签与目标阶段:节点带 label;targetStage 之前的节点 done,当
     ...base,
     materialDir: 'D:/drama',
     tags: { episodes: [{ episode: 1 }] } as never,
-  }, 2);
-  assert.deepEqual(result.map((n) => n.label), ['素材', '分析', '打点', '成片', '导出']);
+  }, 3);
+  assert.deepEqual(result.map((n) => n.label), ['素材', 'AI 识别', '高光', '组合', '导出']);
   assert.equal(result[0].state, 'done');
   assert.equal(result[1].state, 'done');
   assert.equal(result[2].active, true);
   assert.equal(result[2].state, 'active');
 });
 
-test('W7.1 当前步标识:分析完成仍停在阶段 1 时,分析节点保持 aria-current(active)不丢失', () => {
+test('W7.1 当前步标识:识别完成仍停在步骤 2 时,识别节点保持 aria-current(active)不丢失', () => {
   const result = derivePipelineStages({
     ...base,
     materialDir: 'D:/drama',
     tags: { episodes: [{ episode: 1, pointCount: 3 }] } as never,
-  }, 1);
+  }, 2);
   assert.equal(result[1].state, 'done');
   assert.equal(result[1].active, true, '当前阶段节点即使 done 也保持 active 行进标识');
 });

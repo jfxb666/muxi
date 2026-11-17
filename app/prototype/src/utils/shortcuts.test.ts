@@ -60,40 +60,40 @@ test('? 打开帮助(非模态时)', () => {
 });
 
 test('第二阶段 H/K 加高光/钩子', () => {
-  assert.equal(resolveShortcut(ev('h'), env({ stage: 2 })), 'add-highlight');
-  assert.equal(resolveShortcut(ev('H'), env({ stage: 2 })), 'add-highlight');
-  assert.equal(resolveShortcut(ev('k'), env({ stage: 2 })), 'add-hook');
-  assert.equal(resolveShortcut(ev('K'), env({ stage: 2 })), 'add-hook');
+  assert.equal(resolveShortcut(ev('h'), env({ stage: 3 })), 'add-highlight');
+  assert.equal(resolveShortcut(ev('H'), env({ stage: 3 })), 'add-highlight');
+  assert.equal(resolveShortcut(ev('k'), env({ stage: 3 })), 'add-hook');
+  assert.equal(resolveShortcut(ev('K'), env({ stage: 3 })), 'add-hook');
 });
 
 test('非第二阶段 H/K 不生效', () => {
   assert.equal(resolveShortcut(ev('h'), env({ stage: 1 })), null);
-  assert.equal(resolveShortcut(ev('k'), env({ stage: 3 })), null);
+  assert.equal(resolveShortcut(ev('k'), env({ stage: 4 })), null);
 });
 
 test('第二阶段 Delete/Backspace 删点,生成中锁定', () => {
-  assert.equal(resolveShortcut(ev('Delete'), env({ stage: 2 })), 'delete-point');
-  assert.equal(resolveShortcut(ev('Backspace'), env({ stage: 2 })), 'delete-point');
-  assert.equal(resolveShortcut(ev('Delete'), env({ stage: 2, generating: true })), null);
+  assert.equal(resolveShortcut(ev('Delete'), env({ stage: 3 })), 'delete-point');
+  assert.equal(resolveShortcut(ev('Backspace'), env({ stage: 3 })), 'delete-point');
+  assert.equal(resolveShortcut(ev('Delete'), env({ stage: 3, generating: true })), null);
 });
 
-test('Ctrl/Cmd+Z 撤销(仅第三阶段)', () => {
-  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 3 })), 'undo');
-  assert.equal(resolveShortcut(ev('z', { metaKey: true }), env({ stage: 3 })), 'undo');
-  assert.equal(resolveShortcut(ev('z', { ctrlKey: true, shiftKey: true }), env({ stage: 3 })), null);
-  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 2 })), null);
+test('Ctrl/Cmd+Z 撤销(仅组合/导出步骤)', () => {
+  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 4 })), 'undo');
+  assert.equal(resolveShortcut(ev('z', { metaKey: true }), env({ stage: 4 })), 'undo');
+  assert.equal(resolveShortcut(ev('z', { ctrlKey: true, shiftKey: true }), env({ stage: 4 })), null);
+  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 3 })), null);
 });
 
 test('空格 = 播放/暂停(第二、三阶段,生成中锁定)', () => {
-  assert.equal(resolveShortcut(ev(' '), env({ stage: 2 })), 'toggle-play');
   assert.equal(resolveShortcut(ev(' '), env({ stage: 3 })), 'toggle-play');
+  assert.equal(resolveShortcut(ev(' '), env({ stage: 4 })), 'toggle-play');
   assert.equal(resolveShortcut(ev(' '), env({ stage: 1 })), null);
-  assert.equal(resolveShortcut(ev(' '), env({ stage: 3, generating: true })), null);
+  assert.equal(resolveShortcut(ev(' '), env({ stage: 4, generating: true })), null);
 });
 
 test('Alt 组合不占用', () => {
   assert.equal(resolveShortcut(ev('2', { altKey: true }), env()), null);
-  assert.equal(resolveShortcut(ev('h', { altKey: true }), env({ stage: 2 })), null);
+  assert.equal(resolveShortcut(ev('h', { altKey: true }), env({ stage: 3 })), null);
 });
 
 test('无关按键返回 null', () => {

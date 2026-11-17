@@ -31,12 +31,12 @@ import { desktop } from '../desktop/bridge';
 
 /** 快捷键帮助清单(? 键开关) */
 const HELP_ROWS: [string, string][] = [
-  ['1 / 2 / 3', '切换阶段(需已导入素材)'],
-  ['Space', '阶段 2 播放/暂停 · 阶段 3 模拟播放'],
+  ['1 – 5', '切换步骤(需已导入素材)'],
+  ['Space', '步骤 3 播放/暂停 · 步骤 4 组合预览模拟播放'],
   ['H', '在播放头添加高光点'],
   ['K', '在播放头添加钩子点'],
   ['Delete / Backspace', '删除选中的点'],
-  ['Ctrl+Z', '撤销上一次打点改动 / 排序或移除'],
+  ['Ctrl+Z', '撤销上一次打点改动 / 组合排序或移除'],
   ['?', '打开/关闭本帮助'],
   ['Esc', '关闭最上层的弹层'],
 ];
@@ -111,17 +111,17 @@ export default function OneclickPage() {
         useOneclickStore.getState().setHelpOpen(!s.helpOpen);
         return;
       }
-      if (action === 'stage-1' || action === 'stage-2' || action === 'stage-3') {
+      if (action.startsWith('stage-')) {
         event.preventDefault();
         event.stopPropagation();
-        useOneclickStore.getState().setStage(action === 'stage-1' ? 1 : action === 'stage-2' ? 2 : 3);
+        useOneclickStore.getState().setStage(Number(action.slice(6)) as 1 | 2 | 3 | 4 | 5);
         return;
       }
       if (action === 'undo') {
         event.preventDefault();
         event.stopPropagation();
-        if (s.stage === 2) {
-          // 阶段 2 撤销最近一次打点改动（store 撤销栈，含新增/修改/删除）
+        if (s.stage === 3) {
+          // 步骤 3 撤销最近一次打点改动（store 撤销栈，含新增/修改/删除）
           useOneclickStore.getState().undoPointEdit();
         } else {
           useOneclickStore.getState().undoCompose();
@@ -135,12 +135,12 @@ export default function OneclickPage() {
         return;
       }
       if (action === 'toggle-play') {
-        if (s.stage === 3) {
+        if (s.stage === 4) {
           event.preventDefault();
           event.stopPropagation();
           useOneclickStore.getState().setComposePlaying(!s.composePlaying);
         }
-        // 阶段 2 不拦截:放行给视频播放器的空格播放/暂停
+        // 步骤 3 不拦截:放行给视频播放器的空格播放/暂停
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
