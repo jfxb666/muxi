@@ -152,7 +152,7 @@ export function EndingLibraryPanel() {
       <div className="flex items-center justify-between gap-tight">
         <div>
           <p className="text-caption font-medium text-text-primary">片尾库管理</p>
-          <p className="text-micro text-text-muted">按目录导入片尾,探测时长后按段数均分到每条成片。</p>
+          <p className="text-micro text-text-muted">按目录导入片尾,探测时长后按段数均分到每条组合。</p>
         </div>
         <button
           type="button"

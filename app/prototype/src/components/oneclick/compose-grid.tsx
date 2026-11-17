@@ -104,7 +104,7 @@ const listViewNames = (): string[] => {
 const TOOLBTN =
   'rounded-md border border-border-subtle bg-surface-raised px-snug py-tight text-body-sm font-medium text-text-primary u-t-hover hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-subtle disabled:hover:text-text-primary';
 
-/** 阶段 3 成片工位:本批摘要 + 组合表(看—选—排一屏完成) */
+/** 步骤④组合工位:本批摘要 + 组合表(看—选—排一屏完成) */
 export function ComposeGrid(): JSX.Element | null {
   const estimate = useOneclickStore((s) => s.estimate);
   const demoId = useOneclickStore((s) => s.demoId);
@@ -306,15 +306,15 @@ export function ComposeGrid(): JSX.Element | null {
     return (
       <EmptyState
         compact
-        title="还没有可勾选的成片组合"
-        description="回阶段 2 完成识别与打点后,实时预估会在这里给出组合清单。"
+        title="还没有可勾选的组合"
+        description="回高光预览完成打点后,实时预估会在这里给出组合清单。"
         action={
           <button
             type="button"
             className="ui-btn ui-btn--secondary"
-            onClick={() => useOneclickStore.getState().setStage(2)}
+            onClick={() => useOneclickStore.getState().setStage(3)}
           >
-            去打点
+            去高光预览
           </button>
         }
       />
@@ -407,7 +407,7 @@ export function ComposeGrid(): JSX.Element | null {
   return (
     <section data-testid="compose-grid" className="flex flex-col gap-snug u-glass rounded-xl p-base">
       <div className="flex items-center justify-between gap-snug">
-        <h2 className="text-h3 font-semibold text-text-primary">第三步 · 成片预览与导出</h2>
+        <h2 className="text-h3 font-semibold text-text-primary">④ 组合预览</h2>
         <span className="inline-flex items-center gap-micro rounded-full border border-border-subtle bg-surface-base px-snug py-micro text-micro text-text-secondary">
           <span className="u-num font-medium text-text-primary">{combos.length}</span> 条组合
         </span>

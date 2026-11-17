@@ -117,7 +117,7 @@ export function MarkerQualityPanel() {
             />
           </div>
           {probedCount === 0 ? (
-            <p className="text-micro text-text-muted">还没有分集时长数据（先完成素材分析即可探测）。</p>
+            <p className="text-micro text-text-muted">还没有分集时长数据（先完成 AI 识别即可探测）。</p>
           ) : (
             <p className="text-micro text-text-muted">已探测 {probedCount} 集时长；密度低于 2 点/10分钟会提醒复看。</p>
           )}
@@ -136,7 +136,7 @@ export function MarkerQualityPanel() {
             ))}
           </ul>
         ) : probedCount > 0 ? (
-          <p className="text-caption text-status-success">各集密度达标，可以进入成片阶段。</p>
+          <p className="text-caption text-status-success">各集密度达标，可以进入组合预览。</p>
         ) : null}
       </div>
     </SectionCard>

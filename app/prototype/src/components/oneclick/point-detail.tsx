@@ -306,7 +306,7 @@ export function PointDetail() {
               aria-pressed={active}
               disabled={Boolean(pointEditGuardMessage(useOneclickStore.getState()))}
               onClick={() => toggleRole(role)}
-              title={active ? '再点一次取消担当' : role === 'opening' ? '标记为本条成片的开头点' : '标记为本条成片的结尾点(卡点)'}
+              title={active ? '再点一次取消担当' : role === 'opening' ? '标记为本条组合的开头点' : '标记为本条组合的结尾点(卡点)'}
               className={`rounded-md border px-snug py-micro text-caption font-medium u-t-hover disabled:cursor-not-allowed disabled:opacity-40 ${
                 active
                   ? role === 'opening'

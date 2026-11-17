@@ -243,7 +243,7 @@ export function GenerateBar(): JSX.Element {
               : analyzing
                 ? 'AI 识别进行中,识别完成后可生成。'
                 : selection.length === 0
-                  ? '先在左侧网格勾选要合成的成片。'
+                  ? '先在左侧网格勾选要合成的组合。'
                   : !estimate
                     ? '等待实时预估给出组合清单。'
                     : `数量模式:${quantityModeLabel} · 将按勾选的 ${selection.length} 条组合生成剪映草稿。`}

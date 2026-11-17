@@ -446,7 +446,7 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
           {visible.map((point) => renderMarker(point, total))}
           {visible.length === 0 ? (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-micro text-text-muted">
-              {demoId ? '演示集暂无打点数据(不参与真实分析)' : '在空白处点击,添加第一个打点'}
+              {demoId ? '演示集暂无打点数据(不参与真实识别)' : '在空白处点击,添加第一个打点'}
             </span>
           ) : null}
         </div>

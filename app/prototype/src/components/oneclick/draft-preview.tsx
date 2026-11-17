@@ -85,7 +85,7 @@ export function DraftPreview({ hasEnding = false }: DraftPreviewProps): JSX.Elem
           : '无 Overlay 轨'}
       </p>
       {count === 0 ? (
-        <p className="text-micro text-text-muted">还未勾选成片,先在左侧网格勾选要合成的组合。</p>
+        <p className="text-micro text-text-muted">还未勾选组合,先在左侧网格勾选要合成的组合。</p>
       ) : null}
     </div>
   );

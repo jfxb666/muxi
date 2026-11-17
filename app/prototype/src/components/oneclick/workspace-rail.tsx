@@ -60,10 +60,10 @@ function EpisodeRows({ withCounts }: { withCounts: boolean }) {
             {active && analyzed ? (
               <button
                 type="button"
-                onClick={() => setStage(2)}
+                onClick={() => setStage(3)}
                 className="ml-base mt-micro text-micro font-medium text-brand-primary hover:underline"
               >
-                去打点 →
+                去高光预览 →
               </button>
             ) : null}
           </li>
@@ -129,7 +129,7 @@ export function WorkspaceRail() {
 
   const stats =
     stage === 1
-      ? `已分析 ${analyzed}/${episodes.length}`
+      ? `已识别 ${analyzed}/${episodes.length}`
       : stage === 2
         ? `本季 ${totalPoints} 点`
         : `${comboCount} 条 · ${estimate?.available ?? 0} 可用`;

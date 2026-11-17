@@ -13,8 +13,8 @@ import { confirmDialog } from '../core/native-dialog';
 export type SettingsLayer = 'novice' | 'daily' | 'expert';
 
 /** 可选主题：与 theme.json meta.themes 对齐 */
-export type ThemeName = 'classic-amber' | 'deep-ocean';
-export const THEME_NAMES: ThemeName[] = ['classic-amber', 'deep-ocean'];
+export type ThemeName = 'control-room' | 'classic-amber' | 'deep-ocean';
+export const THEME_NAMES: ThemeName[] = ['control-room', 'classic-amber', 'deep-ocean'];
 const isThemeName = (value: unknown): value is ThemeName =>
   typeof value === 'string' && (THEME_NAMES as string[]).includes(value);
 export type EndingsAllocation = 'auto' | 'manual';
@@ -26,7 +26,7 @@ export type TemplateBusy = '' | `${TemplateKind}-import` | `${TemplateKind}-dele
 export interface SettingsPageState {
   layer: SettingsLayer;
 
-  /** 主题：deep-ocean = 深海蓝鲸（DeepSeek 蓝），classic-amber = 经典琥珀（默认） */
+  /** 主题：control-room = 导播间墨蓝黑+信号青（v5 默认），deep-ocean = 深海蓝鲸，classic-amber = 经典琥珀 */
   theme: ThemeName;
   setTheme: (theme: ThemeName) => void;
 
@@ -135,7 +135,7 @@ const pushTemplateConfig = (kind: TemplateKind, value: string) => {
 export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   layer: persistedSettings.layer ?? 'novice',
 
-  theme: isThemeName(persistedSettings.theme) ? persistedSettings.theme : 'classic-amber',
+  theme: isThemeName(persistedSettings.theme) ? persistedSettings.theme : 'control-room',
   setTheme: (theme) => set({ theme }),
 
 

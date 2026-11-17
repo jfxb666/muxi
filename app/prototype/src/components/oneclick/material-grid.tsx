@@ -198,7 +198,7 @@ export function MaterialGrid() {
     const cached = analyzeResult?.batchesCached ?? 0;
     const total = analyzeResult?.batchesTotal ?? 0;
     if (analyzeResult?.ok && cached > 0 && total - cached > 0) return `识别剩余 ${total - cached} 批`;
-    return '开始 AI 分析';
+    return '开始 AI 识别';
   })();
 
   if (!materialDir) {
@@ -286,7 +286,7 @@ export function MaterialGrid() {
                 <span className="text-body-sm font-medium text-text-primary">{demo.name}</span>
               </span>
               <span className="text-micro text-text-muted">
-                {demo.totalEpisodes} 集 · 已分析 {demo.analyzedEpisodes}
+                {demo.totalEpisodes} 集 · 已识别 {demo.analyzedEpisodes}
               </span>
             </button>
           ))}
@@ -439,7 +439,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
           </span>
         </div>
       ) : (
-        <span className="text-micro text-text-muted">待分析</span>
+        <span className="text-micro text-text-muted">待识别</span>
       )}
     </div>
   );

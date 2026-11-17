@@ -142,7 +142,7 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
           <EmptyState
             icon={<Inbox className="h-5 w-5" />}
             title="还没有任务"
-            description="素材分析或生成草稿时会在这里出现，进度、取消、重试都在这一处。"
+            description="AI 识别或生成草稿时会在这里出现，进度、取消、重试都在这一处。"
           />
         ) : (
           <>
