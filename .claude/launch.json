@@ -2,8 +2,11 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "muxi-attach",
-      "url": "http://localhost:3000"
+      "name": "muxi-prototype",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "app/prototype", "dev"],
+      "port": 3000,
+      "url": "http://localhost:3000/desktop.html"
     }
   ]
 }
