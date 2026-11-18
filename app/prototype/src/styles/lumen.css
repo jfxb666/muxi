@@ -37,6 +37,7 @@ select {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  scroll-padding-block: 96px;
 }
 
 .lumen-output-bar {
