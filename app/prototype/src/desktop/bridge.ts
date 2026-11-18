@@ -967,13 +967,19 @@ export interface SystemSpecs {
 declare global {
   interface Window {
     desktop?: DesktopBridge;
+    /** 浏览器预览 mock 桥的固定入口(整页跳转后页面模块重新求值,仍需复用同一份 mock) */
+    __MUXI_BROWSER_BRIDGE__?: DesktopBridge;
     /** 桌面壳路由标记：navigateTo 据此改为窗口内切换 */
     __SLICE_DESKTOP__?: boolean;
   }
 }
 
-export const getDesktop = (): DesktopBridge | undefined =>
-  typeof window === 'undefined' ? undefined : window.desktop;
+export const getDesktop = (): DesktopBridge | undefined => {
+  if (typeof window === 'undefined') return undefined;
+  const mock = (window as Window & { __MUXI_BROWSER_BRIDGE__?: DesktopBridge }).__MUXI_BROWSER_BRIDGE__;
+  // 浏览器预览的 mock 与页面模块同时求值;装在固定 key 上,整页跳转后仍是同一份 mock
+  return mock ?? window.desktop;
+};
 
 /**
  * 桌面桥访问入口。必须用 getter 而不是模块级快照：

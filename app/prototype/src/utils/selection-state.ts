@@ -176,6 +176,32 @@ function pruneDecisions(
   return Object.fromEntries(Object.entries(decisions).filter(([pointId]) => pointIds.has(pointId)));
 }
 
+/** 桥返回的工程摘要(projectCurrent / projectOpen) */
+export interface OpenedProjectLike {
+  id: string;
+  title: string;
+  sourceDir: string;
+  workDir: string;
+}
+
+/**
+ * 重新打开最近工程,拿到真实工程信息。
+ * 桌面壳内 projectCurrent 优先;独立页整页跳转后主进程无内存态 → 退回最近工程记录再 projectOpen。
+ * 拿不到工程返回 null,不凭记忆猜工程。
+ */
+export async function openCurrentProject(api: {
+  projectCurrent?: () => Promise<OpenedProjectLike | null>;
+  loadState?: (key: string) => Promise<unknown>;
+  projectOpen?: (input: { projectId: string }) => Promise<{ ok: boolean; project: OpenedProjectLike | null } | null>;
+} | null | undefined): Promise<OpenedProjectLike | null> {
+  const current = await api?.projectCurrent?.().catch(() => null);
+  if (current?.id) return current;
+  const recent = parseRecentProject(await api?.loadState?.(RECENT_PROJECT_KEY).catch(() => null));
+  if (!recent) return null;
+  const opened = await api?.projectOpen?.({ projectId: recent.projectId }).catch(() => null);
+  if (!opened?.ok || !opened.project?.id) return null;
+  return opened.project;
+}
 export type LoadSelectionProject = Pick<SelectionProjectState, 'projectId' | 'title' | 'materialDir' | 'workDir'>
   & Partial<Omit<SelectionProjectState, 'projectId' | 'title' | 'materialDir' | 'workDir' | 'decisions'>>;
 

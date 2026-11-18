@@ -217,6 +217,9 @@ export function installBrowserMock() {
     }),
     /** 打点工作集:真实工程全量读取;种子缺省给剧一第 1 集 3 个点(2 高光 + 1 钩子) */
     getAiPoints: async () => {
+      // 走查钩子:window.__muxiMockPoints 让复盘/候选页注入自己的点集;只用一份真实形状
+      const injected = window.__muxiMockPoints;
+      if (Array.isArray(injected)) aiPoints = injected.map((point) => ({ ...point }));
       if (aiPoints.length === 0) {
         aiPoints = [
           { point_id: 'seed-hl-1', episode: 1, sub_index: 0, start_ms: 12_000, end_ms: 18_000, type: 'highlight', score: 88, description: '', tag: '开场冲突', source: 'ai' },
@@ -343,21 +346,29 @@ export function installBrowserMock() {
     },
     pipelineCancel: async () => true,
     perfList: async () => {
-      // 走查钩子:sessionStorage.abMockRows 可注入实验回流行(reload 后仍生效)
+      // 走查钩子:sessionStorage.abMockRows 可注入投放回流行(reload 后仍生效)
       let rows = [];
       try {
         rows = JSON.parse(window.sessionStorage.getItem('abMockRows') || '[]');
       } catch {
         rows = [];
       }
+      // 走查钩子:window.__muxiPerfFail 让读数失败,验证失败态照实报原因
+      if (window.__muxiPerfFail) return { ok: false, reason: '报表文件损坏', rows: [] };
       return { ok: true, platform: 'browser-mock', importedAt: '', rows: Array.isArray(rows) ? rows : [] };
     },
     perfImport: async () => ({ ok: false, reason: '预览模式不支持导入', rows: [] }),
-    llmUsageSummary: async () => ({ ok: true, hasData: false, project: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 }, total: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 } }),
+    llmUsageSummary: async () => {
+      // 走查钩子:window.__muxiUsage 注入成本数据;缺省照实报"没有记录"
+      const injected = window.__muxiUsage;
+      if (injected) return { ok: true, hasData: true, project: injected.project ?? injected, total: injected.total ?? injected };
+      return { ok: true, hasData: false, project: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 }, total: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 } };
+    },
     // 真实主进程把 state 落盘(config-routes desktop:state-save → store.setState);
     // mock 同样持久化到 localStorage,否则整页跳转后读不回最近工程/候选判断
     loadState: async (key) => {
       if (key === 'onboarding') return { done: true, at: '2026-11-16T10:00:00.000Z' };
+      // 交付记录按 projectId 归档;少于一条记录的"存档"不算交付记录,避免读成"有交付"
       try {
         const raw = window.localStorage.getItem(`mockState:${key}`);
         return raw === null ? null : JSON.parse(raw);
@@ -479,6 +490,12 @@ export function installBrowserMock() {
     },
     diagnosticsExport: async () => ({ ok: true, path: 'C:/mock/diagnostics/diagnostics-mock.json' }),
   };
+
+  /**
+   * 真实 bridge 是 Electron 渲染进程的模块级常量;浏览器预览下每次整页跳转都是新文档。
+   * 把 mock 装到固定 key 上,让 bridge.ts 优先复用它,E2E 才能跨页面拿到同一份 mock。
+   */
+  window.__MUXI_BROWSER_BRIDGE__ = window.desktop;
 }
 if (typeof window !== 'undefined') installBrowserMock();
 
