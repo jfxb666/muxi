@@ -170,16 +170,41 @@ export function installBrowserMock() {
     }),
     /** 组合 → 素材片段解析:字段与真实桥 PreviewSegment 对齐(atSec/durationSec,毫秒→秒) */
     previewResolve: async (payload) => {
+      // 失败走查:window.__muxiPreviewFail 给出真实原因(模拟缺 offsets.json)
+      let forcedFail = '';
+      try { forcedFail = String(window.__muxiPreviewFail || ''); } catch { forcedFail = ''; }
+      if (forcedFail) return { ok: false, reason: forcedFail, segments: [] };
       const startMs = payload?.startMs ?? 0;
       const endMs = payload?.endMs ?? 0;
       const episode = payload?.episode ?? 1;
+      // 跨集走查:offsets.json 的 files[].start 是各集在拼接轴上的起点。
+      // mock 约定 60 秒一集(与种子组合 96s→180s 跨 1→2 集一致),按真实 buildPreviewSegments 的切法拆段。
+      const EP_SEC = 60;
+      const comboSec = startMs / 1000;
+      const comboEndSec = endMs / 1000;
+      const segments = [];
+      const groupStart = Math.floor(comboSec / EP_SEC);
+      for (let n = groupStart; ; n += 1) {
+        const fileStart = n * EP_SEC;
+        const overlapStart = Math.max(comboSec, fileStart);
+        const overlapEnd = Math.min(comboEndSec, fileStart + EP_SEC);
+        if (overlapEnd <= fileStart + 0.05 || overlapEnd - overlapStart <= 0) break;
+        segments.push({
+          episode: n + 1,
+          path: `E:/materials/drama-1/第0${n + 1}集.mp4`,
+          atSec: overlapStart - fileStart,
+          durationSec: overlapEnd - overlapStart,
+        });
+      }
+      if (segments.length === 0) return { ok: false, reason: '组合区间没有可播放的原片', segments: [] };
+      const first = segments[0];
       return {
         ok: true,
-        path: `E:/materials/drama-1/第0${episode}集.mp4`,
-        atSec: startMs / 1000,
-        durationSec: Math.max(0, (endMs - startMs) / 1000),
-        tailSec: 0,
-        segments: [{ episode, path: `E:/materials/drama-1/第0${episode}集.mp4`, atSec: startMs / 1000, durationSec: Math.max(0, (endMs - startMs) / 1000) }],
+        path: first.path,
+        atSec: first.atSec,
+        durationSec: first.durationSec,
+        tailSec: segments.slice(1).reduce((sum, item) => sum + item.durationSec, 0),
+        segments,
       };
     },
     materialTags: async () => ({

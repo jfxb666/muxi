@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
+import { Play } from 'lucide-react';
 import type { ComboItem, ProjectConfigResponse, ProjectParamSchemaItem } from '../../desktop/bridge';
 import { useSelectionStore } from '../../stores/selection.store';
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Textarea, cx } from '../lumen/ui';
 import { CLEAR_STYLE_PRESET, STYLE_PRESETS, activePresetId, applyPreset, type StyleAspectPatch } from '../../utils/style-presets';
 import { advancedGroups, type ComboSort, type EndTypeFilter } from '../../utils/selection-compose';
+import { ComboPlayer } from './combo-player';
 
 /** 风格补丁是结构化对象,提交前摊平为参数键值对 */
 const stylePatch = (patch: StyleAspectPatch): Record<string, unknown> => ({ ...patch });
@@ -101,6 +103,7 @@ export function ComposePanel({ config, configError, onRetryConfig, onSaveConfig,
   const [styleOpen, setStyleOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [previewNo, setPreviewNo] = useState<number | null>(null);
 
   const schema = config?.schema ?? [];
   const schemaMap = useMemo(() => new Map(schema.map((item) => [item.key, item])), [schema]);
@@ -138,6 +141,7 @@ export function ComposePanel({ config, configError, onRetryConfig, onSaveConfig,
   const visible = text
     ? ordered.filter((row) => [row.no, row.startEpisode, row.endEpisode, row.narration ?? ''].join(' ').toLowerCase().includes(text))
     : ordered;
+  const previewCombo = previewNo === null ? null : rows.find((row) => row.no === previewNo) ?? null;
 
   /** 拖拽换位:按目标位置重排 order,勾选集合同步截取 */
   const dropAt = (from: number, index: number) => {
@@ -384,6 +388,9 @@ export function ComposePanel({ config, configError, onRetryConfig, onSaveConfig,
                   {Number.isFinite(row.endHookScoreWeighted) ? (
                     <span className="lumen-numeric text-caption text-ink-secondary">{row.endHookScoreWeighted} 分</span>
                   ) : null}
+                  <Button variant="ghost" aria-label={`预览组合 ${row.no}`} onClick={() => setPreviewNo(row.no)}>
+                    <Play size={18} aria-hidden="true" /> 预览
+                  </Button>
                   <Button variant="ghost" aria-label={`上移组合 ${row.no}`} onClick={() => moveComboOrder(order.indexOf(row.no), -1)}>
                     上移
                   </Button>
@@ -396,6 +403,9 @@ export function ComposePanel({ config, configError, onRetryConfig, onSaveConfig,
           )}
           <p className="text-micro text-ink-muted">已选 {selection.length} 条 · 上下顺序即出片顺序 · 勾选与顺序只写本工程</p>
         </Card>
+        {previewCombo ? (
+          <ComboPlayer combo={previewCombo} onClose={() => setPreviewNo(null)} />
+        ) : null}
       </section>
     </div>
   );
