@@ -21,5 +21,6 @@ tools/ffmpeg/download/
 
 # 工作区运行产物
 work/
+.worktrees/
 *.log
 app/release-muxi/
