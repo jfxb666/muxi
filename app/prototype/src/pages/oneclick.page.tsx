@@ -1,16 +1,19 @@
-import { useMemo } from 'react';
-import { Film, Play } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { Film } from 'lucide-react';
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
 installBrowserMock();
 import { navigateTo } from '../core/navigation';
+import { desktop } from '../desktop/bridge';
 import { useSelectionStore } from '../stores/selection.store';
-import { summarizeAccepted } from '../utils/selection-state';
+import { RECENT_PROJECT_KEY, parseRecentProject, summarizeAccepted } from '../utils/selection-state';
 import { useAnalysis } from '../hooks/use-analysis';
+import { useComposeEstimate, useProjectConfig } from '../hooks/use-compose';
 import { AppShell, WorkbenchTabs } from '../components/lumen/app-shell';
 import { CloudStrip } from '../components/lumen/cloud-strip';
 import { OutputBar } from '../components/lumen/output-bar';
 import { Button, EmptyState } from '../components/lumen/ui';
 import { CandidatePool } from '../components/candidates/candidate-pool';
+import { ComposePanel } from '../components/compose/compose-panel';
 
 const openGlobalPanel = (name: 'tasks' | 'materials' | 'settings') => {
   window.dispatchEvent(new Event(`muxi:open-${name}`));
@@ -24,7 +27,47 @@ export default function OneclickPage() {
   const tab = useSelectionStore((state) => state.tab);
   const analysisMode = useSelectionStore((state) => state.analysisMode);
   const setTab = useSelectionStore((state) => state.setTab);
+  const loadProject = useSelectionStore((state) => state.loadProject);
+  useEffect(() => {
+    // 仅在没有工程时回填;已有工程(桌面壳内导航)不覆盖新建/刚打开的工程
+    if (projectId) return;
+    let alive = true;
+    // 优先真实 projectCurrent(桌面壳内);独立页整页跳转后桥无内存态,退回最近工程记录重新打开
+    void desktop?.projectCurrent?.()
+      .then(async (current) => {
+        if (!alive) return;
+        if (current) {
+          const config = await desktop?.getProjectConfig().catch(() => null);
+          loadProject({
+            projectId: current.id,
+            title: current.title,
+            materialDir: current.sourceDir,
+            workDir: current.workDir,
+            analysisMode: Boolean(config?.config?.llmEnabled) ? 'deep' : 'quick',
+          });
+          return;
+        }
+        const recent = parseRecentProject(await desktop?.loadState?.(RECENT_PROJECT_KEY).catch(() => null));
+        if (!recent) return;
+        const opened = await desktop?.projectOpen({ projectId: recent.projectId }).catch(() => null);
+        if (!alive || !opened?.ok || !opened.project) return;
+        const project = opened.project;
+        const config = await desktop?.getProjectConfig().catch(() => null);
+        loadProject({
+          projectId: project.id,
+          title: project.title,
+          materialDir: project.sourceDir,
+          workDir: project.workDir,
+          analysisMode: Boolean(config?.config?.llmEnabled) ? 'deep' : 'quick',
+        });
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [projectId, loadProject]);
+
   const analysis = useAnalysis();
+  const compose = useComposeEstimate();
+  const projectConfig = useProjectConfig();
   const summary = useMemo(() => summarizeAccepted(points, decisions), [points, decisions]);
   const activeProvider = analysis.providers?.providers.find((item) => item.id === analysis.providers?.activeProviderId);
   const scanning = analysis.status === 'running';
@@ -66,7 +109,14 @@ export default function OneclickPage() {
           onCancel={() => void analysis.cancel()}
         />
       ) : tab === 'compose' ? (
-        <EmptyState icon={<Play size={32} strokeWidth={1.75} />} title="组合编排" description={summary.count ? `已采纳 ${summary.count} 个候选，组合结果尚未生成。` : '先在候选池采纳高光点，再生成组合。'} />
+        <ComposePanel
+          config={projectConfig.config}
+          configError={projectConfig.configError}
+          onRetryConfig={() => void projectConfig.reload()}
+          onSaveConfig={projectConfig.save}
+          estimating={compose.estimating}
+          onReestimate={() => void compose.reestimate()}
+        />
       ) : (
         <EmptyState title="交付" description={summary.count ? `当前已选 ${summary.count} 条，交付前将逐条检查真实预览。` : '尚无已达标产出，请返回候选池继续选择。'} />
       )}

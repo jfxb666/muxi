@@ -10,6 +10,7 @@ import {
   summarizeAccepted,
   toggleDecision,
   type CandidateDecision,
+  parseRecentProject,
 } from './selection-state.ts';
 
 function point(index: number, overrides: Partial<AiPoint> = {}): AiPoint {
@@ -139,4 +140,26 @@ test('initialSelectionProject contains no cross-project media or runtime state',
   assert.deepEqual(initial.decisions, {});
   assert.equal(initial.analyzing, false);
   assert.equal(initial.generating, false);
+});
+
+// ---- v3.1 Task7 续:独立页面跳转后冷启动只能重放,不能重启已完成的扫描 ----
+
+test('冷启动回填不重新扫描:只有显式新建工程才带 analyzing', () => {
+  const cold = initialSelectionProject('p1');
+  assert.equal(cold.analyzing, false, '冷启动回填默认不扫描');
+  assert.equal(cold.analysisMode, null);
+  const created = { ...initialSelectionProject('p1'), analyzing: true, analysisMode: 'quick' as const };
+  assert.equal(created.analyzing, true, '新建工程显式要求扫描');
+  assert.equal(created.analysisMode, 'quick');
+});
+
+// ---- v3.1 Task7 续:最近工程记忆(独立页跳转后 store 内存态丢失) ----
+
+test('最近工程只记真实工程标识,脏数据一律丢弃', () => {
+  assert.deepEqual(parseRecentProject(null), null, '没有记录就是 null,不猜');
+  assert.deepEqual(parseRecentProject({ projectId: 'p1', title: '剧一', mode: 'deep' }), { projectId: 'p1' });
+  assert.deepEqual(parseRecentProject({ projectId: 'p1', title: '剧一', mode: 'quick' }), { projectId: 'p1' });
+  assert.deepEqual(parseRecentProject({ projectId: '  ' }), null, '空 id 不能当工程');
+  assert.deepEqual(parseRecentProject({ projectId: 42 }), null);
+  assert.deepEqual(parseRecentProject('p1'), null, '字符串不是合法记录');
 });

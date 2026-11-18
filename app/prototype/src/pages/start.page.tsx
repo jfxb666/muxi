@@ -5,6 +5,7 @@ installBrowserMock();
 import { desktop, type ProjectSummary } from '../desktop/bridge';
 import { navigateTo } from '../core/navigation';
 import { useSelectionStore } from '../stores/selection.store';
+import { flushPersistedState } from '../core/desktop-state';
 import { filterAndOrderProjects, type ScanMode } from '../utils/selection-analysis';
 import { AppShell } from '../components/lumen/app-shell';
 import { Button, Input } from '../components/lumen/ui';
@@ -46,7 +47,7 @@ export default function StartPage() {
     [projects, currentId, query],
   );
 
-  const loadWorkspace = (project: ProjectSummary, analyzing: boolean, analysisMode: ScanMode | null) => {
+  const loadWorkspace = async (project: ProjectSummary, analyzing: boolean, analysisMode: ScanMode | null) => {
     useSelectionStore.getState().loadProject({
       projectId: project.id,
       title: project.title,
@@ -55,6 +56,8 @@ export default function StartPage() {
       analyzing,
       analysisMode,
     });
+    // 独立页跳转是整页刷新:先把「最近工程」落盘,目标页才能回填当前工程
+    await flushPersistedState().catch(() => false);
     navigateTo('oneclick');
   };
 
@@ -65,7 +68,7 @@ export default function StartPage() {
     try {
       const opened = await desktop?.projectOpen({ projectId: project.id });
       if (!opened?.ok || !opened.project) throw new Error(opened?.error || '打开工程失败');
-      loadWorkspace(opened.project, false, null);
+      await loadWorkspace(opened.project, false, null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -75,7 +78,7 @@ export default function StartPage() {
 
   const created = (project: ProjectSummary, mode: ScanMode) => {
     setNewOpen(false);
-    loadWorkspace(project, true, mode);
+    void loadWorkspace(project, true, mode);
   };
 
   return (

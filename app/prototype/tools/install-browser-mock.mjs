@@ -36,6 +36,38 @@ export function installBrowserMock() {
     if (Array.isArray(seeded)) aiPoints = seeded;
   } catch { /* 忽略非法种子 */ }
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** 组合参数 schema fixture:字段形状与主进程 PARAM_SCHEMA 一致(仅测试/预览,产品运行读真实 schema) */
+  const mockParamSchema = [
+    { key: 'minTotal', group: '组合策略', label: '单条最短时长(秒)', type: 'number', default: 120, min: 30, max: 600, step: 10, unit: '秒' },
+    { key: 'maxTotal', group: '组合策略', label: '单条最长时长(秒)', type: 'number', default: 300, min: 30, max: 600, step: 10, unit: '秒' },
+    { key: 'quantityMode', group: '组合策略', label: '生成数量策略', type: 'enum', default: 'auto', options: [{ value: 'auto', label: '自动(按可用组合)' }, { value: 'custom', label: '指定条数' }] },
+    { key: 'customQuantity', group: '组合策略', label: '指定条数', type: 'number', default: 5, min: 1, max: 50, step: 1 },
+    { key: 'headRangeEpisodes', group: '组合策略', label: '开头取前几集', type: 'number', default: 5, min: 1, max: 50, step: 1, unit: '集', hint: '开场画面只从这些集里取' },
+    { key: 'openPerHead', group: '组合策略', label: '每个开头产出条数', type: 'number', default: 2, min: 1, max: 5, step: 1 },
+    { key: 'avoidSimilar', group: '组合策略', label: '规避相似组合', type: 'boolean', default: true },
+    { key: 'goldenCut', group: '成片', label: '黄金3秒重剪', type: 'boolean', default: true, hint: '开头3秒叠剧名与悬念问句' },
+    { key: 'renderMp4', group: '成片', label: '渲染 MP4', type: 'boolean', default: false },
+    { key: 'customHighlightAspects', group: 'AI 分析', label: '高光偏好', type: 'string', default: '' },
+    { key: 'customHookAspects', group: 'AI 分析', label: '钩子偏好', type: 'string', default: '' },
+  ];
+  /** 组合预估调用记录:E2E 断言 pointIds/overrides 真实透传 */
+  const estimateCalls = [];
+  /** 工程参数内存态:setProjectConfig 真写回,供保存→重读闭环断言 */
+  const mockProjectConfig = {
+    renderMp4: false,
+    goldenCut: true,
+    quantityMode: 'auto',
+    customQuantity: 5,
+    timelineCount: 5,
+    minTotal: 120,
+    maxTotal: 300,
+    headRangeEpisodes: 5,
+    openPerHead: 2,
+    avoidSimilar: true,
+    customHighlightAspects: '',
+    customHookAspects: '',
+  };
+
   /** 多供应商 mock 态：一条示例供应商，供预览走查增删改/激活 */
   let mockProviders = [
     { id: 'prov-demo', name: '示例中转', baseUrl: 'https://api.example.com/v1', model: 'demo-model', createdAt: '2026-11-16T10:00:00.000Z', keyMasked: '' },
@@ -75,6 +107,12 @@ export function installBrowserMock() {
     else aiPoints.push(body);
     return body.point_id;
   };
+  /** E2E 诊断只读钩子:产品代码不引用 */
+  window.__muxiMock = {
+    estimateCalls: () => estimateCalls.map((call) => ({ ...call, pointIds: call.pointIds ? [...call.pointIds] : null })),
+    projectConfig: () => ({ ...mockProjectConfig }),
+  };
+
   window.desktop = {
     __isBrowserMock: true,
     projectList: async () => ({ currentId, projects }),
@@ -219,11 +257,26 @@ export function installBrowserMock() {
     },
     perfImport: async () => ({ ok: false, reason: '预览模式不支持导入', rows: [] }),
     llmUsageSummary: async () => ({ ok: true, hasData: false, project: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 }, total: { projectTitle: '', promptTokens: 0, completionTokens: 0, cost: null, costPerKToken: 0, calls: 0, batches: 0, durationMs: 0 } }),
+    // 真实主进程把 state 落盘(config-routes desktop:state-save → store.setState);
+    // mock 同样持久化到 localStorage,否则整页跳转后读不回最近工程/候选判断
     loadState: async (key) => {
       if (key === 'onboarding') return { done: true, at: '2026-11-16T10:00:00.000Z' };
-      return null;
+      try {
+        const raw = window.localStorage.getItem(`mockState:${key}`);
+        return raw === null ? null : JSON.parse(raw);
+      } catch {
+        return null;
+      }
     },
-    saveState: async () => true,
+    saveState: async (key, value) => {
+      if (typeof key !== 'string' || !key) return false;
+      try {
+        window.localStorage.setItem(`mockState:${key}`, JSON.stringify(value ?? null));
+        return true;
+      } catch {
+        return false;
+      }
+    },
     appInfo: async () => ({ sampleDir: '', sampleReady: false, version: 'browser-mock' }),
     getConfig: async () => ({
       schemaVersion: 1,
@@ -243,24 +296,22 @@ export function installBrowserMock() {
     getProjectConfig: async () => ({
       ok: true,
       // 关键键给真实缺省值:导出方式/黄金3秒等开关按「读 config 字段」判定,空对象会误判
-      config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5 },
-      schema: [],
+      config: { ...mockProjectConfig },
+      schema: mockParamSchema,
       groups: [],
       presets: {},
     }),
-    setProjectConfig: async (patch) => ({
-      ok: true,
-      config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5, ...(patch ?? {}) },
-      schema: [],
-      groups: [],
-      presets: {},
-    }),
-    applyPreset: async () => ({ ok: true, config: { renderMp4: false, goldenCut: true, quantityMode: 'auto', timelineCount: 5 }, schema: [], groups: [], presets: {} }),
+    setProjectConfig: async (patch) => {
+      Object.assign(mockProjectConfig, patch ?? {});
+      return { ok: true, config: { ...mockProjectConfig }, schema: mockParamSchema, groups: [], presets: {} };
+    },
+    applyPreset: async () => ({ ok: true, config: { ...mockProjectConfig }, schema: mockParamSchema, groups: [], presets: {} }),
     /** 组合预估:有勾选/参数即可给出组合清单;E2E 可经 sessionStorage 'mockSeedCombos'
      *  或 window.__muxiSeedCombos 注入大批量组合(性能走查;后者不受页面内导航清库影响)。
      *  mock 不再实现组合数上限钳制(maxTotal 语义由真实产线负责),种子多少条就返回多少条。
      *  overrides 参与条数裁剪:customQuantity/timelineCount 生效(与真实白名单语义一致)。 */
-    comboEstimate: async (overrides) => {
+    comboEstimate: async (overrides, pointIds) => {
+      estimateCalls.push({ overrides: overrides ?? {}, pointIds: Array.isArray(pointIds) ? [...pointIds] : null });
       let combos = null;
       try {
         const global = window.__muxiSeedCombos;

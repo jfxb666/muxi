@@ -6,11 +6,32 @@ import type {
 } from '../desktop/bridge';
 import { create } from 'zustand';
 import { readPersistedState, writePersistedState } from '../core/desktop-state';
+import {
+  DEFAULT_COMPOSE_PREFS,
+  applyComposeInput,
+  applyStartEngine,
+  moveCombo,
+  toggleComboSelection,
+  type ComboState,
+  type ComposeInput,
+  type ComposePrefs,
+  type StartEngine,
+} from './selection-compose';
 
 export type CandidateDecision = 'accepted' | 'pending' | 'rejected';
 export type DeskTab = 'candidates' | 'compose' | 'delivery';
 export type DecisionsByProject = Record<string, Record<string, CandidateDecision>>;
 export const SELECTION_STATE_KEY = 'selection.v3.1';
+/** 最近打开的工程:独立页面跳转后 store 是内存态,靠这条记录回填当前工程 */
+export const RECENT_PROJECT_KEY = 'selection.v3.1.recent';
+
+/** 只接受真实工程 id;脏数据返回 null,不猜工程 */
+export function parseRecentProject(value: unknown): { projectId: string } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.projectId !== 'string' || record.projectId.trim() === '') return null;
+  return { projectId: record.projectId };
+}
 export type AcceptanceStatus = 'need-more' | 'ready' | 'over-limit';
 
 export interface AcceptedSummary {
@@ -61,6 +82,10 @@ export interface SelectionProjectState {
   generating: boolean;
   analysisMode: 'deep' | 'quick' | null;
   decisions: Record<string, CandidateDecision>;
+  /** 组合网格偏好(排序/状态优先/智能挑条数),随工程隔离,不持久化到磁盘 */
+  composePrefs: ComposePrefs;
+  /** 是否由「全部选上」得到,用于按钮高亮;不是新的勾选语义 */
+  pickedAll: boolean;
 }
 
 export interface SelectionPersistedV1 {
@@ -138,6 +163,8 @@ export function initialSelectionProject(projectId: string): SelectionProjectStat
     generating: false,
     analysisMode: null,
     decisions: {},
+    composePrefs: { ...DEFAULT_COMPOSE_PREFS },
+    pickedAll: false,
   };
 }
 
@@ -158,9 +185,31 @@ export interface SelectionStoreState extends SelectionProjectState {
   persistenceError: string | null;
   setTab: (tab: DeskTab) => void;
   loadProject: (project: LoadSelectionProject) => void;
+  /** 记住最近工程(独立页跳转后回填用);真实工程 id 才写 */
+  /** 记住最近工程;返回写入 promise,整页跳转前需 await 刷盘 */
+  rememberProject: (projectId: string) => Promise<boolean>;
   updateProject: (patch: Partial<Omit<SelectionProjectState, 'projectId' | 'decisions'>>) => void;
   setPoints: (points: AiPoint[]) => void;
   setDecision: (pointId: string, requested: Exclude<CandidateDecision, 'pending'>) => void;
+  /** 预估回包落地:保留仍存在的勾选/顺序,不替我全选 */
+  applyEstimate: (estimate: ComboEstimate | null, input?: ComposeInput) => void;
+  setComposePrefs: (prefs: Partial<ComposePrefs>) => void;
+  toggleCombo: (no: number) => void;
+  pickAllCombos: () => void;
+  clearComboSelection: () => void;
+  applyStartEngineToCombos: (engine: StartEngine) => void;
+  moveComboOrder: (index: number, delta: number) => void;
+  setSelection: (selection: number[], order?: number[]) => void;
+}
+
+function comboStateOf(state: SelectionProjectState): ComboState {
+  return {
+    estimate: state.estimate,
+    selection: state.selection,
+    order: state.order,
+    pickedAll: state.pickedAll,
+    prefs: state.composePrefs,
+  };
 }
 
 const persisted = parseSelectionPersisted(readPersistedState<unknown>(SELECTION_STATE_KEY, undefined));
@@ -181,8 +230,14 @@ export function createSelectionStore() {
       persistenceError: null,
       setTab: (tab) => set({ tab }),
       loadProject: (project) => {
+        void get().rememberProject(project.projectId);
         const decisions = { ...(get().decisionsByProject[project.projectId] ?? {}) };
         set({ ...initialSelectionProject(project.projectId), ...project, decisions, persistenceError: null });
+      },
+      rememberProject: (projectId) => {
+        const id = String(projectId ?? '').trim();
+        if (id === '') return Promise.resolve(false);
+        return writePersistedState(RECENT_PROJECT_KEY, { projectId: id });
       },
       updateProject: (patch) => set(patch),
       setPoints: (points) => {
@@ -202,6 +257,48 @@ export function createSelectionStore() {
         const decisionsByProject = { ...state.decisionsByProject, [state.projectId]: decisions };
         set({ decisions, decisionsByProject, persistenceError: null });
         persist(decisionsByProject);
+      },
+      applyEstimate: (estimate, input) => {
+        const next = applyComposeInput(comboStateOf(get()), estimate, input ?? null);
+        set({
+          estimate: next.estimate,
+          selection: next.selection,
+          order: next.order,
+          pickedAll: next.pickedAll,
+          composePrefs: next.prefs,
+        });
+      },
+      setComposePrefs: (prefs) => {
+        const state = get();
+        set({ composePrefs: { ...state.composePrefs, ...prefs } });
+      },
+      toggleCombo: (no) => {
+        const next = toggleComboSelection(comboStateOf(get()), no);
+        set({ selection: next.selection, order: next.order, pickedAll: next.pickedAll });
+      },
+      pickAllCombos: () => {
+        const next = applyStartEngine(comboStateOf(get()), 'all');
+        set({ selection: next.selection, order: next.order, pickedAll: next.pickedAll });
+      },
+      clearComboSelection: () => {
+        const next = applyStartEngine(comboStateOf(get()), 'none');
+        set({ selection: next.selection, order: next.order, pickedAll: next.pickedAll });
+      },
+      applyStartEngineToCombos: (engine) => {
+        const next = applyStartEngine(comboStateOf(get()), engine);
+        set({ selection: next.selection, order: next.order, pickedAll: next.pickedAll });
+      },
+      moveComboOrder: (index, delta) => {
+        const state = get();
+        set({ order: moveCombo(state.order, index, delta), pickedAll: false });
+      },
+      setSelection: (selection, order) => {
+        const state = get();
+        const live = new Set((state.estimate?.combos ?? []).map((row) => row.no));
+        const kept = [...new Set(selection)].filter((no) => live.has(no));
+        const nextOrder = (order ?? state.order).filter((no) => kept.includes(no));
+        for (const no of kept) if (!nextOrder.includes(no)) nextOrder.push(no);
+        set({ selection: kept, order: nextOrder, pickedAll: false });
       },
     };
   });
