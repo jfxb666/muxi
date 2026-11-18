@@ -540,25 +540,14 @@ export function SettingsDrawer({
 }
 
 /**
- * 工作台设置 · 外观面板：主题切换（经典琥珀 / 深海蓝鲸）。
+ * 工作台设置 · 外观面板：唯一支持的 Lumen 主题。
  * 主题即时生效：documentElement[data-theme] + settings store 落盘（preload 启动时已按持久化值恢复）。
  */
 const THEME_META: { name: ThemeName; title: string; desc: string; swatches: [string, string][] }[] = [
   {
-    name: 'classic-amber',
-    title: '经典琥珀',
-    desc: '默认 · 暖夜底琥珀主色',
-    swatches: [
-      ['--color-surface-base', '底色'],
-      ['--color-brand-primary', '主色'],
-      ['--color-type-hook', '钩子'],
-      ['--color-status-success', '成功'],
-    ],
-  },
-  {
-    name: 'deep-ocean',
-    title: '深海蓝鲸',
-    desc: 'DeepSeek 蓝 · 深渊蓝夜底',
+    name: 'lumen',
+    title: 'Lumen',
+    desc: '默认 · 温暖纸感与印章红',
     swatches: [
       ['--color-surface-base', '底色'],
       ['--color-brand-primary', '主色'],
@@ -581,7 +570,7 @@ function AppearancePanel() {
     <div className="space-y-base" data-testid="appearance-panel">
       <div>
         <label className="block text-caption text-text-secondary mb-micro">主题</label>
-        <div className="grid grid-cols-2 gap-base">
+        <div className="grid grid-cols-1 gap-base">
           {THEME_META.map((item) => {
             const active = theme === item.name;
             return (

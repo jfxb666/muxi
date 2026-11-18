@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useRef,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
@@ -8,6 +9,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { createModalFocusSession } from './modal-focus';
 
 export function cx(...values: Array<string | false | null | undefined>): string {
   return values.filter(Boolean).join(' ');
@@ -18,7 +20,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const buttonVariants = {
-  primary: 'border-seal bg-seal text-paper hover:border-seal-active hover:bg-seal-active',
+  primary: 'border-seal-active bg-seal-active text-paper hover:border-seal-dark hover:bg-seal-dark',
   secondary: 'border-paper-border bg-paper text-ink hover:border-seal hover:text-seal-dark',
   ghost: 'border-transparent bg-transparent text-ink-secondary hover:bg-paper-soft hover:text-ink',
   danger: 'border-danger bg-danger text-paper hover:bg-danger-soft hover:text-danger',
@@ -59,7 +61,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 const badgeVariants = {
   neutral: 'bg-paper-soft text-ink-secondary',
   success: 'bg-success-soft text-success',
-  warning: 'bg-warning-soft text-warning',
+  warning: 'bg-warning-soft text-ink-secondary',
   danger: 'bg-danger-soft text-danger',
   info: 'bg-info-soft text-info',
 } as const;
@@ -160,14 +162,25 @@ export interface OverlayProps {
 }
 
 export function Overlay({ open, label, children, onClose, className }: OverlayProps) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!open || !onClose) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    const active = document.activeElement;
+    const session = createModalFocusSession(
+      dialog,
+      active instanceof HTMLElement ? active : null,
+      () => onCloseRef.current?.(),
+    );
+    document.addEventListener('keydown', session.handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', session.handleKeyDown);
+      session.restoreFocus();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, open]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -179,6 +192,7 @@ export function Overlay({ open, label, children, onClose, className }: OverlayPr
       }}
     >
       <section
+        ref={dialogRef}
         className={cx(
           'lumen-overlay-panel max-h-full w-full max-w-lg overflow-auto rounded-lg border border-paper-border bg-paper p-6 shadow-lg',
           className,

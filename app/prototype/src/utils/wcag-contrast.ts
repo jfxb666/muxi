@@ -10,6 +10,17 @@ export interface Rgb {
   b: number;
 }
 
+/** #RRGGBB 字符串 → sRGB 通道(0-1);非法输入返回 null */
+export function parseHex(value: string): Rgb | null {
+  const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value.trim());
+  if (!match) return null;
+  return {
+    r: Number.parseInt(match[1], 16) / 255,
+    g: Number.parseInt(match[2], 16) / 255,
+    b: Number.parseInt(match[3], 16) / 255,
+  };
+}
+
 /** hsl(H S% L%) 字符串 → sRGB 通道(0-1);非法输入返回 null */
 export function parseHsl(value: string): Rgb | null {
   const match = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/.exec(value.trim());

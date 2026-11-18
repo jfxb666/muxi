@@ -13,10 +13,15 @@ import { confirmDialog } from '../core/native-dialog';
 export type SettingsLayer = 'novice' | 'daily' | 'expert';
 
 /** 可选主题：与 theme.json meta.themes 对齐 */
-export type ThemeName = 'control-room' | 'classic-amber' | 'deep-ocean';
-export const THEME_NAMES: ThemeName[] = ['control-room', 'classic-amber', 'deep-ocean'];
+export type ThemeName = 'lumen';
+export type LegacyThemeName = 'control-room' | 'classic-amber' | 'deep-ocean';
+export const THEME_NAMES: ThemeName[] = ['lumen'];
+export const DEFAULT_THEME: ThemeName = 'lumen';
 const isThemeName = (value: unknown): value is ThemeName =>
   typeof value === 'string' && (THEME_NAMES as string[]).includes(value);
+/** 旧桌面配置和无效值统一迁移到唯一支持的 Lumen；下次设置落盘时写回新值。 */
+export const migrateThemeName = (value: unknown): ThemeName =>
+  isThemeName(value) ? value : DEFAULT_THEME;
 export type EndingsAllocation = 'auto' | 'manual';
 /** 模板卡分两类：片头 / 片尾 */
 export type TemplateKind = 'head' | 'tail';
@@ -26,7 +31,7 @@ export type TemplateBusy = '' | `${TemplateKind}-import` | `${TemplateKind}-dele
 export interface SettingsPageState {
   layer: SettingsLayer;
 
-  /** 主题：control-room = 导播间墨蓝黑+信号青（v5 默认），deep-ocean = 深海蓝鲸，classic-amber = 经典琥珀 */
+  /** 唯一支持的 Lumen 主题；旧主题名在读取时迁移。 */
   theme: ThemeName;
   setTheme: (theme: ThemeName) => void;
 
@@ -88,7 +93,7 @@ export interface SettingsPageState {
 
 interface PersistedSettings {
   layer?: SettingsLayer;
-  theme?: ThemeName;
+  theme?: ThemeName | LegacyThemeName;
   materialPath?: string;
   endingPath?: string;
   outputDir?: string;
@@ -135,7 +140,7 @@ const pushTemplateConfig = (kind: TemplateKind, value: string) => {
 export const useSettingsStore = create<SettingsPageState>((set, get) => ({
   layer: persistedSettings.layer ?? 'novice',
 
-  theme: isThemeName(persistedSettings.theme) ? persistedSettings.theme : 'control-room',
+  theme: migrateThemeName(persistedSettings.theme),
   setTheme: (theme) => set({ theme }),
 
 

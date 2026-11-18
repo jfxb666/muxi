@@ -9,11 +9,7 @@ export interface OutputBarProps {
 }
 
 export function OutputBar({ summary, onDeliver, disabled = false }: OutputBarProps) {
-  const statusText = summary.status === 'need-more'
-    ? `再选 ${summary.remaining} 条`
-    : summary.status === 'ready'
-      ? '已达标'
-      : '超出上限';
+  const statusText = summary.status === 'ready' ? '已达标' : '超出上限';
   const statusVariant = summary.status === 'ready'
     ? 'success'
     : summary.status === 'over-limit'
@@ -26,7 +22,11 @@ export function OutputBar({ summary, onDeliver, disabled = false }: OutputBarPro
         <span>已选 <strong className="lumen-numeric text-body text-ink">{summary.count}</strong> 条</span>
         <span>总时长 <strong className="lumen-numeric text-ink">{summary.durationSec.toFixed(1)}</strong> 秒</span>
         <span>平均分 <strong className="lumen-numeric text-ink">{summary.averageScore === null ? '—' : summary.averageScore.toFixed(1)}</strong></span>
-        <Badge variant={statusVariant}>{statusText}</Badge>
+        <Badge variant={statusVariant}>
+          {summary.status === 'need-more' ? (
+            <>再选 <span className="lumen-numeric">{summary.remaining}</span> 条</>
+          ) : statusText}
+        </Badge>
       </div>
       <Button
         variant="primary"

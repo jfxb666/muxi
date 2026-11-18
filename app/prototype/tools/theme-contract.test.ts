@@ -6,7 +6,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AppShell, WorkbenchTabs } from '../src/components/lumen/app-shell.tsx';
 import { CloudStrip } from '../src/components/lumen/cloud-strip.tsx';
 import { OutputBar } from '../src/components/lumen/output-bar.tsx';
-import { Button, EmptyState, Field, Input, Overlay } from '../src/components/lumen/ui.tsx';
+import { createModalFocusSession } from '../src/components/lumen/modal-focus.ts';
+import { Badge, Button, EmptyState, Field, Input, Overlay } from '../src/components/lumen/ui.tsx';
+import { migrateThemeName, THEME_NAMES, useSettingsStore } from '../src/stores/settings.store.ts';
 
 interface ThemeFile {
   meta: { themes: string[]; defaultTheme: string };
@@ -68,16 +70,16 @@ test('Lumen includes readable semantic and monitor colors without gradient token
       raised: '#2A221C',
       text: '#F4EDE4',
     },
-    'brand-primary': '#D74745',
+    'brand-primary': '#A71922',
     'brand-accent': '#D74745',
-    'brand-primary-hover': '#C72D31',
+    'brand-primary-hover': '#A71922',
     'surface-base': '#FFFDFA',
     'surface-raised': '#F7F3EE',
     'surface-elevated': '#ECE5DE',
     'surface-glass': '#F7F3EE',
     'text-primary': '#1B1410',
     'text-secondary': '#40362F',
-    'text-muted': '#73665D',
+    'text-muted': '#40362F',
     'text-inverse': '#FFFDFA',
     'border-subtle': '#ECE5DE',
     'border-strong': '#D8CFC6',
@@ -110,6 +112,17 @@ test('Lumen uses the approved title, UI, and data font stacks', () => {
   assert.deepEqual(Object.keys(theme.shared.boxShadow), ['sm', 'md', 'lg']);
 });
 
+test('Settings state defaults to Lumen and migrates every persisted legacy theme', () => {
+  assert.deepEqual(THEME_NAMES, ['lumen']);
+  assert.equal(useSettingsStore.getState().theme, 'lumen');
+  assert.equal(migrateThemeName('lumen'), 'lumen');
+  for (const legacy of ['control-room', 'classic-amber', 'deep-ocean']) {
+    assert.equal(migrateThemeName(legacy), 'lumen');
+  }
+  assert.equal(migrateThemeName(undefined), 'lumen');
+  assert.equal(migrateThemeName('unknown'), 'lumen');
+});
+
 test('Lumen form, empty, and overlay primitives render accessible markup', () => {
   const form = renderToStaticMarkup(
     h(Field, { label: '工程名称', htmlFor: 'project-name', hint: '用于本地工程识别' },
@@ -125,6 +138,14 @@ test('Lumen form, empty, and overlay primitives render accessible markup', () =>
   assert.match(button, /min-h-11/);
   assert.match(button, />保存</);
 
+  const primary = renderToStaticMarkup(h(Button, { variant: 'primary' }, '去交付'));
+  assert.match(primary, /bg-seal-active/);
+  assert.match(primary, /text-paper/);
+
+  const warningBadge = renderToStaticMarkup(h(Badge, { variant: 'warning' }, '再选 7 条'));
+  assert.match(warningBadge, /bg-warning-soft/);
+  assert.match(warningBadge, /text-ink-secondary/);
+
   const empty = renderToStaticMarkup(h(EmptyState, { title: '暂无候选', description: '请先分析素材' }));
   assert.match(empty, /暂无候选/);
   assert.match(empty, /请先分析素材/);
@@ -134,6 +155,89 @@ test('Lumen form, empty, and overlay primitives render accessible markup', () =>
   assert.match(overlay, /role="dialog"/);
   assert.match(overlay, /aria-modal="true"/);
   assert.match(overlay, /aria-label="工程设置"/);
+});
+
+function keydown(key: string, shiftKey = false): KeyboardEvent {
+  const event = new Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    key: { value: key },
+    shiftKey: { value: shiftKey },
+  });
+  return event as KeyboardEvent;
+}
+
+test('Modal focus session moves, traps, and restores focus with real event behavior', () => {
+  const documentState: { activeElement: unknown } = { activeElement: null };
+  const makeElement = (name: string) => ({
+    name,
+    hidden: false,
+    tabIndex: 0,
+    getAttribute: () => null,
+    focus() { documentState.activeElement = this; },
+  });
+  const hidden = makeElement('hidden');
+  hidden.hidden = true;
+  const first = makeElement('first');
+  const last = makeElement('last');
+  const trigger = makeElement('trigger');
+  const focusable = [hidden, first, last];
+  const dialog = {
+    ownerDocument: documentState,
+    tabIndex: -1,
+    focus() { documentState.activeElement = this; },
+    contains: (target: unknown) => focusable.includes(target as ReturnType<typeof makeElement>),
+    querySelectorAll: () => focusable,
+  };
+  documentState.activeElement = trigger;
+  let escapeCalls = 0;
+  const session = createModalFocusSession(
+    dialog as unknown as HTMLElement,
+    trigger as unknown as HTMLElement,
+    () => { escapeCalls += 1; },
+  );
+
+  assert.equal(documentState.activeElement, first, 'initial focus skips hidden controls');
+
+  documentState.activeElement = last;
+  const forward = keydown('Tab');
+  session.handleKeyDown(forward);
+  assert.equal(forward.defaultPrevented, true);
+  assert.equal(documentState.activeElement, first, 'forward Tab wraps from last to first');
+
+  const backward = keydown('Tab', true);
+  session.handleKeyDown(backward);
+  assert.equal(backward.defaultPrevented, true);
+  assert.equal(documentState.activeElement, last, 'Shift+Tab wraps from first to last');
+
+  const escape = keydown('Escape');
+  session.handleKeyDown(escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(escapeCalls, 1);
+
+  session.restoreFocus();
+  assert.equal(documentState.activeElement, trigger);
+});
+
+test('Modal focus session keeps an empty dialog keyboard reachable', () => {
+  const documentState: { activeElement: unknown } = { activeElement: null };
+  const trigger = { focus() { documentState.activeElement = this; } };
+  const dialog = {
+    ownerDocument: documentState,
+    focus() { documentState.activeElement = this; },
+    contains: () => false,
+    querySelectorAll: () => [],
+  };
+  const session = createModalFocusSession(
+    dialog as unknown as HTMLElement,
+    trigger as unknown as HTMLElement,
+  );
+  assert.equal(documentState.activeElement, dialog);
+  const tab = keydown('Tab');
+  session.handleKeyDown(tab);
+  assert.equal(tab.defaultPrevented, true);
+  assert.equal(documentState.activeElement, dialog);
+  session.restoreFocus();
+  assert.equal(documentState.activeElement, trigger);
 });
 
 test('WorkbenchTabs exposes all three tabs without sequential locks', () => {
@@ -151,7 +255,7 @@ test('OutputBar communicates thresholds and owns the delivery CTA', () => {
     summary: { count: 1, durationSec: 10, averageScore: 80, status: 'need-more', remaining: 7 },
     onDeliver: () => {},
   }));
-  assert.match(needMore, /再选 7 条/);
+  assert.match(needMore, /再选 <span class="lumen-numeric">7<\/span> 条/);
   assert.match(needMore, /去交付/);
   assert.match(needMore, /disabled=""/);
 
