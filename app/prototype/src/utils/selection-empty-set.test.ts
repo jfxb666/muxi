@@ -9,7 +9,18 @@ import { resolveAcceptedIds } from './selection-compose';
 import { runEstimate } from './selection-estimate';
 import type { AiPoint } from '../desktop/bridge';
 
-const point = (id: string): AiPoint => ({ point_id: id, episode: 1, start_ms: 0, end_ms: 1000, content: '', type: 'highlight', score: 80 });
+const point = (id: string): AiPoint => ({
+  point_id: id,
+  sub_index: 0,
+  episode: 1,
+  start_ms: 0,
+  end_ms: 1000,
+  content: '',
+  description: '',
+  tag: '',
+  type: 'highlight',
+  score: 80,
+});
 
 test('没有任何采纳点时,pointIds 是空数组而不是 undefined', () => {
   const ids = resolveAcceptedIds([point('a'), point('b')], { a: 'rejected', b: 'pending' });
