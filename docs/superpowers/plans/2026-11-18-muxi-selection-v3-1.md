@@ -65,15 +65,15 @@ app/prototype/src/
 - Create: `app/prototype/src/components/lumen/output-bar.tsx`
 - Test: `app/prototype/src/utils/selection-state.ts`
 - Test: `app/prototype/src/utils/selection-state.test.ts`
-- Test: `app/prototype/e2e/lumen-shell.spec.ts`
+- Modify: `app/prototype/tools/theme-contract.test.ts`
 
 - [ ] **Step 1：写 token/产出栏纯函数失败测试。** 覆盖 `summarizeAccepted(points, decisions)` 的 0、7、8、20、21 条，返回 `{count,durationSec,averageScore,status:'need-more'|'ready'|'over-limit',remaining}`；无数据平均分 `null`，不是 0。
 - [ ] **Step 2：运行 RED。** `cd app/prototype && npx tsx --test src/utils/selection-state.test.ts`；Expected：模块或导出不存在，非零退出。
 - [ ] **Step 3：最小实现并 GREEN。** 再跑同命令，Expected：全部通过。
-- [ ] **Step 4：先写外壳 Playwright 失败测试。** 导航三主页面、三 Tab role、唯一主按钮“去交付”、44px 目标、键盘 focus、云端条 progressbar、无横向滚动；此时页面未接入应失败。
-- [ ] **Step 5：运行 RED。** `pnpm exec playwright test e2e/lumen-shell.spec.ts`；Expected：找不到 Lumen 导航/主按钮。
+- [ ] **Step 4：先写 Lumen token 失败测试。** 在 theme-contract 测试中断言 paper/ink/seal、语义色、字族、radius/shadow，以及无渐变 token；此时旧暗色 token 应使命题失败。
+- [ ] **Step 5：运行 RED。** `npx tsx --test tools/theme-contract.test.ts`；Expected：Lumen token 断言失败。
 - [ ] **Step 6：实现 token 与外壳。** 写入批准的 paper/ink/seal/语义色、宋体标题、UI/等宽字族、4px 间距、6/10/14 radius、三档 shadow；实现 56/38/48px 外壳、独立滚动内容、底部产出栏、Lucide 图标文字/aria-label、focus-visible、reduced-motion，禁用渐变。
-- [ ] **Step 7：运行 GREEN 与构建。** 重跑 shell spec、`pnpm run typecheck && pnpm run build`；Expected：exit 0。
+- [ ] **Step 7：运行 GREEN 与构建。** 重跑 `npx tsx --test tools/theme-contract.test.ts src/utils/selection-state.test.ts`、`pnpm run typecheck && pnpm run build`；Expected：exit 0。完整导航/唯一主按钮 Playwright 验收在 Task 3 页面接线后执行。
 - [ ] **Step 8：提交。** `git add app/prototype && git commit -m "feat(v3.1): add Lumen foundation and application shell"`。
 
 ## Task 2：全新工作台 store、工程隔离与持久化
@@ -123,9 +123,10 @@ interface SelectionPersistedV1 {
 - Create: `app/prototype/src/utils/selection-analysis.ts`
 - Test: `app/prototype/src/utils/selection-analysis.test.ts`
 - Test: `app/prototype/e2e/library.spec.ts`
+- Test: `app/prototype/e2e/lumen-shell.spec.ts`
 
 - [ ] **Step 1：写失败测试。** 覆盖搜索大小写/空串、当前工程优先、加载/空/部分失败；`deep→llmEnabled:true`、`quick→false`；只有 create+config+open 成功才允许 analysis；缺台词表先 `analysisRun`，再 `aiAnalyze`，失败保留真实原因。
-- [ ] **Step 2：RED。** 分别运行 `npx tsx --test src/utils/selection-analysis.test.ts` 与 `pnpm exec playwright test e2e/library.spec.ts`；Expected：函数/新面板不存在。
+- [ ] **Step 2：RED。** 分别运行 `npx tsx --test src/utils/selection-analysis.test.ts`、`pnpm exec playwright test e2e/library.spec.ts e2e/lumen-shell.spec.ts`；Expected：函数/新面板不存在，旧五步/暗色页面不满足 Lumen 导航与唯一主按钮断言。shell spec 覆盖三主页面、三 Tab role、44px 目标、键盘 focus、云端条 progressbar、无横向滚动。
 - [ ] **Step 3：实现工程库。** 真实 `projectList`、搜索/刷新、真实首帧/无帧占位、继续选片；新建面板调用 `projectCreate → projectConfigSet → projectOpen`，模式说明不得把 quick 写成云端模式。
 - [ ] **Step 4：实现扫描闭环。** 订阅真实 `onProgress(task='ai-analyze')`，支持取消、重试、保留已完成点；成本读取 `llmUsageSummary`，Key 状态读取 `llmProvidersGet`，没有额度字段就显示“未提供额度查询”，不造余额。
 - [ ] **Step 5：接入新工作台骨架。** 移除步骤轨和旧 CTA；自由切换三 Tab，冷启动仍工程库，后台完成不强制跳 Tab。
