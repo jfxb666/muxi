@@ -1,6 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap");
-@import url("https://font.emtech.cc/css/chironHeiHK");
-
+/* 外链字体已移除：桌面壳 CSP 仅允许 style-src 'self' 'unsafe-inline'，
+   且系统字体栈（Segoe UI / 微软雅黑 / ui-monospace）已完整覆盖显示需求。 */
 :root {
   --font-display: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-body: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;

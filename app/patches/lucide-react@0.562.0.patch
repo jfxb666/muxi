@@ -1,0 +1,15 @@
+diff --git a/dist/esm/Icon.js b/dist/esm/Icon.js
+index 3785d0e8c5d8c4b0123e289da54fe411fcc163c7..816944b67c979a85c54e465124b0ac879ba08f31 100644
+--- a/dist/esm/Icon.js
++++ b/dist/esm/Icon.js
+@@ -33,8 +33,8 @@ const Icon = forwardRef(
+       ...rest
+     },
+     [
+-      ...iconNode.map(([tag, attrs]) => createElement(tag, attrs)),
+-      ...Array.isArray(children) ? children : [children]
++      ...iconNode.map(([tag, attrs], i) => createElement(tag, { key: `lucide-${i}`, ...attrs })),
++      ...Array.isArray(children) ? children.map((child, i) => child && typeof child === 'object' && !child.key ? { ...child, key: `lucide-child-${i}` } : child) : [children]
+     ]
+   )
+ );

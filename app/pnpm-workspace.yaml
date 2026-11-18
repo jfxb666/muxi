@@ -15,3 +15,6 @@ allowBuilds:
   # 其 postinstall 会连 github 下载 → 显式 false(pnpm 11 对未决构建脚本直接报错)
   electron-winstaller: false
   esbuild: true
+
+patchedDependencies:
+  lucide-react@0.562.0: patches/lucide-react@0.562.0.patch

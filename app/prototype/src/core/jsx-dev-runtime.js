@@ -170,11 +170,47 @@ export function jsxs(type, config, maybeKey) {
   return jsx(type, config, maybeKey);
 }
 
+// 轻量复刻 React 官方 jsxWithValidation 的 key 校验语义：
+// 官方实现中 children 留在 props 内传给 createElement（不在第三参位置），
+// 再按 isStaticChildren 分支校验——静态多子 JSX 的每个子元素只标记 validated
+// 不告警，仅动态数组（如 arr.map(...)）中缺 key 的元素才告警。
+// 旧实现把 children 作为 createElement 第三参传入，导致 React dev 把
+// 所有静态多子 JSX 当动态列表校验，产生大量假 "missing key" 警告。
+const validateChildKeyLocation = (node) => {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) warnIfMissingKey(node[i]);
+    return;
+  }
+  if (node._store) node._store.validated = true;
+};
+
+const warnIfMissingKey = (element) => {
+  if (!element || typeof element !== 'object' || !element._store) return;
+  if (element._store.validated || element.key != null) return;
+  element._store.validated = true;
+  console.error(
+    'Warning: Each child in a list should have a unique "key" prop. ' +
+      'See https://reactjs.org/link/warning-keys for more information.',
+  );
+};
+
 export function jsxDEV(type, props, key, isStaticChildren, source, self) {
-  const { children, ...restProps } = props || {};
   const sourceObj = source || null;
+  const children = props ? props.children : undefined;
+  const restProps = {};
+  if (props) {
+    for (const propName in props) {
+      if (
+        Object.prototype.hasOwnProperty.call(props, propName) &&
+        propName !== 'children'
+      ) {
+        restProps[propName] = props[propName];
+      }
+    }
+  }
   const elementProps = {
-    ...restProps,
+    ...props,
     key,
     __source: sourceObj,
     __self: self,
@@ -199,7 +235,25 @@ export function jsxDEV(type, props, key, isStaticChildren, source, self) {
     }
   }
 
-  return React.createElement(type, elementProps, children);
+  const element = React.createElement(type, elementProps);
+
+  if (children !== undefined) {
+    if (isStaticChildren) {
+      if (Array.isArray(children)) {
+        for (let i = 0; i < children.length; i++) validateChildKeyLocation(children[i]);
+      } else {
+        console.error(
+          'React.jsx: Static children should always be an array. ' +
+            'You are likely explicitly calling React.jsxs or React.jsxDEV. ' +
+            'Use the Babel transform instead.',
+        );
+      }
+    } else {
+      validateChildKeyLocation(children);
+    }
+  }
+
+  return element;
 }
 
 export const Fragment = React.Fragment;
