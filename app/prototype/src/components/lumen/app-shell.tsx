@@ -23,9 +23,9 @@ interface NavigationItem {
 }
 
 const navigationItems: NavigationItem[] = [
-  { id: 'library', label: '素材库', icon: Library },
-  { id: 'selection', label: '选片工作台', icon: Scissors },
-  { id: 'review', label: '交付复盘', icon: ClipboardCheck },
+  { id: 'library', label: '工程库', icon: Library },
+  { id: 'selection', label: '选片台', icon: Scissors },
+  { id: 'review', label: '复盘', icon: ClipboardCheck },
 ];
 
 export interface AppShellProps {
@@ -116,9 +116,9 @@ export function AppShell({
 }
 
 const workbenchTabs: Array<{ id: WorkbenchTab; label: string; icon: LucideIcon }> = [
-  { id: 'candidates', label: '候选素材', icon: ListChecks },
+  { id: 'candidates', label: '候选池', icon: ListChecks },
   { id: 'compose', label: '组合编排', icon: SlidersHorizontal },
-  { id: 'delivery', label: '交付导出', icon: PackageCheck },
+  { id: 'delivery', label: '交付', icon: PackageCheck },
 ];
 
 export interface WorkbenchTabsProps {

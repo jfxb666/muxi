@@ -243,9 +243,9 @@ test('Modal focus session keeps an empty dialog keyboard reachable', () => {
 test('WorkbenchTabs exposes all three tabs without sequential locks', () => {
   const html = renderToStaticMarkup(h(WorkbenchTabs, { activeTab: 'compose', onChange: () => {} }));
   assert.equal((html.match(/role="tab"/g) ?? []).length, 3);
-  assert.match(html, /候选素材/);
+  assert.match(html, /候选池/);
   assert.match(html, /组合编排/);
-  assert.match(html, /交付导出/);
+  assert.match(html, /交付/);
   assert.equal((html.match(/aria-selected="true"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /disabled/);
 });

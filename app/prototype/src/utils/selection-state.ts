@@ -59,6 +59,7 @@ export interface SelectionProjectState {
   runResult: DesktopPipelineResult | null;
   analyzing: boolean;
   generating: boolean;
+  analysisMode: 'deep' | 'quick' | null;
   decisions: Record<string, CandidateDecision>;
 }
 
@@ -135,6 +136,7 @@ export function initialSelectionProject(projectId: string): SelectionProjectStat
     runResult: null,
     analyzing: false,
     generating: false,
+    analysisMode: null,
     decisions: {},
   };
 }
