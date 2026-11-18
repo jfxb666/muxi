@@ -72,7 +72,7 @@ export function ProjectGrid({ projects, currentId, loading, error, searched, onO
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {projects.map((project) => (
-        <Card key={project.id} data-resume={project.id === currentId} className="overflow-hidden shadow-none transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-sm">
+        <Card key={project.id} data-testid="project-row" data-project-id={project.id} aria-label={project.title} data-resume={project.id === currentId} className="overflow-hidden shadow-none transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-sm">
           <ProjectCover project={project} />
           <div className="flex flex-col gap-3 p-4">
             <div className="flex items-start justify-between gap-3">

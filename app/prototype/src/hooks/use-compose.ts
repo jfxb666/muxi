@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComboEstimateResult, ProjectConfigResponse } from '../desktop/bridge';
 import { useSelectionStore } from '../stores/selection.store';
 import { resolveAcceptedIds } from '../utils/selection-compose';
-import { createEstimateGate, debouncedEstimate, filterOverrides, runEstimate } from '../utils/oneclick-estimate';
+import { createEstimateGate, debouncedEstimate, filterOverrides, runEstimate } from '../utils/selection-estimate';
 
 const desktopBridge = () =>
   (globalThis as { desktop?: { comboEstimate(overrides: Record<string, unknown>, pointIds?: string[]): Promise<ComboEstimateResult> } })

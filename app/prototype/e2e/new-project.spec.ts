@@ -1,36 +1,47 @@
 /**
- * W6.1 E2E · 关键路径 2:新建工程(桌面壳单文档内驱动)。
- * 项目库 → 新建项目 → mock 选目录 + projectCreate 落库 → 进入工作台,
- * 工程名/素材目录上屏,步骤 1 可见;回项目库能看到新工程行。
+ * v3.1 新建工程契约:选目录 + 扫描模式 → projectCreate/setProjectConfig/projectOpen 真实串联,
+ * 落库后回到工程库能看到新工程;扫描模式决定是否调用云端模型。
  */
 import { test, expect } from '@playwright/test';
 
 test.describe('新建工程', () => {
-  test('新建项目:选目录 → 创建工程 → 进入工作台显示工程名', async ({ page }) => {
+  test('选目录 → 创建工程 → 进入选片台显示工程名与扫描模式', async ({ page }) => {
     await page.goto('/desktop.html');
-    await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
-
-    await page.getByTestId('create-project').click();
-
-    // mock 桥同步返回固定目录并创建工程;桌面壳内切到工作台(同文档,无 URL 变化)。
-    // mock materialTags 立即回 2 集 → 网格直接是已导入态。
-    await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('material-loaded').getByText('新剧素材', { exact: true })).toBeVisible();
-    await expect(page.getByText('① 素材导入', { exact: false })).toBeVisible();
-    // v5 吸顶步骤轨出现(工作台骨架),步骤 1 主按钮「开始 AI 识别」可用
-    await expect(page.getByTestId('workflow-stepsbar')).toBeVisible();
-    await expect(page.getByRole('button', { name: '开始 AI 识别' })).toBeEnabled();
+    await expect(page.getByRole('heading', { name: '工程库', exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: '新建工程' }).click();
+    await page.getByRole('button', { name: '选择素材目录' }).click();
+    await page.getByLabel('工程名称').fill('E2E 新剧');
+    await page.getByLabel('台词快扫').check();
+    await page.getByRole('button', { name: '创建并扫描' }).click();
+    await expect(page.getByRole('tablist', { name: '选片工作台' })).toBeVisible();
+    await expect(page.getByText('E2E 新剧', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('本地规则扫描', { exact: true })).toBeVisible();
   });
 
-  test('新建后回项目库可见第 6 个工程行', async ({ page }) => {
+  test('全片精看走云端:配置写入 llmEnabled 且界面显示云端扫描', async ({ page }) => {
     await page.goto('/desktop.html');
     await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
-    await page.getByTestId('create-project').click();
-    await expect(page.getByTestId('material-loaded')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: '新建工程' }).click();
+    await page.getByRole('button', { name: '选择素材目录' }).click();
+    await page.getByLabel('工程名称').fill('E2E 精看剧');
+    await page.getByLabel('全片精看').check();
+    await page.getByRole('button', { name: '创建并扫描' }).click();
+    await expect(page.getByRole('tablist', { name: '选片工作台' })).toBeVisible();
+    // 精看=云端模式:云端状态条如实报「云端 AI」状态,不会说成本地规则
+    await expect(page.getByText(/^云端 AI (就绪|未配置|扫描中)$/)).toBeVisible();
+    await expect(page.getByText('本地规则扫描', { exact: true })).toHaveCount(0);
+  });
 
-    // 顶栏「项目库」按钮 → slicebench:navigate 回项目库(同一份 mock 状态,6 行)
-    await page.getByRole('button', { name: '项目库' }).click();
+  test('新建后回工程库可见第 6 个工程', async ({ page }) => {
+    await page.goto('/desktop.html');
+    await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
+    await page.getByRole('button', { name: '新建工程' }).click();
+    await page.getByRole('button', { name: '选择素材目录' }).click();
+    await page.getByLabel('工程名称').fill('E2E 第六部');
+    await page.getByRole('button', { name: '创建并扫描' }).click();
+    await expect(page.getByRole('tablist', { name: '选片工作台' })).toBeVisible();
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '工程库' }).click();
     await expect(page.getByTestId('project-row')).toHaveCount(6, { timeout: 15_000 });
-    await expect(page.getByTestId('project-row').filter({ hasText: '新剧素材' })).toHaveCount(1);
+    await expect(page.getByTestId('project-row').filter({ hasText: 'E2E 第六部' })).toHaveCount(1);
   });
 });

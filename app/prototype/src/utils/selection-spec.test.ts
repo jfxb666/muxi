@@ -5,7 +5,7 @@ import {
   composeSelectionToSpec,
   namingPreviews,
   stageFromProgress,
-} from './oneclick-compose';
+} from './selection-spec';
 
 // ---- applyNamingToken ----
 

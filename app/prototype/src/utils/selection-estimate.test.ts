@@ -9,7 +9,7 @@ import {
   preRunConfigPatch,
   estimateBadgeTotal,
   createEstimateGate,
-} from './oneclick-estimate';
+} from './selection-estimate';
 import type { ComboEstimateResult } from '../desktop/bridge';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

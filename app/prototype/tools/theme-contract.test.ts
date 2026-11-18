@@ -257,7 +257,8 @@ test('OutputBar communicates thresholds and owns the delivery CTA', () => {
   }));
   assert.match(needMore, /再选 <span class="lumen-numeric">7<\/span> 条/);
   assert.match(needMore, /去交付/);
-  assert.match(needMore, /disabled=""/);
+  // 禁用态用 aria-disabled:原生 disabled 会让按钮失去键盘焦点,键盘用户听不到"再选 N 条"
+  assert.match(needMore, /aria-disabled="true"/);
 
   const ready = renderToStaticMarkup(h(OutputBar, {
     summary: { count: 8, durationSec: 80, averageScore: 80, status: 'ready', remaining: 0 },
@@ -265,7 +266,7 @@ test('OutputBar communicates thresholds and owns the delivery CTA', () => {
   }));
   assert.match(ready, /已达标/);
   assert.match(ready, /80\.0/);
-  assert.doesNotMatch(ready, /disabled=""/);
+  assert.doesNotMatch(ready, /aria-disabled="true"/);
 });
 
 test('AppShell scopes selection furniture and main scrolling to the selection section', () => {

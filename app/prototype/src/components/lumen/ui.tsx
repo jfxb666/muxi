@@ -27,9 +27,11 @@ const buttonVariants = {
 } as const;
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant = 'secondary', type = 'button', ...props },
+  { className, variant = 'secondary', type = 'button', disabled, onClick, ...props },
   ref,
 ) {
+  // 禁用态用 aria-disabled 而不是原生 disabled:原生 disabled 的按钮拿不到键盘焦点,
+  // 键盘用户就没机会听到"为什么不能点"(产出栏「再选 N 条」)。点击仍被拦截。
   return (
     <button
       ref={ref}
@@ -37,9 +39,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cx(
         'lumen-control inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border px-4 text-body font-medium',
         'disabled:cursor-not-allowed disabled:opacity-50',
+        disabled ? 'lumen-control-disabled cursor-not-allowed opacity-50' : '',
         buttonVariants[variant],
         className,
       )}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? (event) => event.preventDefault() : onClick}
       {...props}
     />
   );

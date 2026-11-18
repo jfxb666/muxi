@@ -20,8 +20,6 @@ import {
 import { useSettingsStore, type ThemeName } from '../prototype/src/stores/settings.store';
 import { desktop, type DesktopTemplateFile, type UpdateState } from '../prototype/src/desktop/bridge';
 import { confirmDialog } from '../prototype/src/core/native-dialog';
-import { EndingLibraryPanel } from '../prototype/src/components/oneclick/ending-library-panel';
-import { ParamPanel } from '../prototype/src/components/oneclick/param-panel';
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -250,11 +248,9 @@ export function SettingsDrawer({
           {/* Content body */}
           <div className="flex-1 min-h-0 overflow-y-auto p-base space-y-comfortable text-body">
             {workbench && activeTab === 'appearance' && <AppearancePanel />}
-            {workbench && activeTab === 'params' && <ParamPanel />}
             {workbench && activeTab === 'key' && <WorkbenchKeyPanel />}
             {workbench && activeTab === 'dir' && <WorkbenchDirPanel />}
             {workbench && activeTab === 'template' && <WorkbenchTemplatePanel />}
-            {workbench && activeTab === 'ending' && <EndingLibraryPanel />}
             {workbench && activeTab === 'update' && <WorkbenchUpdatePanel />}
             {!workbench && (
             <>

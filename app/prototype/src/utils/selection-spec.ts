@@ -4,7 +4,7 @@ import type {
 } from '../desktop/bridge';
 
 /** 生成进度五阶段(探测 → OCR → AI 标记 → 组合 → 建稿) */
-export type OneclickRunStage = 'probe' | 'ocr' | 'ai' | 'plan' | 'draft';
+export type RunStage = 'probe' | 'ocr' | 'ai' | 'plan' | 'draft';
 
 /**
  * 命名 token → 渲染值;{序号} 按条内序号(1 起,两位补零),
@@ -65,7 +65,7 @@ export function applyNamingToken(
 }
 
 /** 产线子任务 → 五阶段归一表;键与 run_pipeline emit 的 task 名一致 */
-const PIPELINE_TASK_STAGE: Record<string, OneclickRunStage> = {
+const PIPELINE_TASK_STAGE: Record<string, RunStage> = {
   probe: 'probe',
   ocr: 'ocr',
   merge: 'ocr',
@@ -82,7 +82,7 @@ const PIPELINE_TASK_STAGE: Record<string, OneclickRunStage> = {
 /** 产线进度事件 → 五阶段;非产线事件或未知子任务返回 null(界面保持原阶段) */
 export function stageFromProgress(
   ev: Pick<TaskProgressEvent, 'task' | 'pipelineTask'>,
-): OneclickRunStage | null {
+): RunStage | null {
   if (ev.task !== 'pipeline') return null;
   const raw =
     typeof ev.pipelineTask === 'string' ? ev.pipelineTask.trim().toLowerCase() : '';

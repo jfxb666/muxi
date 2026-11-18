@@ -13,8 +13,8 @@ import {
   type DeliveryReport,
 } from '../utils/selection-delivery';
 import { flushPersistedState } from '../core/desktop-state';
-import { composeSelectionToSpec } from '../utils/oneclick-compose';
-import { filterOverrides } from '../utils/oneclick-estimate';
+import { composeSelectionToSpec } from '../utils/selection-spec';
+import { filterOverrides } from '../utils/selection-estimate';
 
 /** 交付 manifest 的持久化键:按 projectId 存最近一次成功交付 */
 export const DELIVERY_MANIFEST_KEY = 'selection.v3.1.delivery';

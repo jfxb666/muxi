@@ -67,13 +67,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     // 工程上下文从桌面壳 props 无法拿到(壳自身可能就是崩溃源),从 store 快照兜底取
     let projectName = '';
-    let stage: number | null = null;
     try {
       // 动态引用避免顶层循环依赖(zustand store 不引本文件,安全)
-      const { useOneclickStore } = require('../stores/oneclick.store') as typeof import('../stores/oneclick.store');
-      const snapshot = useOneclickStore.getState();
-      projectName = snapshot.projectName;
-      stage = snapshot.stage;
+      const { useSelectionStore } = require('../stores/selection.store') as typeof import('../stores/selection.store');
+      projectName = useSelectionStore.getState().title;
     } catch {
       // store 不可用(极端崩溃)时如实留空
     }
@@ -81,7 +78,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       error,
       page: this.props.page,
       projectName,
-      stage,
+      stage: null,
       extra: {
         componentStack: String(info?.componentStack ?? '').slice(0, 2000),
         runStage: stageOf(error),

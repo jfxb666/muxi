@@ -5,7 +5,7 @@ import type { ComboEstimateResult, ComboItem } from '../desktop/bridge';
  * preferMode 不在其中——它不参与 build_combos,变更须先 setProjectConfig 落盘再重算。
  * W5.1 增补 genre:题材结构库入口,选题材后组合排序偏置与 structure 摘要随预估实时生效。
  */
-export const ONECLICK_ESTIMATE_KEYS = [
+export const ESTIMATE_KEYS = [
   'timelineCount',
   'customQuantity',
   'quantityMode',
@@ -20,7 +20,7 @@ export const ONECLICK_ESTIMATE_KEYS = [
   'genre',
 ] as const;
 
-export type OneclickEstimateKey = (typeof ONECLICK_ESTIMATE_KEYS)[number];
+export type SelectionEstimateKey = (typeof ESTIMATE_KEYS)[number];
 
 /** 防抖执行器:重复触发不叠加,窗口内只执行最后一次参数;cancel 丢弃挂起任务 */
 export function debouncedEstimate<A extends unknown[]>(
@@ -69,7 +69,7 @@ export function createEstimateGate(): EstimateGate {
 /** 只保留白名单键,其余(preferMode、AI 配置等)一律剔除,不进实时预估 */
 export function filterOverrides(patch: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const key of ONECLICK_ESTIMATE_KEYS) {
+  for (const key of ESTIMATE_KEYS) {
     if (key in patch) out[key] = patch[key];
   }
   return out;

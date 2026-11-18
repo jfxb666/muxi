@@ -52,8 +52,13 @@ select {
   transition-timing-function: ease-out;
 }
 
-.lumen-control:active:not(:disabled) {
+.lumen-control:active:not([aria-disabled="true"]):not(:disabled) {
   transform: translateY(1px);
+}
+
+.lumen-control-disabled:hover {
+  /* 禁用态不上浮、不变色:外观与不可用语义一致 */
+  transform: none;
 }
 
 .lumen-overlay {

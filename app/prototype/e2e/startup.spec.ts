@@ -1,60 +1,44 @@
 /**
- * W6.1 E2E · 关键路径 1:启动(项目库,桌面壳单文档内驱动)。
- * mock 桌面桥(desktop/index.tsx 挂 OnboardingPanel 前已装 install-browser-mock)
- * → 5 个演示工程可见、关键文案与工具栏入口齐全、勾选/批量工厂入口可用。
+ * v3.1 启动契约:冷启动落在工程库,不抢先进工作台;工具栏入口齐全;
+ * 工程行来自真实 projectList(浏览器下是测试夹具),没有演示数据。
  */
 import { test, expect } from '@playwright/test';
 
-test.describe('启动 · 项目库', () => {
-  test('冷启动先落在首页，而不是工作台', async ({ page }) => {
+test.describe('启动 · 工程库', () => {
+  test('冷启动先落在工程库,不显示选片工作台', async ({ page }) => {
     await page.goto('/desktop.html');
-    // 首屏（Splash 退场后）必须是项目库首页；工作台的驾驶舱流程卡不得抢先出现
-    await expect(page.getByRole('heading', { name: '项目库' })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('workflow-stepsbar')).toHaveCount(0);
-    await expect(page.getByTestId('open-dashboard')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '工程库', exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('tablist', { name: '选片工作台' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
   });
 
-  test('页面打开显示项目库标题与 5 个演示工程', async ({ page }) => {
-    await page.goto('/desktop.html');
-    await expect(page.getByRole('heading', { name: '项目库' })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText('一部剧一个工程', { exact: false })).toBeVisible();
-    await expect(page.getByTestId('project-row')).toHaveCount(5);
-    await expect(page.getByText('剧一', { exact: true })).toBeVisible();
-    await expect(page.getByText('剧五', { exact: true })).toBeVisible();
-  });
-
-  test('工具栏入口齐全:驾驶舱/刷新/批量工厂/批量导入/新建项目', async ({ page }) => {
+  test('工程库显示真实工程与当前工程标记', async ({ page }) => {
     await page.goto('/desktop.html');
     await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
-    await expect(page.getByTestId('open-dashboard')).toBeVisible();
-    await expect(page.getByTestId('batch-factory')).toBeVisible();
-    await expect(page.getByTestId('batch-import')).toBeVisible();
-    await expect(page.getByTestId('create-project')).toBeVisible();
-    await expect(page.getByText('刷新', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('project-row')).toHaveCount(5);
+    await expect(page.getByRole('button', { name: '继续选片' })).toHaveCount(5);
+    // 冷启动没有打开工程:不应凭空标出「当前工程」
+    await expect(page.getByTestId('project-row').filter({ hasText: '当前工程' })).toHaveCount(0);
   });
 
-  test('勾选 2 部剧后批量工厂按钮带计数,清空后禁用', async ({ page }) => {
+  test('顶栏入口齐全:新建工程/搜索/刷新/任务/素材/设置', async ({ page }) => {
     await page.goto('/desktop.html');
-    const boxes = page.getByTestId('project-select');
-    await expect(boxes).toHaveCount(5, { timeout: 20_000 });
-    const factory = page.getByTestId('batch-factory');
-    await expect(factory).toBeDisabled();
-
-    await boxes.nth(0).check();
-    await boxes.nth(1).check();
-    await expect(factory).toBeEnabled();
-    await expect(factory).toContainText('2');
-
-    await boxes.nth(0).uncheck();
-    await boxes.nth(1).uncheck();
-    await expect(factory).toBeDisabled();
+    await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
+    await expect(page.getByRole('button', { name: '新建工程' })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: '搜索工程' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '刷新' })).toBeVisible();
+    const globalOps = page.getByRole('navigation', { name: '主导航' }).locator('..');
+    await expect(globalOps).toBeVisible();
+    for (const name of ['任务', '素材', '设置']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    }
   });
 
-  test('项目行有五节点迷你进度与「识别」行动按钮', async ({ page }) => {
+  test('搜索无命中时不显示任何工程行', async ({ page }) => {
     await page.goto('/desktop.html');
-    const firstRow = page.getByTestId('project-row').first();
-    await expect(firstRow).toBeVisible({ timeout: 20_000 });
-    await expect(firstRow.getByTestId('project-mini-pipeline')).toBeVisible();
-    await expect(firstRow.getByTestId('project-action-analyze')).toContainText('识别');
+    await expect(page.getByTestId('project-row')).toHaveCount(5, { timeout: 20_000 });
+    await page.getByRole('searchbox', { name: '搜索工程' }).fill('绝对不存在-zzz');
+    await expect(page.getByText('没有匹配的工程')).toBeVisible();
+    await expect(page.getByTestId('project-row')).toHaveCount(0);
   });
 });
