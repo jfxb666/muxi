@@ -290,9 +290,9 @@ interface SelectionPersistedV1 {
 - [ ] **Step 4：全量新鲜验证。** 依次跑 Electron、前端、Python、typecheck、build、Playwright；记录实际数量、exit code、既有 warnings 与新增 warning（必须为零新增）。
 - [ ] **Step 5：提交与 tag。** 提交 `test(v3.1): verify responsive accessible selection desk`，打 `v3.1-phase5`。
 
-## Task 13：整分支独立评审与修复
+## Task 13：整分支当前会话评审与修复
 
-- [ ] 生成从 `v3.1-baseline` 到 HEAD 的 review package，交给 fresh-context reviewer；提供规格、计划、ledger、Review Focus。
+- [ ] 生成从 `v3.1-baseline` 到 HEAD 的 review package，由当前会话按规格、计划、ledger、Review Focus 自审；用户已明确不开子代理，最终报告必须说明这不是独立评审。
 - [ ] **Review Focus：** 显式空 pointIds；跨工程状态泄漏；过期预估/预览回包；模型 confidence 缺省；跨片段 tail5；草稿精确关联；Key/日志脱敏；产品静态演示数据；旧视觉/步骤轨残留；1024px 与200%文本。
 - [ ] Critical/Important 只做一轮集中修复，每项 RED→GREEN 后全量回归；Minor 记录 deferred，不擅自扩大范围。
 - [ ] 最终 git diff/status/tag 检查；不 push、不合并 main，向用户报告分支、标签、验证证据、rulings 与 deferred minors。
