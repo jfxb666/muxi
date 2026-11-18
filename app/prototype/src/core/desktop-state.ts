@@ -32,26 +32,49 @@ export const readPersistedState = <T,>(key: string, fallback: T, legacyKey?: str
   return fallback;
 };
 
-const pending = new Map<string, ReturnType<typeof setTimeout>>();
+interface PendingWrite {
+  timer: ReturnType<typeof setTimeout>;
+  value: unknown;
+  promise: Promise<boolean>;
+  resolve: (saved: boolean) => void;
+}
 
-export const writePersistedState = (key: string, value: unknown) => {
+const pending = new Map<string, PendingWrite>();
+
+/**
+ * 去抖写入并返回真实保存结果。同一 key 的连续调用共享一次写入，
+ * 避免旧请求的失败/成功回包覆盖最新状态。
+ */
+export const writePersistedState = (key: string, value: unknown): Promise<boolean> => {
   const bridge = desktop;
   if (bridge?.saveState) {
     const previous = pending.get(key);
-    if (previous) clearTimeout(previous);
-    pending.set(
-      key,
-      setTimeout(() => {
-        pending.delete(key);
-        void bridge.saveState(key, value);
-      }, 250),
-    );
-    return;
+    if (previous) {
+      clearTimeout(previous.timer);
+      previous.value = value;
+      previous.timer = setTimeout(() => flushPendingWrite(key, bridge.saveState.bind(bridge)), 250);
+      return previous.promise;
+    }
+
+    let resolve!: (saved: boolean) => void;
+    const promise = new Promise<boolean>((done) => { resolve = done; });
+    const entry = { value, promise, resolve } as PendingWrite;
+    entry.timer = setTimeout(() => flushPendingWrite(key, bridge.saveState.bind(bridge)), 250);
+    pending.set(key, entry);
+    return promise;
   }
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return Promise.resolve(false);
   try {
     localStorage.setItem(`${LEGACY_PREFIX}${key}`, JSON.stringify(value));
+    return Promise.resolve(true);
   } catch {
-    // 配额满（模板缩略图是 data URL）时静默放弃，不影响页面交互
+    return Promise.resolve(false);
   }
 };
+
+function flushPendingWrite(key: string, save: (key: string, value: unknown) => Promise<boolean>) {
+  const entry = pending.get(key);
+  if (!entry) return;
+  pending.delete(key);
+  void save(key, entry.value).then(entry.resolve).catch(() => entry.resolve(false));
+}

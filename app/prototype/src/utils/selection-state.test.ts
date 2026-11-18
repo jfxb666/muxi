@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AiPoint } from '../desktop/bridge.ts';
-import { summarizeAccepted, type CandidateDecision } from './selection-state.ts';
+import {
+  createSelectionStore,
+  cycleDecision,
+  initialSelectionProject,
+  parseSelectionPersisted,
+  serializeSelectionPersisted,
+  summarizeAccepted,
+  toggleDecision,
+  type CandidateDecision,
+} from './selection-state.ts';
 
 function point(index: number, overrides: Partial<AiPoint> = {}): AiPoint {
   return {
@@ -59,4 +68,75 @@ test('summarizeAccepted uses only accepted points for duration and score', () =>
     status: 'need-more',
     remaining: 6,
   });
+});
+
+test('candidate decisions cycle and clicking the active decision returns to pending', () => {
+  assert.equal(cycleDecision(undefined), 'accepted');
+  assert.equal(cycleDecision('accepted'), 'pending');
+  assert.equal(cycleDecision('pending'), 'rejected');
+  assert.equal(cycleDecision('rejected'), 'accepted');
+  assert.equal(toggleDecision(undefined, 'accepted'), 'accepted');
+  assert.equal(toggleDecision('accepted', 'accepted'), 'pending');
+  assert.equal(toggleDecision('pending', 'rejected'), 'rejected');
+  assert.equal(toggleDecision('rejected', 'rejected'), 'pending');
+});
+
+test('persisted state rejects corrupt JSON, wrong versions, and invalid decisions', () => {
+  assert.deepEqual(parseSelectionPersisted('{broken'), { version: 1, decisionsByProject: {} });
+  assert.deepEqual(parseSelectionPersisted({ version: 2, decisionsByProject: { a: { p: 'accepted' } } }), {
+    version: 1,
+    decisionsByProject: {},
+  });
+  assert.deepEqual(parseSelectionPersisted({
+    version: 1,
+    decisionsByProject: {
+      a: { p: 'accepted', q: 'rejected', bad: 'yes' },
+      bad: null,
+    },
+  }), { version: 1, decisionsByProject: { a: { p: 'accepted', q: 'rejected' } } });
+  assert.deepEqual(serializeSelectionPersisted({ a: { p: 'accepted' } }), {
+    version: 1,
+    decisionsByProject: { a: { p: 'accepted' } },
+  });
+});
+
+test('loadProject resets transient output while retaining only that project decisions', () => {
+  const store = createSelectionStore();
+  store.getState().loadProject({ projectId: 'a', title: 'A', materialDir: '/a', workDir: '/work/a' });
+  store.getState().setPoints([point(0)]);
+  store.getState().setDecision('point-0', 'accepted');
+  store.getState().updateProject({
+    estimate: { total: 0, available: 0, headQuota: 0, tailQuota: 0, warnings: [], combos: [] },
+    selection: [1],
+    order: [1],
+    runResult: { ok: true },
+    analyzing: true,
+    generating: true,
+  });
+
+  store.getState().loadProject({ projectId: 'b', title: 'B', materialDir: '/b', workDir: '/work/b' });
+  assert.deepEqual(store.getState().decisions, {});
+  assert.equal(store.getState().estimate, null);
+  assert.deepEqual(store.getState().selection, []);
+  assert.deepEqual(store.getState().order, []);
+  assert.equal(store.getState().runResult, null);
+  assert.equal(store.getState().analyzing, false);
+  assert.equal(store.getState().generating, false);
+
+  store.getState().loadProject({ projectId: 'a', title: 'A', materialDir: '/a', workDir: '/work/a' });
+  assert.deepEqual(store.getState().decisions, { 'point-0': 'accepted' });
+  store.getState().setPoints([point(1)]);
+  assert.deepEqual(store.getState().decisions, {});
+  assert.deepEqual(store.getState().decisionsByProject.a, {});
+});
+
+test('initialSelectionProject contains no cross-project media or runtime state', () => {
+  const initial = initialSelectionProject('fresh');
+  assert.equal(initial.projectId, 'fresh');
+  assert.deepEqual(initial.points, []);
+  assert.equal(initial.tags, null);
+  assert.equal(initial.estimate, null);
+  assert.deepEqual(initial.decisions, {});
+  assert.equal(initial.analyzing, false);
+  assert.equal(initial.generating, false);
 });
