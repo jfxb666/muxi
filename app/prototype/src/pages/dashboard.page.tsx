@@ -37,7 +37,7 @@ function KpiTile({ label, value, unit, hint }: { label: string; value: string; u
   return (
     <div className="flex min-h-11 flex-col gap-1" data-kpi={label}>
       <span className="text-micro text-ink-muted">{label}</span>
-      <span className="lumen-numeric text-title-sm font-semibold text-ink">
+      <span className="lumen-numeric text-title-sm font-semibold text-ink" data-metric-value>
         {value}
         {unit ? <span className="ml-1 text-micro font-normal text-ink-muted">{unit}</span> : null}
       </span>

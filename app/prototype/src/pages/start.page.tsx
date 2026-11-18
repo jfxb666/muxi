@@ -31,6 +31,8 @@ export default function StartPage() {
     try {
       if (!desktop?.projectList) throw new Error('当前环境没有桌面桥，无法读取真实工程。');
       const result = await desktop.projectList();
+      // 桥可以用 ok=false 报真实失败(工程目录读不到等):照实报错,不把失败读成空工程库
+      if (result.ok === false) throw new Error(result.error || '工程库读取失败');
       setProjects(result.projects);
       setCurrentId(result.currentId);
     } catch (cause) {
@@ -58,6 +60,12 @@ export default function StartPage() {
     });
     // 独立页跳转是整页刷新:先把「最近工程」落盘,目标页才能回填当前工程
     await flushPersistedState().catch(() => false);
+    // 桌面壳是路由换页,整页无刷新;落盘会被随后到来的新内存态取代 → 工程身份写进地址
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('project', project.id);
+      window.history.replaceState(window.history.state, '', url);
+    }
     navigateTo('oneclick');
   };
 

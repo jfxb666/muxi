@@ -64,7 +64,7 @@ export function ProjectGrid({ projects, currentId, loading, error, searched, onO
     return <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="正在加载工程">{[0, 1, 2].map((item) => <div key={item} className="h-72 animate-pulse rounded-lg bg-paper-soft" />)}</div>;
   }
   if (error) {
-    return <EmptyState title="工程库读取失败" description={error} action={<Button onClick={onRetry}>重试</Button>} />;
+    return <EmptyState role="alert" icon={<FolderOpen size={36} strokeWidth={1.75} />} title="工程库读取失败" description={error} action={<Button onClick={onRetry}>重试</Button>} />;
   }
   if (projects.length === 0) {
     return <EmptyState icon={<FolderOpen size={36} strokeWidth={1.75} />} title={searched ? '没有匹配的工程' : '还没有工程'} description={searched ? '换个剧名或素材路径试试。' : '新建工程并选择真实素材目录，即可开始扫描。'} />;

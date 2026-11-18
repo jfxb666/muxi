@@ -5,7 +5,7 @@ installBrowserMock();
 import { navigateTo } from '../core/navigation';
 import { desktop } from '../desktop/bridge';
 import { useSelectionStore } from '../stores/selection.store';
-import { RECENT_PROJECT_KEY, parseRecentProject, summarizeAccepted } from '../utils/selection-state';
+import { openCurrentProject, summarizeAccepted } from '../utils/selection-state';
 import { useAnalysis } from '../hooks/use-analysis';
 import { useComposeEstimate, useProjectConfig } from '../hooks/use-compose';
 import { AppShell, WorkbenchTabs } from '../components/lumen/app-shell';
@@ -30,40 +30,43 @@ export default function OneclickPage() {
   const analysisMode = useSelectionStore((state) => state.analysisMode);
   const setTab = useSelectionStore((state) => state.setTab);
   const loadProject = useSelectionStore((state) => state.loadProject);
+  const [hydrating, setHydrating] = useState(true);
   useEffect(() => {
     // 仅在没有工程时回填;已有工程(桌面壳内导航)不覆盖新建/刚打开的工程
-    if (projectId) return;
+    if (projectId) {
+      setHydrating(false);
+      return;
+    }
     let alive = true;
-    // 优先真实 projectCurrent(桌面壳内);独立页整页跳转后桥无内存态,退回最近工程记录重新打开
-    void desktop?.projectCurrent?.()
-      .then(async (current) => {
-        if (!alive) return;
-        if (current) {
-          const config = await desktop?.getProjectConfig().catch(() => null);
-          loadProject({
-            projectId: current.id,
-            title: current.title,
-            materialDir: current.sourceDir,
-            workDir: current.workDir,
-            analysisMode: Boolean(config?.config?.llmEnabled) ? 'deep' : 'quick',
-          });
-          return;
-        }
-        const recent = parseRecentProject(await desktop?.loadState?.(RECENT_PROJECT_KEY).catch(() => null));
-        if (!recent) return;
-        const opened = await desktop?.projectOpen({ projectId: recent.projectId }).catch(() => null);
-        if (!alive || !opened?.ok || !opened.project) return;
-        const project = opened.project;
-        const config = await desktop?.getProjectConfig().catch(() => null);
+    // 先认地址里的工程:桌面壳是一串 react 路由,整页载入后内存态会丢
+    const wanted = new URLSearchParams(window.location.search).get('project')?.trim() ?? '';
+    void (async () => {
+      // 桌面壳内 projectCurrent 就是真实当前工程;拿不到再退回最近工程记录重新打开
+      const project = wanted
+        ? ((await desktop?.projectOpen({ projectId: wanted }).catch(() => null))?.project ?? null)
+        : await openCurrentProject(desktop);
+      if (alive && project) {
+        // 工程身份不能等配置:桥的配置读取失败时仍要进选片台,只是没有扫描模式结论
         loadProject({
           projectId: project.id,
           title: project.title,
           materialDir: project.sourceDir,
           workDir: project.workDir,
-          analysisMode: Boolean(config?.config?.llmEnabled) ? 'deep' : 'quick',
         });
-      })
-      .catch(() => undefined);
+        const config = await desktop?.getProjectConfig().catch(() => null);
+        if (alive && config?.config) {
+          loadProject({
+            projectId: project.id,
+            title: project.title,
+            materialDir: project.sourceDir,
+            workDir: project.workDir,
+            analysisMode: Boolean(config.config.llmEnabled) ? 'deep' : 'quick',
+          });
+        }
+      }
+      // 回填结束(含失败):之后才是明确的"尚未选择工程",读盘期间不闪这句
+      if (alive) setHydrating(false);
+    })();
     return () => { alive = false; };
   }, [projectId, loadProject]);
 
@@ -121,7 +124,13 @@ export default function OneclickPage() {
       outputBar={<OutputBar summary={summary} onDeliver={() => setTab('delivery')} />}
     >
       {!projectId ? (
-        <EmptyState icon={<Film size={32} strokeWidth={1.75} />} title="尚未选择工程" description="先到工程库打开或创建一部剧。" action={<Button onClick={() => navigateTo('start')}>返回工程库</Button>} />
+        hydrating ? (
+          <div className="flex items-center justify-center py-16 text-body text-ink-muted" aria-label="正在打开工程">
+            正在打开工程…
+          </div>
+        ) : (
+          <EmptyState icon={<Film size={32} strokeWidth={1.75} />} title="尚未选择工程" description="先到工程库打开或创建一部剧。" action={<Button onClick={() => navigateTo('start')}>返回工程库</Button>} />
+        )
       ) : tab === 'candidates' ? (
         <CandidatePool
           analysisStatus={analysis.status}

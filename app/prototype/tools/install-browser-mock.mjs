@@ -116,7 +116,14 @@ export function installBrowserMock() {
 
   window.desktop = {
     __isBrowserMock: true,
-    projectList: async () => ({ currentId, projects }),
+    // 走查钩子:__muxiProjectListFail 让工程库读取失败,验证失败态照实报原因
+    projectList: async () => {
+      const forced = (() => {
+        try { return String(window.__muxiProjectListFail || ''); } catch { return ''; }
+      })();
+      if (forced) return { ok: false, error: forced, reason: forced, currentId, projects: [] };
+      return { ok: true, currentId, projects };
+    },
     projectCurrent: async () => projects.find((p) => p.id === currentId) ?? null,
     projectOpen: async ({ projectId }) => {
       const project = projects.find((p) => p.id === projectId);

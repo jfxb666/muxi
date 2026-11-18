@@ -652,6 +652,9 @@ export interface ProjectSummary {
 export interface ProjectListResult {
   currentId: string | null;
   projects: ProjectSummary[];
+  /** 读取失败时的真实原因;主进程正常返回时缺省 */
+  ok?: boolean;
+  error?: string;
 }
 
 export interface ProjectCommandResult {
