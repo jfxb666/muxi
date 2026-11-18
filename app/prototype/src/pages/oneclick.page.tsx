@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Film } from 'lucide-react';
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
 installBrowserMock();
@@ -14,6 +14,8 @@ import { OutputBar } from '../components/lumen/output-bar';
 import { Button, EmptyState } from '../components/lumen/ui';
 import { CandidatePool } from '../components/candidates/candidate-pool';
 import { ComposePanel } from '../components/compose/compose-panel';
+import { DeliveryPanel } from '../components/delivery/delivery-panel';
+import { useDeliveryExport, useDeliveryPreflight, usePreviousDelivery } from '../hooks/use-delivery';
 
 const openGlobalPanel = (name: 'tasks' | 'materials' | 'settings') => {
   window.dispatchEvent(new Event(`muxi:open-${name}`));
@@ -68,6 +70,25 @@ export default function OneclickPage() {
   const analysis = useAnalysis();
   const compose = useComposeEstimate();
   const projectConfig = useProjectConfig();
+  const selection = useSelectionStore((state) => state.selection);
+  const order = useSelectionStore((state) => state.order);
+  const estimate = useSelectionStore((state) => state.estimate);
+  const preflight = useDeliveryPreflight();
+  const [manifestReload, setManifestReload] = useState(0);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
+  const previousDraftName = usePreviousDelivery(projectId, manifestReload);
+  const delivery = useDeliveryExport(useCallback(() => setManifestReload((value) => value + 1), []));
+  // 体检不自动跑:这是真实实算,用户点「体检」才执行;失败项定位回组合编排
+  const locateCheck = useCallback(() => setTab('compose'), [setTab]);
+  const openPath = useCallback((path: string) => {
+    void desktop?.openPath?.(path).catch(() => undefined);
+  }, []);
+  const copyPath = useCallback((path: string) => {
+    void navigator.clipboard
+      ?.writeText(path)
+      .then(() => setCopyNote(`已复制:${path}`))
+      .catch(() => setCopyNote('复制失败,请手动选择路径'));
+  }, []);
   const summary = useMemo(() => summarizeAccepted(points, decisions), [points, decisions]);
   const activeProvider = analysis.providers?.providers.find((item) => item.id === analysis.providers?.activeProviderId);
   const scanning = analysis.status === 'running';
@@ -118,7 +139,25 @@ export default function OneclickPage() {
           onReestimate={() => void compose.reestimate()}
         />
       ) : (
-        <EmptyState title="交付" description={summary.count ? `当前已选 ${summary.count} 条，交付前将逐条检查真实预览。` : '尚无已达标产出，请返回候选池继续选择。'} />
+        <DeliveryPanel
+          points={points}
+          estimate={estimate}
+          selection={selection}
+          order={order}
+          report={preflight.report}
+          reportLoading={preflight.loading}
+          reportError={preflight.error}
+          onRunPreflight={() => void preflight.run()}
+          onLocateCheck={locateCheck}
+          projectName={projectName}
+          exporting={delivery.exporting}
+          onExport={(mode) => void delivery.run(mode, preflight.report)}
+          outcome={delivery.outcome}
+          previousDraftName={previousDraftName}
+          onOpenPath={openPath}
+          onCopyPath={copyPath}
+          copyNote={copyNote}
+        />
       )}
     </AppShell>
   );

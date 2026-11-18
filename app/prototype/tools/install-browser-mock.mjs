@@ -267,7 +267,79 @@ export function installBrowserMock() {
         sendProgress('pipeline', 0);
         await delay(150);
       }
-      return { ok: true, timelines: 5, draftPath: `${spec.materialDir}/draft`, mp4Files: [], warnings: [] };
+      // 走查钩子:__muxiPipelineFail 返回真实失败形状;__muxiPipelinePartial 只出草稿不出 MP4
+      let forced = '';
+      try {
+        forced = String(window.__muxiPipelineFail || '');
+      } catch {
+        forced = '';
+      }
+      if (forced) return { ok: false, error: forced, stage: 'prepare' };
+      const draftPath = `${spec.materialDir}/draft/${spec.draftName}`;
+      let partial = false;
+      try {
+        partial = Boolean(window.__muxiPipelinePartial);
+      } catch {
+        partial = false;
+      }
+      const mp4Files = spec.renderMp4 && !partial
+        ? [1, 2].map((index) => `${spec.materialDir}/mp4/${spec.draftName}-${index}.mp4`)
+        : [];
+      return {
+        ok: true,
+        timelines: Array.isArray(spec.combos) ? spec.combos.length : 0,
+        draftPath,
+        mp4Files,
+        warnings: partial ? ['MP4 直出已开启但未配置 ffmpeg,已跳过渲染(草稿不受影响)'] : [],
+      };
+    },
+    // 真实主进程体检实算路径/磁盘/编排(见 lib/preflight.cjs);mock 给真实形状,
+    // 走查钩子 __muxiPreflightFail / __muxiPreflightNotRun 复现失败与未运行两种真态
+    pipelinePreflight: async () => {
+      let failId = '';
+      let notRun = false;
+      try {
+        failId = String(window.__muxiPreflightFail || '');
+        notRun = Boolean(window.__muxiPreflightNotRun);
+      } catch {
+        failId = '';
+      }
+      if (notRun) return { items: [], summary: { pass: 0, warn: 0, fail: 0, worst: 'pass' }, runState: 'not-run', unrunCount: 0 };
+      const specs = [
+        ['res-mix', '素材混排'],
+        ['ending-size', '片尾尺寸'],
+        ['bgm-sets', 'BGM 成套'],
+        ['fps-mix', '帧率混排'],
+        ['ending-portrait', '片尾竖屏'],
+        ['draft-writable', '草稿目录可写'],
+        ['disk', '磁盘余量'],
+        ['dup-endings', '结尾重复'],
+        ['overlap', '相邻重叠'],
+        ['tail-reuse', '片尾复用'],
+      ];
+      const items = specs.map(([id, label]) => ({
+        id,
+        label,
+        status: id === failId ? 'fail' : 'pass',
+        detail: id === failId ? '该目录不可写(E-7001)' : '实算通过',
+      }));
+      const fail = failId ? 1 : 0;
+      return {
+        items,
+        summary: { pass: items.length - fail, warn: 0, fail, worst: fail ? 'fail' : 'pass' },
+        runState: 'ready',
+        unrunCount: 0,
+      };
+    },
+    openPath: async (target) => {
+      try {
+        const opened = JSON.parse(window.sessionStorage.getItem('abOpenedPaths') || '[]');
+        opened.push(target);
+        window.sessionStorage.setItem('abOpenedPaths', JSON.stringify(opened));
+      } catch {
+        // 走查记录失败不影响页面
+      }
+      return { ok: true };
     },
     pipelineCancel: async () => true,
     perfList: async () => {
