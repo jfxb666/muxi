@@ -5,6 +5,9 @@ import OneclickPage from '../pages/oneclick.page';
 import StartPage from '../pages/start.page';
 import DashboardPage from '../pages/dashboard.page';
 import { SettingsDrawer } from '@components/settings-drawer';
+import { TaskPanel } from '../components/panels/task-panel';
+import { MaterialPanel } from '../components/panels/material-panel';
+import { SettingsPanel } from '../components/panels/settings-panel';
 import { desktop } from './bridge';
 import { useSelectionStore, type DeskTab } from '../stores/selection.store';
 import { Toast, pushToast } from '../components/ui/toast';
@@ -31,6 +34,7 @@ const LEGACY_TAB: Record<string, DeskTab> = {
 function DesktopShell() {
   const [page, setPage] = useState<DesktopPageId>('start');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [panel, setPanel] = useState<'tasks' | 'materials' | 'settings' | null>(null);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -62,18 +66,24 @@ function DesktopShell() {
         setPage('oneclick');
         return;
       }
-      if (raw === 'settings') return setSettingsOpen(true);
+      if (raw === 'settings') return setPanel('settings');
       if (raw === 'library') return setPage('start');
       const target = PAGE_IDS.find((id) => id === raw);
       if (!target) return console.warn('[desktop] 忽略未知页面跳转:', detail?.page);
       setPage(target);
     };
-    const openSettings = () => setSettingsOpen(true);
+    const openSettings = () => setPanel('settings');
+    const openTasks = () => setPanel('tasks');
+    const openMaterials = () => setPanel('materials');
     window.addEventListener('muxi:open-settings', openSettings);
+    window.addEventListener('muxi:open-tasks', openTasks);
+    window.addEventListener('muxi:open-materials', openMaterials);
     window.addEventListener('slicebench:navigate', handleNavigate as EventListener);
     return () => {
       alive = false;
       window.removeEventListener('muxi:open-settings', openSettings);
+      window.removeEventListener('muxi:open-tasks', openTasks);
+      window.removeEventListener('muxi:open-materials', openMaterials);
       window.removeEventListener('slicebench:navigate', handleNavigate as EventListener);
       delete window.__SLICE_DESKTOP__;
     };
@@ -89,6 +99,9 @@ function DesktopShell() {
     <div className="min-h-screen w-full bg-paper text-ink">
       <ErrorBoundary page={page}><PageComponent key={page} /></ErrorBoundary>
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <TaskPanel open={panel === 'tasks'} onClose={() => setPanel(null)} />
+      <MaterialPanel open={panel === 'materials'} onClose={() => setPanel(null)} />
+      <SettingsPanel open={panel === 'settings'} onClose={() => setPanel(null)} />
       <Toast />
     </div>
   );

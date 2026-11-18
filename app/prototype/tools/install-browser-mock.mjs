@@ -70,7 +70,8 @@ export function installBrowserMock() {
 
   /** 多供应商 mock 态：一条示例供应商，供预览走查增删改/激活 */
   let mockProviders = [
-    { id: 'prov-demo', name: '示例中转', baseUrl: 'https://api.example.com/v1', model: 'demo-model', createdAt: '2026-11-16T10:00:00.000Z', keyMasked: '' },
+    // keyMasked 只暴露前 4 位 + ****，与主进程一致：Key 本体不出桥
+    { id: 'prov-demo', name: '示例中转', baseUrl: 'https://api.example.com/v1', model: 'demo-model', createdAt: '2026-11-16T10:00:00.000Z', keyMasked: 'sk-mock****' },
   ];
   let mockActiveId = 'prov-demo';
   /** W6.5 更新 tab 走查态(mock 桥固定「发现新版 v0.0.28 + 公告」) */
@@ -451,8 +452,12 @@ export function installBrowserMock() {
         combos,
       };
     },
-    getLlmKeyMasked: async () => '',
-    setLlmKey: async () => ({ ok: true, masked: '' }),
+    getLlmKeyMasked: async () => (mockProviders.find((p) => p.id === mockActiveId)?.keyMasked || ''),
+    setLlmKey: async (key) => {
+      const target = mockProviders.find((p) => p.id === mockActiveId);
+      if (target && typeof key === 'string' && key) target.keyMasked = `${key.slice(0, 4)}****`;
+      return { ok: true, masked: target?.keyMasked || '' };
+    },
     llmTest: async () => ({ ok: false, reason: '预览模式' }),
     /** 多供应商接入：mock 一个空清单 + 一条示例，支持预览态增删改（仅内存态） */
     llmProvidersGet: async () => ({
