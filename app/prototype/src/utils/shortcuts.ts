@@ -60,8 +60,8 @@ export function resolveShortcut(event: ShortcutKeyEvent, env: ShortcutEnv): Shor
     if (event.key === 'Delete' || event.key === 'Backspace') return 'delete-point';
   }
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.key === 'z' || event.key === 'Z')) {
-    // v5:组合撤销属于步骤 4/5
-    if ((env.stage === 4 || env.stage === 5) && !env.generating) return 'undo';
+    // v5:③撤销打点改动,④/⑤撤销组合操作(页面层按 stage 分流 undoPointEdit/undoCompose)
+    if ((env.stage === 3 || env.stage === 4 || env.stage === 5) && !env.generating) return 'undo';
     return null;
   }
   if (event.key === ' ' && (env.stage === 3 || env.stage === 4) && !env.generating) {

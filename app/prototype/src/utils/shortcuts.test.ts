@@ -77,11 +77,12 @@ test('第二阶段 Delete/Backspace 删点,生成中锁定', () => {
   assert.equal(resolveShortcut(ev('Delete'), env({ stage: 3, generating: true })), null);
 });
 
-test('Ctrl/Cmd+Z 撤销(仅组合/导出步骤)', () => {
+test('Ctrl/Cmd+Z 撤销(③打点 / ④⑤组合,生成中锁定)', () => {
+  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 3 })), 'undo');
   assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 4 })), 'undo');
-  assert.equal(resolveShortcut(ev('z', { metaKey: true }), env({ stage: 4 })), 'undo');
+  assert.equal(resolveShortcut(ev('z', { metaKey: true }), env({ stage: 5 })), 'undo');
   assert.equal(resolveShortcut(ev('z', { ctrlKey: true, shiftKey: true }), env({ stage: 4 })), null);
-  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 3 })), null);
+  assert.equal(resolveShortcut(ev('z', { ctrlKey: true }), env({ stage: 2 })), null);
 });
 
 test('空格 = 播放/暂停(第二、三阶段,生成中锁定)', () => {

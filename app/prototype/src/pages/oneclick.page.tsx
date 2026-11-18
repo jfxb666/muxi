@@ -388,11 +388,25 @@ function StageImportFooter() {
 function RecognizeFooter() {
   const demoId = useOneclickStore((s) => s.demoId);
   const materialDir = useOneclickStore((s) => s.materialDir);
+  const analyzing = useOneclickStore((s) => s.analyzing);
   const setStage = useOneclickStore((s) => s.setStage);
   if (demoId) {
     return (
       <button type="button" onClick={() => setStage(3)} className="ui-btn ui-btn--primary w-full">
         去高光预览(演示) →
+      </button>
+    );
+  }
+  if (analyzing) {
+    // 识别中禁用主按钮,避免重复发起(闭环由 runAnalyzeFlow 统一把守)
+    return (
+      <button
+        type="button"
+        disabled
+        className="ui-btn ui-btn--primary w-full"
+        title="识别进行中,完成后自动进入高光预览"
+      >
+        识别中…
       </button>
     );
   }

@@ -158,7 +158,7 @@ export function ComposePreview() {
     return (
       <section className="rounded-md border border-border-subtle bg-surface-raised p-base">
         <h2 className="text-h3 font-semibold text-text-primary">真实预览</h2>
-        <p className="mt-tight text-caption text-text-muted">还没有组合。先在阶段 2 完成打点，实时预估会给出组合清单。</p>
+        <p className="mt-tight text-caption text-text-muted">还没有组合。先在高光预览完成打点，实时预估会给出组合清单。</p>
       </section>
     );
   }

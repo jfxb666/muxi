@@ -54,9 +54,10 @@ export function deriveProjectRowStatus(input: ProjectRowInput): ProjectRowStatus
   const nodes: ProjectRowStatus['nodes'] = [
     node('import', 'done'),
     node('analyze', input.analysisRunning ? 'active' : analyzed ? 'done' : 'blocked'),
-    node('mark', stage >= 4 ? 'done' : analyzed ? 'blocked' : 'blocked'),
-    node('compose', stage >= 5 ? 'done' : analyzed ? 'blocked' : 'blocked'),
-    node('export', stage >= 5 ? 'blocked' : 'blocked'),
+    node('mark', stage >= 4 ? 'done' : 'blocked'),
+    node('compose', stage >= 5 ? 'done' : 'blocked'),
+    // 导出节点恒 blocked:出片动作由语境化按钮承担,节点只示意终点
+    node('export', 'blocked'),
   ];
 
   let action: ProjectRowAction;

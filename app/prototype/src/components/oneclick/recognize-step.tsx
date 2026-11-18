@@ -2,9 +2,9 @@
  * ② AI 识别页(v5 五步):识别方式双卡 / 识别范围与增量承诺 / 旁白 / 进度与取消。
  * 与 AiConfigModal(已并入本页)同口径:llmEnabled 全片精看=开(推荐)/台词快扫=关;
  * 识别范围/预计消耗读 store.analyzeResult(无逐集识别态,不造数据)。
- * 吸底主按钮 [开始识别] 走 utils/oneclick-analyze 共享闭环;完成自动承接③(仅本页发起且停留,§4 规则)。
+ * 吸底主按钮 [开始识别] 走 utils/oneclick-analyze 共享闭环;完成承接(跳③/后台 Toast)由 runAnalyzeFlow 结算,§4 规则。
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { Check, Circle, Loader2, Sparkles } from 'lucide-react';
 import { useOneclickStore } from '../../stores/oneclick.store';
 import { desktop } from '../../desktop/bridge';
@@ -13,7 +13,6 @@ import {
   runAnalyzeFlow,
 } from '../../utils/oneclick-analyze';
 import { analyzeHintText, gridRowsFromTags } from '../../utils/oneclick-material';
-import { pushToast } from '../ui/toast';
 import { HintLine, SectionCard } from '../settings/help';
 import { ParamField, useProjectConfig } from '../settings/project-config';
 
@@ -44,8 +43,6 @@ export function RecognizeStep(): JSX.Element {
   const demoId = useOneclickStore((s) => s.demoId);
   const projectName = useOneclickStore((s) => s.projectName);
   const setAnalyzeProgress = useOneclickStore((s) => s.setAnalyzeProgress);
-  const startedHereRef = useRef(false);
-  const prevAnalyzingRef = useRef(false);
 
   // 识别批次进度:主进程 desktop:progress(task='ai-analyze') 逐批回传
   useEffect(() => {
@@ -61,33 +58,14 @@ export function RecognizeStep(): JSX.Element {
   }, [setAnalyzeProgress]);
 
   // 识别触发统一走 muxi:analyze 事件(素材页入口/任务中心重试/本页吸底按钮同一入口);
-  // 本页监听到发起即标记 startedHere,完成后允许自动承接③
+  // 完成承接(跳③/后台 Toast)由 runAnalyzeFlow 内部结算,组件无需 ref 跟踪
   useEffect(() => {
     const handler = () => {
-      startedHereRef.current = true;
       void runAnalyzeFlow();
     };
     window.addEventListener('muxi:analyze', handler);
     return () => window.removeEventListener('muxi:analyze', handler);
   }, []);
-
-  // 自动承接(§4):仅本页发起且仍停留在②时,识别成功完成 → 进③;后台完成只 Toast 不跳页
-  useEffect(() => {
-    if (prevAnalyzingRef.current && !analyzing && startedHereRef.current) {
-      startedHereRef.current = false;
-      const s = useOneclickStore.getState();
-      if (s.analyzeResult?.ok) {
-        if (s.stage === 2) {
-          s.setStage(3);
-          pushToast('识别完成,已进入高光预览', 'success');
-        } else {
-          // 后台完成:只提醒不跳页(§4 自动承接规则)
-          pushToast('识别完成,高光预览已就绪', 'success');
-        }
-      }
-    }
-    prevAnalyzingRef.current = analyzing;
-  }, [analyzing]);
 
   const config = api.data?.config ?? {};
   const deepMode = config.llmEnabled !== false;

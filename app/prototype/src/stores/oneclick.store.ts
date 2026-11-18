@@ -268,7 +268,7 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
     const state = get();
     const combos = state.estimate?.combos ?? [];
     if (combos.length === 0) {
-      pushToast('还没有组合,先在阶段 2 完成打点');
+      pushToast('还没有组合,先在高光预览完成打点');
       return;
     }
     // 基底:勾选优先,否则取网格第一条(与「预览所选」同一口径)
@@ -277,7 +277,7 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
     const openings = pickOpenings(state.points);
     const endings = pickEndings(state.points);
     if (openings.length === 0 || endings.length === 0) {
-      pushToast('钩子点不足:回阶段 2 多标几个钩子再生成变体');
+      pushToast('钩子点不足:回高光预览多标几个钩子再生成变体');
       return;
     }
     const variants = generateVariants({ base, openings, endings, existing: combos });

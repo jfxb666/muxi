@@ -172,7 +172,7 @@ const useProjectAnalyzing = (project: ProjectSummary): ProjectRowStatus => {
   });
 };
 
-/** 行内迷你四节点：素材→分析→打点→成片，状态点即可判读，悬停出全名 */
+/** 行内迷你五节点：素材→识别→高光→组合→导出，状态点即可判读，悬停出全名 */
 function ProjectMiniPipeline({ status }: { status: ProjectRowStatus }) {
   return (
     <span
@@ -380,7 +380,7 @@ export default function StartPage() {
       return;
     }
     if (status.action === 'analyze') {
-      // 等 MaterialGrid 挂上 muxi:analyze 监听后再触发（与任务中心重试同一节奏）
+      // 等②识别页(RecognizeStep)挂上 muxi:analyze 监听后再触发(与任务中心重试同一节奏)
       window.setTimeout(() => window.dispatchEvent(new Event('muxi:analyze')), 50);
     }
     if (status.action === 'queue') {
