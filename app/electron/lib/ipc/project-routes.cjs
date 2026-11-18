@@ -45,6 +45,27 @@ const maskedKey = (key) => {
  *   resolvePythonPath: (args: { configPythonPath?: string, repoRoot: string }) => string,
  * }} deps
  */
+/**
+ * 组合预估 CLI 参数装配（纯函数，供 desktop:combo-estimate 与测试共用）。
+ * v3.1 候选三态：pointIds 未传=全部点（旧行为）；传（含 []）=显式过滤集，绝不回退；
+ * 非法输入返回可读 error，不产出 CLI 参数。
+ */
+const comboEstimateArgs = ({ work, configPath, overrides, pointIds }) => {
+  const args = ['--estimate', '--work', work, '--config', configPath];
+  if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)
+    && Object.keys(overrides).length) {
+    args.push('--override', JSON.stringify(overrides));
+  }
+  if (pointIds !== undefined) {
+    if (!Array.isArray(pointIds)
+      || pointIds.some((id) => typeof id !== 'string' || !id.trim())) {
+      return { error: '候选过滤参数无效：pointIds 必须是非空字符串数组。' };
+    }
+    args.push('--point-ids', JSON.stringify(pointIds));
+  }
+  return { args };
+};
+
 const registerProjectRoutes = ({
   ipcMain, getStore, repoRoot, resolveWorkDir, secretsFile, resolvePythonPath,
   readSecret, writeSecret, getRegistry,
@@ -621,13 +642,15 @@ const registerProjectRoutes = ({
     const overrides = payload && typeof payload === 'object'
       && payload.overrides && typeof payload.overrides === 'object'
       && !Array.isArray(payload.overrides) ? payload.overrides : null;
-    const args = ['--estimate', '--work', work, '--config', configPath];
-    if (overrides && Object.keys(overrides).length) args.push('--override', JSON.stringify(overrides));
-    const result = await runPy('combo_planner.py', args);
+    // v3.1 候选三态：pointIds 未传=全部点；[] =显式空集，绝不回退全部点
+    const pointIds = payload && typeof payload === 'object' ? payload.pointIds : undefined;
+    const built = comboEstimateArgs({ work, configPath, overrides, pointIds });
     const fallback = {
       total: 0, available: 0, headQuota: 0, tailQuota: 0,
       warnings: ['尚未生成可用组合：请先跑产线并完成 AI 高光识别。'], combos: [],
     };
+    if (built.error) return { ...fallback, warnings: [built.error] };
+    const result = await runPy('combo_planner.py', built.args);
     if (result.code !== 0) {
       return { ...fallback, warnings: [`组合预估未完成：${String(result.err || '').slice(0, 200)}`] };
     }
@@ -661,4 +684,4 @@ const registerProjectRoutes = ({
   return { readLlmKey, ensureProjectJson };
 };
 
-module.exports = { registerProjectRoutes };
+module.exports = { registerProjectRoutes, comboEstimateArgs };

@@ -910,8 +910,9 @@ export interface DesktopBridge {
   aiPointsDelete(pointId: string): Promise<AiPointsDeleteResult>;
   /** 素材打标聚合:分集网格的集号/时长/高光数/钩子数;缺台词表 {ok:false, reason} */
   materialTags(): Promise<MaterialTagsResult>;
-  /** 组合器实时预估：数量/时长/前 N 集权重联动;overrides 临时覆盖白名单参数不落盘 */
-  comboEstimate(overrides?: Record<string, unknown>): Promise<ComboEstimateResult>;
+  /** 组合器实时预估：数量/时长/前 N 集权重联动;overrides 临时覆盖白名单参数不落盘。
+   *  pointIds(v3.1 候选三态):只组合这些点,[] =显式空集,未传=全部点 */
+  comboEstimate(overrides?: Record<string, unknown>, pointIds?: string[]): Promise<ComboEstimateResult>;
   /** API Key 只存主进程独立文件，不进 config/spec/日志/快照；读回只有掩码 */
   getLlmKeyMasked(): Promise<string>;
   setLlmKey(key: string): Promise<{ ok: boolean; masked: string; error?: string }>;

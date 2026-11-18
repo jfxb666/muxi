@@ -93,14 +93,18 @@ export function preRunConfigPatch(
  * 预估 IPC 调用形状单点(C1 钉子):overrides 扁平对象直接作为桥接参数,
  * 不再二次包裹——preload comboEstimate(overrides) 已包一层,双层嵌套会被
  * combo_planner 白名单整体丢弃(11 键全部失效)。
+ * v3.1 候选三态:pointIds(已采纳点)作第二参数透传;[] =显式空集,未传=全部点。
  */
 export async function runEstimate(
-  port: { comboEstimate(overrides: Record<string, unknown>): Promise<ComboEstimateResult | null> } | null | undefined,
+  port: {
+    comboEstimate(overrides: Record<string, unknown>, pointIds?: string[]): Promise<ComboEstimateResult | null>;
+  } | null | undefined,
   overrides: Record<string, unknown>,
+  pointIds?: string[],
 ): Promise<ComboEstimateResult | null> {
   if (!port?.comboEstimate) return null;
   try {
-    return (await port.comboEstimate(overrides)) ?? null;
+    return (await port.comboEstimate(overrides, pointIds)) ?? null;
   } catch {
     return null;
   }

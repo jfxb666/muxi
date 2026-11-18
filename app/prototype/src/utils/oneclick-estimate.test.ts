@@ -166,6 +166,20 @@ test('runEstimate: 无桥接或调用失败返回 null,不抛出', async () => {
   assert.equal(await runEstimate(boom, {}), null);
 });
 
+test('runEstimate: pointIds 透传桥接第二参数,未传不携带(v3.1 候选三态)', async () => {
+  const seen: Array<{ overrides?: Record<string, unknown>; pointIds?: string[] }> = [];
+  const port = {
+    comboEstimate: async (overrides?: Record<string, unknown>, pointIds?: string[]) => {
+      seen.push({ overrides, pointIds });
+      return { total: 3 } as ComboEstimateResult;
+    },
+  };
+  await runEstimate(port, { minTotal: 120 }, ['hp_1']);
+  assert.deepEqual(seen[0], { overrides: { minTotal: 120 }, pointIds: ['hp_1'] });
+  await runEstimate(port, { minTotal: 120 });
+  assert.deepEqual(seen[1], { overrides: { minTotal: 120 }, pointIds: undefined });
+});
+
 test('preRunConfigPatch: 白名单 overrides + custom 勾选数,custom 覆盖同名键', () => {
   const patch = preRunConfigPatch(
     { minTotal: 120, preferMode: 'rich', customQuantity: 3 },

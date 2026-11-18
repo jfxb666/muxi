@@ -121,10 +121,11 @@ contextBridge.exposeInMainWorld('desktop', {
   aiPointsDelete: (pointId) => ipcRenderer.invoke('desktop:ai-points-delete', pointId),
   /** 素材打标聚合:分集网格一次拿全(集号/时长/高光N/钩子M);缺台词表 → {ok:false, reason} */
   materialTags: () => ipcRenderer.invoke('desktop:material-tags'),
-  /** 组合器实时预估:overrides 临时覆盖白名单参数,不落盘;无参调用保持原样 */
-  comboEstimate: (overrides) => ipcRenderer.invoke(
+  /** 组合器实时预估:overrides 临时覆盖白名单参数,不落盘;无参调用保持原样。
+   *  pointIds(v3.1 候选三态):只组合这些点,[] =显式空集,未传=全部点 */
+  comboEstimate: (overrides, pointIds) => ipcRenderer.invoke(
     'desktop:combo-estimate',
-    overrides === undefined ? undefined : { overrides },
+    overrides === undefined && pointIds === undefined ? undefined : { overrides, pointIds },
   ),
   llmTest: (payload) => ipcRenderer.invoke('desktop:llm-test', payload),
   /** 工程库（PRD F1） */

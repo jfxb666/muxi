@@ -517,6 +517,8 @@ def main(argv=None) -> int:
     ap.add_argument("--estimate", action="store_true", help="只写预估结果")
     ap.add_argument("--plan", action="store_true", help="写产线修正指令")
     ap.add_argument("--override", default="", help="临时参数覆盖（JSON 字符串，不落盘）")
+    ap.add_argument("--point-ids", default="",
+                    help="仅组合这些候选点（JSON 字符串数组；未传=全部点；[] =显式空集）")
     args = ap.parse_args(argv)
 
     work = Path(args.work).resolve()
@@ -565,12 +567,29 @@ def main(argv=None) -> int:
                     cfg["quantityMode"] = "custom"
 
     points = load_points(work)
+    # v3.1 候选三态:--point-ids 只过滤内存输入,不改写 ai_highlight.json;
+    # 未传=旧行为(全部点);[] =显式空集,绝不回退全部点。
+    if args.point_ids:
+        try:
+            wanted = json.loads(args.point_ids)
+        except (ValueError, TypeError):
+            print("combo_planner: --point-ids 不是合法 JSON 数组", file=sys.stderr)
+            return 2
+        if (not isinstance(wanted, list)
+                or any(not isinstance(x, str) or not x.strip() for x in wanted)):
+            print("combo_planner: --point-ids 必须是非空字符串数组", file=sys.stderr)
+            return 2
+        kept = {x.strip() for x in wanted}
+        points = [p for p in points if p["point_id"] in kept]
     # W5.1 结构库:genre 来自参数中心 project.json 或临时 override(显式给才偏置);
     # 非法类型/空白 → None 走旧行为。
     genre = cfg.get("genre")
     genre = str(genre).strip() if isinstance(genre, str) and genre.strip() else None
     result = build_combos(cfg, points, genre=genre)
     result["warnings"].extend(override_warnings)
+    if args.point_ids and not points:
+        # 显式过滤后 0 命中时,兜底「请先跑产线」提示会误导;把真实原因放在最前
+        result["warnings"].insert(0, "已按采纳候选过滤：没有命中的候选点参与组合。")
 
     estimate_keys = ("total", "available", "head_quota", "tail_quota", "warnings", "combos")
     if "structure" in result:
