@@ -92,7 +92,7 @@ export default function OneclickPage() {
         },
         {
           inputFocused,
-          modalOpen: s.helpOpen || settingsOpen,
+          modalOpen: s.helpOpen || settingsOpen || tasksOpen,
           stage: s.stage,
           stageUnlocked: s.materialDir !== '',
           generating: s.analyzing || s.runPhase === 'running',
@@ -102,8 +102,10 @@ export default function OneclickPage() {
       if (action === 'close-overlay') {
         event.preventDefault();
         event.stopPropagation();
-        if (s.helpOpen) useOneclickStore.getState().setHelpOpen(false);
-        else setSettingsOpen(false);
+        // 关最上层弹层:任务中心 > 设置抽屉 > 帮助(与打开频率相反序,一次只关一层)
+        if (tasksOpen) setTasksOpen(false);
+        else if (settingsOpen) setSettingsOpen(false);
+        else if (s.helpOpen) useOneclickStore.getState().setHelpOpen(false);
         return;
       }
       if (action === 'help') {

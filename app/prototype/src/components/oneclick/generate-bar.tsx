@@ -40,6 +40,7 @@ export function GenerateBar(): JSX.Element {
   const projectName = useOneclickStore((s) => s.projectName);
   const materialDir = useOneclickStore((s) => s.materialDir);
   const selection = useOneclickStore((s) => s.selection);
+  const composeOrder = useOneclickStore((s) => s.composeOrder);
   const exportName = useOneclickStore((s) => s.exportName);
   const nameDedupe = useOneclickStore((s) => s.nameDedupe);
   const usedDraftNames = useOneclickStore((s) => s.usedDraftNames);
@@ -107,6 +108,8 @@ export function GenerateBar(): JSX.Element {
           selection,
           // 勾选组合随 spec 下发:产线按预览同款 start/end 出片,不再二次重排
           combos: estimate?.combos ?? [],
+          // 拖拽顺序进产线:combos 行序即产出顺序;未拖拽时 composeOrder 为空,保持预估序
+          order: composeOrder,
         }),
       );
       setRunResult(result);

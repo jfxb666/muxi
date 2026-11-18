@@ -148,3 +148,17 @@ test('W7.1 可达性:已导入后 打点/成片/导出 全部可点击(不以产
   });
   assert.equal(failedAnalysis[2].reachable, false, '分析失败时下游不可进');
 });
+
+test('F-D 步骤轨门禁:素材未导入时只有素材步可达,其余不可达(置灰+原因)', () => {
+  const result = derivePipelineStages({ ...base });
+  assert.deepEqual(
+    result.map((n) => n.reachable),
+    [true, false, false, false, false],
+  );
+  // 导入后立即放开(§4.1 跳步自由),与 W7.1 口径一致
+  const imported = derivePipelineStages({ ...base, materialDir: 'D:/drama' });
+  assert.deepEqual(
+    imported.map((n) => n.reachable),
+    [true, true, true, true, true],
+  );
+});

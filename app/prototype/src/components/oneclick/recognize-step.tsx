@@ -67,6 +67,15 @@ export function RecognizeStep(): JSX.Element {
     return () => window.removeEventListener('muxi:analyze', handler);
   }, []);
 
+  // 挂起触发消费:跳转方(任务中心重试/项目库行动)先落 pendingAnalyze 旗,本组件挂载后
+  // 立即消费,替代「setTimeout 50ms 赌监听先挂上」的竞速;canStartAnalyze 在闭环内兜底
+  useEffect(() => {
+    const s = useOneclickStore.getState();
+    if (!s.pendingAnalyze) return;
+    s.setPendingAnalyze(false);
+    void runAnalyzeFlow();
+  }, []);
+
   const config = api.data?.config ?? {};
   const deepMode = config.llmEnabled !== false;
   const episodes = gridRowsFromTags(tags ?? ({ episodes: [] } as never));

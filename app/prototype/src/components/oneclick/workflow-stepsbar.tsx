@@ -55,21 +55,27 @@ export function WorkflowStepsbar() {
             const isCurrent = stage === step;
             const isDone = node.state === 'done' && !isCurrent;
             const label = STEP_LABELS[node.key];
+            // §4.1 跳步永远允许,但可达性由 derivePipelineStages 决定(素材未导入时
+            // 只有素材步可达);不可达时禁点并给出可见原因,不再静默跳过去空页
+            const gated = !node.reachable && !isCurrent;
             return (
               <li key={node.key} className="flex min-w-0 items-center gap-micro">
                 {index > 0 ? <span aria-hidden="true" className="h-px w-4 shrink-0 bg-border-subtle sm:w-6" /> : null}
                 <button
                   type="button"
                   onClick={() => setStage(step as 1 | 2 | 3 | 4 | 5)}
+                  disabled={gated}
                   aria-current={isCurrent ? 'step' : undefined}
                   data-node={node.key}
                   data-state={node.state}
                   title={
                     node.failed
                       ? `${label}失败，请到任务中心查看`
-                      : `第 ${step} 步 · ${label}`
+                      : gated
+                        ? '先导入素材,再进入这步'
+                        : `第 ${step} 步 · ${label}`
                   }
-                  className="group flex min-w-0 items-center gap-micro rounded-full u-t-hover u-focus"
+                  className={`group flex min-w-0 items-center gap-micro rounded-full u-t-hover u-focus ${gated ? 'cursor-not-allowed opacity-40' : ''}`}
                 >
                   <span
                     aria-hidden="true"

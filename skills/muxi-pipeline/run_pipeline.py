@@ -401,6 +401,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             if isinstance(spec_combos, list) and spec_combos:
                 fix_start = {}
                 fix_end = {}
+                combo_order = []
                 for row in spec_combos:
                     if not isinstance(row, dict):
                         continue
@@ -414,8 +415,10 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                         continue
                     fix_start[str(no)] = start_ms / 1000.0
                     fix_end[str(no)] = end_ms / 1000.0
+                    combo_order.append(no)
                 if fix_start:
-                    combo_corrections = {"start_fix": fix_start, "end_fix": fix_end}
+                    combo_corrections = {"start_fix": fix_start, "end_fix": fix_end,
+                                         "comboOrder": combo_order}
                     spec["timelineCount"] = len(fix_start)
         except Exception as exc:
             warnings.append("AI/组合步骤异常，已回退机制级排条: %s" % exc)

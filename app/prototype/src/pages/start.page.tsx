@@ -390,8 +390,8 @@ export default function StartPage() {
       return;
     }
     if (status.action === 'analyze') {
-      // 等②识别页(RecognizeStep)挂上 muxi:analyze 监听后再触发(与任务中心重试同一节奏)
-      window.setTimeout(() => window.dispatchEvent(new Event('muxi:analyze')), 50);
+      // 落挂起旗:②识别页(RecognizeStep)挂载后消费,替代 setTimeout 事件竞速
+      useOneclickStore.getState().setPendingAnalyze(true);
     }
     if (status.action === 'queue') {
       // 查看队列：进工作台后打开任务中心抽屉

@@ -164,3 +164,64 @@ test('composeSelectionToSpec: 工程名与作品名全空时回落未命名作�
   });
   assert.equal(spec.draftName, '未命名作品');
 });
+
+const comboRows = [
+  { no: 1, startMs: 10000, endMs: 200000, startEpisode: 1, endEpisode: 2 },
+  { no: 2, startMs: 150000, endMs: 260000, startEpisode: 2, endEpisode: 3 },
+  { no: 3, startMs: 240000, endMs: 350000, startEpisode: 3, endEpisode: 4 },
+];
+
+test('composeSelectionToSpec: order 缺省时 combos 保持预估序(旧行为)', () => {
+  const spec = composeSelectionToSpec({
+    materialDir: 'D:/material',
+    projectName: '星尘传奇',
+    exportName: '',
+    nameDedupe: false,
+    usedDraftNames: [],
+    selection: [1, 2, 3],
+    combos: comboRows,
+  });
+  assert.deepEqual((spec.combos ?? []).map((row) => row.no), [1, 2, 3]);
+});
+
+test('composeSelectionToSpec: order 给定时 combos 按拖拽序重排,行序即产出顺序', () => {
+  const spec = composeSelectionToSpec({
+    materialDir: 'D:/material',
+    projectName: '星尘传奇',
+    exportName: '',
+    nameDedupe: false,
+    usedDraftNames: [],
+    selection: [1, 2, 3],
+    combos: comboRows,
+    order: [3, 1, 2],
+  });
+  assert.deepEqual((spec.combos ?? []).map((row) => row.no), [3, 1, 2]);
+});
+
+test('composeSelectionToSpec: order 缺序号按组合序补尾,不静默丢条', () => {
+  const spec = composeSelectionToSpec({
+    materialDir: 'D:/material',
+    projectName: '星尘传奇',
+    exportName: '',
+    nameDedupe: false,
+    usedDraftNames: [],
+    selection: [1, 2, 3],
+    combos: comboRows,
+    order: [2],
+  });
+  assert.deepEqual((spec.combos ?? []).map((row) => row.no), [2, 1, 3]);
+});
+
+test('composeSelectionToSpec: order 与 selection 交集决定输出,未知序号忽略', () => {
+  const spec = composeSelectionToSpec({
+    materialDir: 'D:/material',
+    projectName: '星尘传奇',
+    exportName: '',
+    nameDedupe: false,
+    usedDraftNames: [],
+    selection: [1, 3],
+    combos: comboRows,
+    order: [3, 9, 1],
+  });
+  assert.deepEqual((spec.combos ?? []).map((row) => row.no), [3, 1]);
+});

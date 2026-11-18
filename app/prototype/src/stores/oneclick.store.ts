@@ -78,6 +78,8 @@ interface OneclickProjectState {
   composeSort: ComposeSort;
   /** v5:拖拽排序后的组合序号顺序(仅记录移动过的,其余按默认) */
   composeOrder: number[];
+  /** 挂起一次识别触发:跨页跳转时先落旗,②识别页挂载后消费(替代 setTimeout 事件竞速) */
+  pendingAnalyze: boolean;
   /** v5:组合网格撤销栈(上限 20) */
   composeUndo: ComposeUndoEntry[];
   /** 打点撤销栈(上限 20):add/update/remove 每次成功都留一步 */
@@ -145,6 +147,7 @@ const INITIAL_PROJECT_STATE: OneclickProjectState = {
   composeFilter: 'all',
   composeSort: 'default',
   composeOrder: [],
+  pendingAnalyze: false,
   composeUndo: [],
   pointUndo: [],
   composePlaying: false,
@@ -220,6 +223,8 @@ export interface OneclickStoreState extends OneclickProjectState {
   setComposeSort: (composeSort: ComposeSort) => void;
   /** v5:拖拽排序结果写入;undo 非空时入撤销栈 */
   setComposeOrder: (composeOrder: number[], undo?: ComposeUndoEntry) => void;
+  /** 挂起识别触发旗:置位/消费复位 */
+  setPendingAnalyze: (pendingAnalyze: boolean) => void;
   /** v5:撤销栈入栈(上限 20,溢出丢最旧) */
   pushComposeUndo: (entry: ComposeUndoEntry) => void;
   /** v5:弹出栈顶恢复(移除所选 → 恢复勾选;拖拽排序 → 恢复顺序) */
@@ -310,6 +315,7 @@ export const useOneclickStore = create<OneclickStoreState>((set, get) => ({
   setComposeSearch: (composeSearch) => set({ composeSearch }),
   setComposeFilter: (composeFilter) => set({ composeFilter }),
   setComposeSort: (composeSort) => set({ composeSort }),
+  setPendingAnalyze: (pendingAnalyze) => set({ pendingAnalyze }),
   setComposeOrder: (composeOrder, undo) =>
     set((state) => ({
       composeOrder,

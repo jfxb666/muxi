@@ -116,7 +116,8 @@ export function TaskCenter({ isOpen, onClose }: { isOpen: boolean; onClose: () =
   const retryRow = async (kind: TaskRowInput['kind']) => {
     if (kind === 'analysis') {
       useOneclickStore.getState().setStage(2);
-      window.setTimeout(() => window.dispatchEvent(new Event('muxi:analyze')), 50);
+      // 落挂起旗,②识别页挂载后消费(不赌 50ms 定时器赶上监听)
+      useOneclickStore.getState().setPendingAnalyze(true);
     } else {
       useOneclickStore.getState().setStage(5);
     }

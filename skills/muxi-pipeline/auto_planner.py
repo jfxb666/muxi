@@ -962,6 +962,49 @@ def _sibling_ffprobe(ff):
 
 # ---------------------------------------------------------------- 入口
 
+def apply_combo_order(rows, corrections):
+    """按 corrections.comboOrder(用户拖拽序)重排 rows 并重新编号 no=1..N。
+
+    返回 (新rows, 旧no→新no 映射);corrections.start_fix/end_fix 的键(原编号)
+    同步改写成新编号,后续 04 终审轮次与 patch_plan 以 plan.tsv 行号定位,键必须一致。
+    comboOrder 未覆盖的行按原序补尾(不丢条);非法/重复序号忽略。
+    """
+    order, seen = [], set()
+    for raw in ((corrections or {}).get("comboOrder") or []):
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if n not in seen:
+            seen.add(n)
+            order.append(n)
+    if not order or not rows:
+        return rows, {}
+    by_no = {int(r["no"]): r for r in rows}
+    head = [by_no[n] for n in order if n in by_no]
+    tail = [r for r in rows if int(r["no"]) not in seen]
+    ordered = head + tail
+    remap = {}
+    for pos, row in enumerate(ordered):
+        remap[int(row["no"])] = pos + 1
+        row["no"] = pos + 1
+    if isinstance(corrections, dict):
+        for field in ("start_fix", "end_fix"):
+            mapping = corrections.get(field)
+            if not isinstance(mapping, dict):
+                continue
+            fresh = {}
+            for key, val in mapping.items():
+                try:
+                    old = int(key)
+                except (TypeError, ValueError):
+                    continue
+                if old in remap:
+                    fresh[str(remap[old])] = val
+            corrections[field] = fresh
+    return ordered, remap
+
+
 def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail=None):
     """读 offsets.json + subs_abs.tsv → 写 plan.tsv + spec_draft.json + coverage.json;
     返回 {rows, warnings}(coverage.json 是新增落盘产物,不进返回值)。
@@ -1036,6 +1079,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         coverage_files = res.get("coverage") or []
         all_bgm = bool(res.get("all_bgm"))
 
+    # 用户拖拽顺序:重排行序+重编号,保证 plan.tsv 行序=产出顺序(spec_draft.idx 同步)
+    rows, _combo_remap = apply_combo_order(rows, corrections)
     write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows, with_text=bool(subs))
 
     spec_rows = [{

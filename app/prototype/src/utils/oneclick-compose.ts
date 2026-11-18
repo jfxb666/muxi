@@ -109,6 +109,8 @@ export interface ComposeSpecInput {
     startEpisode?: number;
     endEpisode?: number;
   }>;
+  /** 用户拖拽后的组合序(combo.no 列表);给了则 combos 输出按该序重排,顺序即产出顺序 */
+  order?: number[];
 }
 
 /** 基础名上限,与导入页 pipelineRun 的 draftName 截断口径一致 */
@@ -142,12 +144,24 @@ export function composeSelectionToSpec(input: ComposeSpecInput): DesktopPipeline
       ...(Number.isFinite(combo.startEpisode) ? { startEpisode: combo.startEpisode } : {}),
       ...(Number.isFinite(combo.endEpisode) ? { endEpisode: combo.endEpisode } : {}),
     }));
+  // 用户拖拽顺序进 spec:combos 数组行序即产出顺序。order 只在覆盖当前勾选集时生效,
+  // 缺序号按组合序补尾(不静默丢条);order 缺省/为空保持预估序(旧行为)。
+  let orderedRows = comboRows;
+  if (input.order && input.order.length > 0) {
+    const orderSet = new Set(input.order);
+    const byNo = new Map(comboRows.map((row) => [row.no, row]));
+    const head = input.order
+      .filter((no) => byNo.has(no))
+      .map((no) => byNo.get(no) as (typeof comboRows)[number]);
+    const tail = comboRows.filter((row) => !orderSet.has(row.no));
+    orderedRows = [...head, ...tail];
+  }
   return {
     jobId: crypto.randomUUID(),
     draftName: previews[0] ?? '未命名作品',
     materialDir: input.materialDir,
     timelineCount: picked.length,
     customQuantity: picked.length,
-    ...(comboRows.length > 0 ? { combos: comboRows } : {}),
+    ...(orderedRows.length > 0 ? { combos: orderedRows } : {}),
   };
 }
