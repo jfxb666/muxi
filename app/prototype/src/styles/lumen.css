@@ -1,0 +1,103 @@
+body {
+  @apply bg-paper text-ink font-sans;
+}
+
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-seal;
+}
+
+input,
+textarea,
+select {
+  @apply tabular-nums;
+}
+
+.lumen-shell {
+  @apply h-screen min-h-0 overflow-hidden bg-paper text-ink;
+}
+
+.lumen-topbar {
+  height: 56px;
+  min-height: 56px;
+}
+
+.lumen-cloud-strip {
+  height: 38px;
+  min-height: 38px;
+}
+
+.lumen-workbench-tabs {
+  height: 48px;
+  min-height: 48px;
+}
+
+.lumen-main {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.lumen-output-bar {
+  min-height: 72px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.lumen-control {
+  transition-property: transform, opacity;
+  transition-duration: 160ms;
+  transition-timing-function: ease-out;
+}
+
+.lumen-control:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.lumen-overlay {
+  animation: lumen-fade-in 160ms ease-out both;
+}
+
+.lumen-overlay-panel {
+  animation: lumen-panel-in 180ms ease-out both;
+}
+
+.lumen-numeric {
+  @apply font-mono tabular-nums;
+}
+
+@keyframes lumen-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lumen-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lumen-shell,
+  .lumen-shell *,
+  .lumen-shell *::before,
+  .lumen-shell *::after,
+  .lumen-overlay,
+  .lumen-overlay *,
+  .lumen-overlay *::before,
+  .lumen-overlay *::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+
+  .lumen-control:active:not(:disabled) {
+    transform: none;
+  }
+}

@@ -1,64 +1,9 @@
 {
   "meta": {
-    "themes": ["control-room", "classic-amber", "deep-ocean"],
-    "defaultTheme": "control-room"
-  },
-  "_pre_emit_scores": {
-    "P": 5,
-    "H": 5,
-    "E": 5,
-    "S": 5,
-    "R": 5,
-    "V": 5,
-    "R_prime": 5,
-    "mean": 5,
-    "attempts": 2,
-    "notes": "v2: split into classic-amber (default) + deep-ocean (DeepSeek-blue 'abyssal neon') themes sharing one token semantic. Ambient gradients in global.css now read --color-brand-primary / --color-type-hook so a theme swap changes the atmosphere, not just accents."
+    "themes": ["lumen"],
+    "defaultTheme": "lumen"
   },
   "shared": {
-    "_type_scale_ratio": {
-      "ratio": 1.2,
-      "ratio_name": "Minor Third",
-      "body_px": 14,
-      "steps": {
-        "caption": -1,
-        "body": 0,
-        "body-lg": 1,
-        "h3": 2,
-        "h2": 3,
-        "h1": 4,
-        "display": 6
-      },
-      "rounded_px": {
-        "micro": 12,
-        "caption": 13,
-        "body": 14,
-        "body-lg": 16,
-        "h3": 20,
-        "h2": 20,
-        "h1": 20,
-        "display": 20
-      },
-      "notes": "Utility desktop tool fixed ladder 12/13/14/16/20. 14px body provides the vertical density required for 15-line waveform lists; headings collapse onto the 16/20 steps with weight carrying the hierarchy."
-    },
-    "_spacing_rhythm": {
-      "base_px": 4,
-      "allowed_multipliers": [1, 2, 3, 4, 6, 8, 12, 16, 24],
-      "tokens": {
-        "spacing-micro": 4,
-        "spacing-tight": 8,
-        "spacing-snug": 12,
-        "spacing-base": 16,
-        "spacing-comfortable": 24,
-        "spacing-loose": 32,
-        "spacing-section": 48,
-        "spacing-section-y": 64,
-        "spacing-macro": 96,
-        "spacing-stack-sm": 16,
-        "spacing-stack-md": 24,
-        "spacing-stack-lg": 48
-      }
-    },
     "layoutMode": "UTILITY",
     "fontSize": {
       "micro": ["12px", { "lineHeight": "1.4", "letterSpacing": "0.01em" }],
@@ -67,28 +12,21 @@
       "body-lg": ["16px", { "lineHeight": "1.5", "letterSpacing": "0" }],
       "h3": ["20px", { "lineHeight": "1.3", "letterSpacing": "-0.005em", "fontWeight": "600" }],
       "h2": ["20px", { "lineHeight": "1.25", "letterSpacing": "-0.01em", "fontWeight": "600" }],
-      "h1": ["20px", { "lineHeight": "1.2", "letterSpacing": "-0.015em", "fontWeight": "700" }],
-      "display": ["20px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+      "h1": ["26px", { "lineHeight": "1.25", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+      "display": ["32px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
       "body-sm": ["13px", { "lineHeight": "1.4", "letterSpacing": "0.01em" }],
-      "title": ["26px", { "lineHeight": "1.15", "letterSpacing": "-0.015em" }],
+      "title": ["26px", { "lineHeight": "1.25", "letterSpacing": "-0.015em" }],
       "title-sm": ["18px", { "lineHeight": "1.3", "letterSpacing": "-0.005em" }],
       "title-section": ["18px", { "lineHeight": "1.3", "letterSpacing": "-0.005em" }]
     },
     "fontFamily": {
-      "sans": ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "system-ui", "sans-serif"],
-      "display": ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "system-ui", "sans-serif"],
-      "body": ["Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "system-ui", "sans-serif"],
-      "mono": ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
-      "zh": ["chironHeiHK", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "sans-serif"],
-      "_zh_source": {
-        "provider": "emfont",
-        "fontId": "chironHeiHK",
-        "css_url": "https://font.emtech.cc/css/chironHeiHK",
-        "weight_url": "https://font.emtech.cc/css/chironHeiHK/400",
-        "license": "SIL Open Font License",
-        "weights_used": [400, 600, 700],
-        "rationale": "chironHeiHK provides a highly legible and modern geometric Hei font suitable for dense professional tools, offering better metrics and readability than default system fallback."
-      }
+      "sans": ["PingFang SC", "Microsoft YaHei UI", "Segoe UI", "system-ui", "sans-serif"],
+      "display": ["PingFang SC", "Microsoft YaHei UI", "Segoe UI", "system-ui", "sans-serif"],
+      "body": ["PingFang SC", "Microsoft YaHei UI", "Segoe UI", "system-ui", "sans-serif"],
+      "zh": ["PingFang SC", "Microsoft YaHei UI", "Segoe UI", "system-ui", "sans-serif"],
+      "title": ["Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", "Georgia", "serif"],
+      "mono": ["JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "monospace"],
+      "data": ["JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "monospace"]
     },
     "spacing": {
       "micro": "4px",
@@ -106,97 +44,73 @@
     },
     "borderRadius": {
       "none": "0px",
-      "sm": "var(--r-sm, 8px)",
-      "md": "var(--r-md, 12px)",
-      "lg": "var(--r-lg, 16px)",
-      "xl": "var(--r-lg, 16px)",
+      "sm": "6px",
+      "md": "10px",
+      "lg": "14px",
+      "xl": "14px",
       "full": "9999px"
     },
     "boxShadow": {
-      "none": "0 0 #0000",
-      "sm": "0 1px 2px 0 rgba(0, 0, 0, 0.28)",
-      "md": "0 1px 2px 0 rgba(0, 0, 0, 0.28)",
-      "lg": "0 16px 40px -12px rgba(0, 0, 0, 0.65)",
-      "xl": "0 16px 40px -12px rgba(0, 0, 0, 0.65)",
-      "inner": "inset 0 1px 2px 0 rgba(0, 0, 0, 0.2)"
+      "sm": "0 1px 2px rgba(27, 20, 16, 0.05)",
+      "md": "0 6px 20px rgba(27, 20, 16, 0.08)",
+      "lg": "0 18px 48px rgba(27, 20, 16, 0.14)"
     }
   },
-  "control-room": {
-    "_note": "v5 导播间 Control Room(prototype-v5/DESIGN.md 治理):墨蓝黑三级表面 + 信号青 #2dd4bf 唯一强调;语义色 黄=待确认/钩子 红=失败/REC 绿=完成。",
+  "lumen": {
     "colors": {
-      "brand-primary": "hsl(172 66% 51%)",
-      "brand-accent": "hsl(172 66% 51%)",
-      "brand-primary-hover": "hsl(172 70% 62%)",
-      "surface-base": "hsl(211 30% 6%)",
-      "surface-raised": "hsl(211 29% 9%)",
-      "surface-elevated": "hsl(211 30% 11%)",
-      "surface-glass": "hsl(211 29% 9%)",
-      "text-primary": "hsl(208 40% 93%)",
-      "text-secondary": "hsl(209 24% 73%)",
-      "text-muted": "hsl(209 22% 56%)",
-      "text-inverse": "hsl(200 45% 9%)",
-      "border-subtle": "hsl(212 23% 20%)",
-      "border-strong": "hsl(211 24% 30%)",
-      "border-control": "hsl(211 20% 38%)",
-      "progress-track": "hsl(211 22% 26%)",
-      "status-success": "hsl(153 60% 53%)",
-      "status-warning": "hsl(46 91% 53%)",
-      "status-error": "hsl(350 87% 64%)",
-      "error-solid": "hsl(350 79% 55%)",
-      "focus-ring": "hsl(172 66% 51%)",
-      "type-hook": "hsl(46 91% 60%)"
-    }
-  },
-  "classic-amber": {
-    "_note": "SaaS-minimal: cold-neutral gray base; amber kept as a restrained accent only.",
-    "colors": {
-      "brand-primary": "hsl(38 92% 56%)",
-      "brand-accent": "hsl(38 92% 56%)",
-      "surface-base": "hsl(220 14% 9%)",
-      "surface-raised": "hsl(220 12% 12%)",
-      "surface-elevated": "hsl(220 10% 17%)",
-      "surface-glass": "hsl(220 12% 12%)",
-      "text-primary": "hsl(210 20% 96%)",
-      "text-secondary": "hsl(215 14% 76%)",
-      "text-muted": "hsl(215 12% 62%)",
-      "text-inverse": "hsl(220 14% 9%)",
-      "border-subtle": "hsl(220 10% 24%)",
-      "border-strong": "hsl(220 8% 40%)",
-      "border-control": "hsl(220 8% 54%)",
-      "progress-track": "hsl(220 8% 42%)",
-      "status-success": "hsl(150 55% 50%)",
-      "status-warning": "hsl(32 92% 62%)",
-      "status-error": "hsl(8 72% 76%)",
-      "error-solid": "hsl(0 68% 44%)",
-      "focus-ring": "hsl(38 92% 56%)",
-      "brand-primary-hover": "hsl(38 96% 66%)",
-      "type-hook": "hsl(258 55% 82%)"
-    }
-  },
-  "deep-ocean": {
-    "_note": "SaaS-minimal: restrained navy base; blue kept as a restrained accent only.",
-    "colors": {
-      "brand-primary": "hsl(222 82% 70%)",
-      "brand-accent": "hsl(222 82% 70%)",
-      "brand-primary-hover": "hsl(224 90% 78%)",
-      "surface-base": "hsl(225 20% 9%)",
-      "surface-raised": "hsl(225 18% 12%)",
-      "surface-elevated": "hsl(225 16% 17%)",
-      "surface-glass": "hsl(225 18% 12%)",
-      "text-primary": "hsl(220 25% 96%)",
-      "text-secondary": "hsl(218 16% 76%)",
-      "text-muted": "hsl(218 14% 62%)",
-      "text-inverse": "hsl(225 30% 9%)",
-      "border-subtle": "hsl(225 14% 24%)",
-      "border-strong": "hsl(225 12% 38%)",
-      "border-control": "hsl(225 12% 54%)",
-      "progress-track": "hsl(225 12% 42%)",
-      "status-success": "hsl(155 52% 48%)",
-      "status-warning": "hsl(36 88% 62%)",
-      "status-error": "hsl(2 70% 76%)",
-      "error-solid": "hsl(0 66% 44%)",
-      "focus-ring": "hsl(222 82% 70%)",
-      "type-hook": "hsl(180 58% 62%)"
+      "paper": {
+        "DEFAULT": "#FFFDFA",
+        "soft": "#F7F3EE",
+        "muted": "#ECE5DE",
+        "border": "#D8CFC6"
+      },
+      "ink": {
+        "DEFAULT": "#1B1410",
+        "secondary": "#40362F",
+        "muted": "#73665D",
+        "faint": "#93867C"
+      },
+      "seal": {
+        "soft": "#FFE4E1",
+        "hover": "#FFC9C2",
+        "DEFAULT": "#D74745",
+        "active": "#C72D31",
+        "dark": "#A71922"
+      },
+      "success": "#006F3D",
+      "warning": "#A16100",
+      "danger": "#AF0027",
+      "info": "#0053A5",
+      "success-soft": "#E4F3EA",
+      "warning-soft": "#FBEFD8",
+      "danger-soft": "#FBE4E9",
+      "info-soft": "#E5EEF9",
+      "monitor": {
+        "DEFAULT": "#1B1511",
+        "raised": "#2A221C",
+        "text": "#F4EDE4"
+      },
+      "brand-primary": "#D74745",
+      "brand-accent": "#D74745",
+      "brand-primary-hover": "#C72D31",
+      "surface-base": "#FFFDFA",
+      "surface-raised": "#F7F3EE",
+      "surface-elevated": "#ECE5DE",
+      "surface-glass": "#F7F3EE",
+      "text-primary": "#1B1410",
+      "text-secondary": "#40362F",
+      "text-muted": "#73665D",
+      "text-inverse": "#FFFDFA",
+      "border-subtle": "#ECE5DE",
+      "border-strong": "#D8CFC6",
+      "border-control": "#D8CFC6",
+      "progress-track": "#ECE5DE",
+      "status-success": "#006F3D",
+      "status-warning": "#A16100",
+      "status-error": "#AF0027",
+      "error-solid": "#AF0027",
+      "focus-ring": "#D74745",
+      "type-hook": "#A71922"
     }
   }
 }
