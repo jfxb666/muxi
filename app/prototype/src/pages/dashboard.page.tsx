@@ -71,6 +71,8 @@ export default function DashboardPage(): JSX.Element {
   }, [loadPerf]);
 
   const agg = useMemo(() => tierAggregate(points ?? []), [points]);
+  /** 稀疏态阈值:少于该数钩子点时,分布图没有判读价值,直接给引导空态 */
+  const SPARSE_HOOK_MIN = 5;
   const histogram = useMemo(
     () => histogramOfScores((points ?? []).filter((p) => p.type === 'hook').map((p) => p.hook_score)),
     [points],
@@ -122,14 +124,16 @@ export default function DashboardPage(): JSX.Element {
           <section className="u-glass rounded-xl p-loose text-center text-body-sm text-text-secondary" aria-label="正在读取">
             正在读取标记点…
           </section>
-        ) : agg.total === 0 ? (
+        ) : agg.total < SPARSE_HOOK_MIN ? (
           <section className="u-glass rounded-xl py-loose" aria-label="空数据">
             <EmptyState
               icon={<Gauge className="h-8 w-8 text-brand-primary" />}
-              title="还没有可判读的钩子点"
+              title={agg.total === 0 ? "还没有可判读的钩子点" : "钩子点太少，还看不出分布"}
               description={
                 error ||
-                '先在项目库新建或打开工程，跑完「分析」步骤后，AI 识别出钩子点，这里会给出梯队与强度分布。'
+                (agg.total === 0
+                  ? '先在项目库新建或打开工程，跑完「分析」步骤后，AI 识别出钩子点，这里会给出梯队与强度分布。'
+                  : `当前只有 ${agg.total} 个钩子点，撑不起强度分布图；多跑几集「分析」，攒够 5 个以上再来看这里。`)
               }
               action={
                 <button

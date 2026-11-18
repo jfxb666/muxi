@@ -22,6 +22,7 @@ import {
 } from '../../utils/oneclick-points';
 import { clampManualPoint } from '../../utils/oneclick-clamp';
 import { markerHeatBuckets } from '../../utils/marker-visual';
+import { EmptyState } from '../ui/empty-state';
 import { PointDetail } from './point-detail';
 import { fmtTime, VideoPreview, type VideoPreviewState } from '../video-preview';
 
@@ -480,9 +481,21 @@ export function MarkerTimeline({ showPointDetail = true }: { showPointDetail?: b
 
   if (!materialDir) {
     return (
-      <div className="flex flex-col gap-snug">
-        <p className="text-caption text-text-muted">先在①导入素材,再进入打点。</p>
-      </div>
+      <EmptyState
+        icon={<Star className="h-8 w-8 text-brand-primary" />}
+        title="先导入素材，才能高光预览"
+        description="高光预览播放的是已导入的分集素材；没有素材目录时这一步没有可看的内容。"
+        action={
+          <button
+            type="button"
+            data-testid="gate-back-import"
+            className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
+            onClick={() => useOneclickStore.getState().setStage(1)}
+          >
+            回①导入素材
+          </button>
+        }
+      />
     );
   }
 

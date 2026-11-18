@@ -7,7 +7,7 @@
  * 旧版 import/understand/cut/settings/library 页仍保留代码，但主路径不再暴露。
  */
 import { memo, useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Clapperboard, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Clapperboard, Factory, FolderOpen, Gauge, Loader2, Play, Plus, RefreshCw } from 'lucide-react';
 import { navigateTo } from '../core/navigation';
 // 浏览器预览专用桌面桥 mock：必须在任何页面模块求值前装好（bridge.ts 的 desktop 是模块级快照）
 import { installBrowserMock } from '../../tools/install-browser-mock.mjs';
@@ -35,11 +35,11 @@ const NODE_LABEL: Record<ProjectRowStatus['nodes'][number]['key'], string> = {
   export: '导出',
 };
 
-/** 与 PipelineBanner 同一语义的配色；行内空间小，只渲染状态点 + tooltip */
-const NODE_DOT: Record<ProjectRowStatus['nodes'][number]['state'], string> = {
-  done: 'border-status-success/50 bg-status-success',
-  active: 'border-brand-primary/60 bg-brand-primary',
-  blocked: 'border-border-strong bg-surface-base',
+/** 与 workflow-stepsbar 编号圆同一语言（DESIGN.md「唯一进度表达」）：完成=✓描边 / 进行中=实心青 / 未开始=序号描边 */
+const NODE_CIRCLE: Record<ProjectRowStatus['nodes'][number]['state'], string> = {
+  done: 'border-status-success/50 bg-transparent text-status-success',
+  active: 'border-brand-primary bg-brand-primary text-text-inverse',
+  blocked: 'border-border-subtle bg-transparent text-text-muted',
 };
 
 /** 语境化按钮的视觉分级：主行动用实心，次行动用描边 */
@@ -172,7 +172,7 @@ const useProjectAnalyzing = (project: ProjectSummary): ProjectRowStatus => {
   });
 };
 
-/** 行内迷你五节点：素材→识别→高光→组合→导出，状态点即可判读，悬停出全名 */
+/** 行内迷你五节点：素材→识别→高光→组合→导出；编号圆语言与步骤轨一致，进行中节点挂 2 字微标签（宽屏） */
 function ProjectMiniPipeline({ status }: { status: ProjectRowStatus }) {
   return (
     <span
@@ -188,18 +188,28 @@ function ProjectMiniPipeline({ status }: { status: ProjectRowStatus }) {
       {status.nodes.map((node, index) => (
         <span key={node.key} className="flex items-center gap-micro">
           {index > 0 ? (
-            <span aria-hidden="true" className="h-px w-3 bg-border-subtle" />
+            <span aria-hidden="true" className="h-px w-2 bg-border-subtle" />
           ) : null}
-          <span
-            data-node={node.key}
-            data-state={node.state}
-            title={`${NODE_LABEL[node.key]}${
-              node.state === 'done' ? ' · 已完成' : node.state === 'active' ? ' · 进行中' : ' · 未开始'
-            }`}
-            className={`h-2 w-2 rounded-full border ${NODE_DOT[node.state]} ${
-              node.state === 'active' ? 'u-breath' : ''
-            }`}
-          />
+          <span className="flex items-center gap-micro">
+            <span
+              data-node={node.key}
+              data-state={node.state}
+              title={`${NODE_LABEL[node.key]}${
+                node.state === 'done' ? ' · 已完成' : node.state === 'active' ? ' · 进行中' : ' · 未开始'
+              }`}
+              aria-hidden="true"
+              className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border text-[10px] font-bold leading-none ${
+                NODE_CIRCLE[node.state]
+              } ${node.state === 'active' ? 'u-breath' : ''}`}
+            >
+              {node.state === 'done' ? <Check className="h-2.5 w-2.5" /> : index + 1}
+            </span>
+            {node.state === 'active' ? (
+              <span className="hidden min-[1080px]:inline text-micro font-semibold text-brand-primary">
+                {NODE_LABEL[node.key]}
+              </span>
+            ) : null}
+          </span>
         </span>
       ))}
     </span>
@@ -588,7 +598,23 @@ export default function StartPage() {
             <div className="flex flex-col gap-tight">
               <h1 className="u-title-gradient text-title font-bold tracking-[-0.02em]">项目库</h1>
               <p className="max-w-[62ch] text-body-sm leading-relaxed text-text-secondary">
-                一部剧一个工程。素材、打点、参数、草稿都留在本机，切剧不会串数据。
+                一部剧一个工程。素材、打点、参数、草稿都留在本机，切剧不会串数据。设置、片尾库、模板库在
+                <button
+                  type="button"
+                  onClick={openOnboarding}
+                  className="font-medium text-text-secondary underline underline-offset-2 u-t-hover hover:text-text-primary u-focus"
+                >
+                  工作台右侧抽屉
+                </button>
+                ，引导可随时
+                <button
+                  type="button"
+                  onClick={openOnboarding}
+                  className="font-medium text-text-secondary underline underline-offset-2 u-t-hover hover:text-text-primary u-focus"
+                >
+                  重新看一遍
+                </button>
+                。
               </p>
             </div>
           </div>
@@ -619,12 +645,17 @@ export default function StartPage() {
               onClick={() => void runBatchFactory()}
               disabled={batchRunning || selectedIds.size === 0}
               data-testid="batch-factory"
-              className="ui-btn ui-btn--primary ui-btn--md u-press u-focus"
+              className="ui-btn ui-btn--secondary ui-btn--md u-press u-focus"
               title="勾选多部剧后一键排队全流程：先批量分析，再批量出片；任务按依赖顺序排满队列"
             >
               {batchRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Factory className="h-4 w-4" />}
               {batchRunning ? '工厂运行中' : `批量工厂${selectedIds.size > 0 ? `（${selectedIds.size}）` : ''}`}
             </button>
+            {selectedIds.size === 0 && !batchRunning ? (
+              <span className="text-micro text-text-muted" data-testid="batch-factory-hint">
+                勾选剧目后可用
+              </span>
+            ) : null}
             <button
               type="button"
               onClick={() => void batchImport()}
@@ -673,7 +704,7 @@ export default function StartPage() {
             type="button"
             data-testid="direct-feature-enter"
             onClick={() => (projects.length > 0 ? navigateTo('oneclick') : void createProject())}
-            className="ui-btn ui-btn--primary ui-btn--md u-press u-focus shrink-0"
+            className="ui-btn ui-btn--secondary ui-btn--md u-press u-focus shrink-0"
             title={projects.length > 0 ? '带着当前工程进入工作台' : '先选择素材目录建立工程'}
           >
             {projects.length > 0 ? '进入工作台 →' : '新建项目 →'}
@@ -740,16 +771,6 @@ export default function StartPage() {
           </section>
         )}
 
-        <p className="text-body-sm text-text-muted">
-          设置、片尾库、模板库已收进工作台右侧抽屉。
-          <button
-            type="button"
-            onClick={openOnboarding}
-            className="ml-tight font-medium text-text-muted underline-offset-2 u-t-hover hover:text-text-primary hover:underline u-focus"
-          >
-            重新看一遍引导
-          </button>
-        </p>
       </main>
     </div>
   );

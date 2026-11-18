@@ -228,7 +228,7 @@ export function ExportPanel(): JSX.Element {
               aria-pressed={exportMode === 'mp4'}
               onClick={() => pickExportMode('mp4')}
             >
-              MP4 直出
+              MP4
             </button>
             <button
               type="button"
