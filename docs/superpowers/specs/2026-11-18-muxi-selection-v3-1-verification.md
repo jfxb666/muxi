@@ -12,13 +12,13 @@
 | 命令 | 结果 | exit |
 | --- | --- | --- |
 | `cd app && pnpm run test:lib` | tests 434 / pass 434 / fail 0 | 0 |
-| `cd app/prototype && pnpm test` | tests 380 / pass 380 / fail 0 | 0 |
+| `cd app/prototype && pnpm test` | tests 385 / pass 385 / fail 0 | 0 |
 | `cd app/prototype && npx tsc --noEmit` | 无输出 | 0 |
 | `cd app/prototype && pnpm run build` | Rspack compiled with 9 warnings | 0 |
 | `cd app/prototype && PLAYWRIGHT_CHANNEL=msedge npx playwright test` | 56 passed / 0 failed（13 个 spec 文件，1.0m） | 0 |
 | `python.exe -m unittest discover -s skills/muxi-pipeline/tests` | Ran 309 tests, OK | 0 |
 
-基线对比：Electron 426→434（+8：confidence 归一的 5 条 + point-store 的 3 条）、前端 391→380（退役旧五步与旧复盘的单测共 -30，新增 v3.1 纯函数 +19）、Python 301→309（+8：`--point-ids` 过滤与 confidence）。
+基线对比：Electron 426→434（+8：confidence 归一的 5 条 + point-store 的 3 条）、前端 391→385（退役旧五步/旧复盘/旧引导的单测共 -35，新增 v3.1 纯函数 +29，含自审补充的显式空集 2 条与弹窗回焦 3 条）、Python 301→309（+8：`--point-ids` 过滤与 confidence）。
 
 ### 9 个构建 warning（全部为既有项，非本次引入）
 
@@ -89,9 +89,27 @@ Python 侧仅 `test_aspect.py` 的 ResourceWarning，基线即存在。
 6. **200% 文本与对比度**：200% 用 `documentElement.style.fontSize` 模拟浏览器文字缩放，非真实系统级缩放；对比度为静态审计（`wcag-contrast`）与 design token 推导，未逐元素取真实渲染色测量。
 7. **自动更新**：`updateCheck/updateDownload/updateInstall` 为夹具，未实机验证升级流程。
 
-## 6. 提交与标签
+## 6. Task 13 自审补充（`a60eda3` / `040776e`）
+
+自审重点核对：显式空 `pointIds`、工程隔离、过期回包丢弃、`confidence` 缺省、`tail5` 跨段、草稿名精确关联、Key 脱敏、演示数据、旧视觉残留、1024px/200% 文本。结论：以上路径实现正确，另补两条此前缺少回归保护的契约：
+
+1. `src/utils/selection-empty-set.test.ts`：没有采纳点时必须真的把 `[]` 发给组合器（退化成 `undefined` = 未传 = 全部点，会显示用户没采纳过的组合）。
+2. `src/utils/modal-focus.test.ts`：点遮罩关闭时当前焦点可能已落到 `<body>`，`restoreFocus()` 仍必须把焦点交还触发按钮。
+
+顺手删除不可达的旧引导/顶栏组件（`src/components/onboarding/*`、`src/components/desktop-topbar.tsx`，后者只被前者引用）。自审后复跑：Electron 434/434、前端 385/385、Python 309/309、typecheck exit 0、build exit 0（同一个 9 warning）、Playwright 56/56。
+
+### 记录在案的 Minor（不扩 scope）
+
+- `src/desktop/error-boundary.tsx` 仍用旧语义类（`bg-surface-base`/`text-text-primary`/`ui-btn`）。这些 token 在 `src/data/theme.json` 里已映射到 Lumen 色值，因此不会出现暗色残留，但类名风格与新界面不统一。
+- `src/hooks/use-review.ts` 的钩子排行把 `point.hook_score`（0–100 钩子强度）放进 `score` 字段；`src/desktop/bridge.ts:469/555` 中的 `score` 是 0–1 的 `AiPoint.score`。两处都不当作投放表现，界面也标注了「非投放表现」，但字段命名容易误读。
+- 1024px 视口下顶栏不换行，依赖验收用例的「无横向溢出」断言守住；未做专门的窄屏重排。
+
+## 7. 提交与标签
 
 ```
+040776e test(v3.1): match AiPoint fixture shape in empty-set test
+a60eda3 test(v3.1): pin explicit empty-set and modal focus contracts
+1ccbd47 docs: record v3.1 acceptance evidence and limitations
 206ae0b test(v3.1): verify responsive accessible selection desk      v3.1-phase7
 20afa8c feat(v3.1): retire the legacy five-step workbench            v3.1-phase6
 7fe1228 feat(v3.1): replace legacy global panels with real desk panels
@@ -113,7 +131,7 @@ e19bced feat(v3.1): propagate model confidence through point data
 
 未 push、未合并 `main`。
 
-## 7. 证据限制
+## 8. 证据限制
 
 - 全部实现、审查与验收由当前会话（实现者本人）完成，**没有独立评审**。用户明确要求「不开子代理」，因此原计划中的独立评审被替换为自审，Critical 判断可能受实现偏置影响。
 - 第 4 节列出的缺陷都是跑测试时真实采到的失败，修复后重新采到通过；但缺陷清单本身来自本人视角，可能遗漏未被测试覆盖的路径。
