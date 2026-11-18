@@ -203,6 +203,32 @@ class LlmHooksTest(unittest.TestCase):
         self.assertEqual(points[0]["end_ms"], 15750)
         self.assertEqual(points[0]["narration_candidates"], ["甲", "乙", "丙"])
 
+    def test_model_confidence_is_optional_finite_and_clamped(self):
+        rows = [{"idx": i, "episode": 1, "a_abs": i * 2.0, "b_abs": i * 2.0 + 1.0,
+                 "text": "真实台词"} for i in range(1, 8)]
+        raw = [
+            {"sub_index": 1, "type": "highlight", "confidence": 0.42},
+            {"sub_index": 2, "type": "highlight", "confidence": 1.2},
+            {"sub_index": 3, "type": "highlight", "confidence": -0.1},
+            {"sub_index": 4, "type": "highlight", "confidence": "0.8"},
+            {"sub_index": 5, "type": "highlight", "confidence": True},
+            {"sub_index": 6, "type": "highlight", "confidence": float("nan")},
+            {"sub_index": 7, "type": "highlight"},
+        ]
+        points = llm_hooks.points_from_model(raw, rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertEqual(points[0]["confidence"], 0.42)
+        self.assertEqual(points[1]["confidence"], 1.0)
+        self.assertEqual(points[2]["confidence"], 0.0)
+        for point in points[3:]:
+            self.assertNotIn("confidence", point, "非法/缺省置信度不得伪造")
+
+    def test_rule_candidates_never_fabricate_model_confidence(self):
+        rows = [{"idx": 1, "episode": 1, "a_abs": 0.0, "b_abs": 2.0,
+                 "text": "你竟然是总裁？等等，先别走"}]
+        points = llm_hooks.rule_candidates(rows, llm_hooks.FALLBACK_CONFIG)
+        self.assertTrue(points)
+        self.assertTrue(all("confidence" not in point for point in points))
+
     def test_unknown_sub_index_is_dropped(self):
         rows = [{"idx": 1, "episode": 1, "a_abs": 0.0, "b_abs": 1.0, "text": "你好"}]
         self.assertEqual(llm_hooks.points_from_model(

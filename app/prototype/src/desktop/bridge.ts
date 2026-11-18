@@ -467,6 +467,8 @@ export interface AiPoint {
   end_ms: number;
   type: 'highlight' | 'hook';
   score: number;
+  /** 模型自评置信度 0~1（非统计校准概率）；本地规则、旧数据或模型未提供时缺省 */
+  confidence?: number;
   description: string;
   tag: string;
   content?: string;

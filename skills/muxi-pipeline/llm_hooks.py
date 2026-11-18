@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import socket
@@ -110,10 +111,10 @@ SYSTEM_PROMPT = """你是短剧投流素材剪辑顾问。用户给你一批台�
 USER_TEMPLATE = """请分析以下台词，输出严格 JSON：
 
 {"points":[
-  {"sub_index":12,"type":"highlight","score":0.92,
+  {"sub_index":12,"type":"highlight","score":0.92,"confidence":0.86,
    "description":"一句画面描述","content":"标题式开场短句","tag":"冲突反转",
    "narration_candidates":["开场旁白1","开场旁白2","开场旁白3"]},
-  {"sub_index":87,"type":"hook","score":0.88,
+  {"sub_index":87,"type":"hook","score":0.88,"confidence":0.81,
    "hook_type":"suspense","hook_score":86,"reason":"在真相揭晓前一刻切断留钩",
    "end_point_reason":"为什么适合在这里断"}
 ]}
@@ -129,6 +130,7 @@ __NARRATION_RULE__
 5. 每个 hook 必须给 hook_type（五选一：conflict=冲突 / reversal=反转 / suspense=悬念 /
    emotion=情绪 / spectacle=名场面）、hook_score（0–100 整数，钩子强度）、
    reason（≤40 字，为什么在这里断）。
+6. confidence 取 0–1 数值，表示模型对这个点判断的自评置信度，不是统计校准概率，也不要复制 score；不知道时可省略。
 
 台词：
 __LINES__
@@ -357,6 +359,15 @@ def classify_hook(text: str) -> tuple[str, int, str]:
     return htype, score, HOOK_REASON_TEXT[htype]
 
 
+def normalize_confidence(value) -> float | None:
+    """模型自评置信度：只接受有限数值；缺省/非法值不由规则或 score 代填。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value):
+        return None
+    return max(0.0, min(1.0, float(value)))
+
+
 def points_from_model(raw_points: list, rows: list[dict], cfg: dict) -> list[dict]:
     """只信 sub_index；时间码一律回查实测 a_abs/b_abs。"""
     by_idx = {r["idx"]: r for r in rows}
@@ -392,6 +403,9 @@ def points_from_model(raw_points: list, rows: list[dict], cfg: dict) -> list[dic
             "tag": str(item.get("tag") or "")[:30],
             "source": "ai",
         }
+        confidence = normalize_confidence(item.get("confidence"))
+        if confidence is not None:
+            point["confidence"] = confidence
         if ptype == "hook":
             point["end_point_reason"] = str(item.get("end_point_reason") or "")[:80]
             # W2.2 钩子链:类型枚举化(模型自由文本→映射,识别不了用台词文本兜底分类),

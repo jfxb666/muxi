@@ -35,6 +35,12 @@ function normalizePoint(raw, doc) {
   if (point.start_ms === undefined) point.start_ms = 0;
   if (point.end_ms === undefined) point.end_ms = 0;
   if (point.score === undefined) point.score = 0;
+  // v3.1：只透传模型自评置信度；非法值和本地规则/旧点缺省均不伪造。
+  if (typeof src.confidence === 'number' && Number.isFinite(src.confidence)) {
+    point.confidence = Math.min(1, Math.max(0, src.confidence));
+  } else {
+    delete point.confidence;
+  }
   if (point.description === undefined) point.description = '';
   // v2.0 W2.1 钩子字段:有值才归一(缺省不落 key,旧工程数据打开零影响);
   // hook_score 有限数值收敛 0~100,非法丢弃;hook_type 保留任意字符串(旧自由文本兼容,枚举见前端 AiPoint 类型)

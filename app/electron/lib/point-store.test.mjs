@@ -95,6 +95,32 @@ describe('point-store: v2 钩子字段透传 (W2.1)', () => {
   });
 });
 
+describe('point-store: v3.1 模型自评置信度', () => {
+  it('保留有限 confidence 并收敛到 0~1', () => {
+    assert.equal(normalizePoint({ type: 'highlight', confidence: 0.42 }, baseDoc()).confidence, 0.42);
+    assert.equal(normalizePoint({ type: 'highlight', confidence: 1.2 }, baseDoc()).confidence, 1);
+    assert.equal(normalizePoint({ type: 'highlight', confidence: -0.1 }, baseDoc()).confidence, 0);
+  });
+
+  it('字符串/bool/NaN/Infinity 和旧点缺省都不生成 confidence', () => {
+    for (const confidence of ['0.8', true, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+      const point = normalizePoint({ type: 'highlight', confidence }, baseDoc());
+      assert.ok(!('confidence' in point), `非法值不应落 key: ${String(confidence)}`);
+    }
+  });
+
+  it('upsert 保留 confidence 与其他点元数据', () => {
+    const next = upsertPoint(baseDoc(), {
+      point_id: 'hp_1', type: 'highlight', confidence: 0.42,
+      description: '保留', hook_weight: 1.2, custom_note: '人工备注',
+    });
+    assert.equal(next.points[0].confidence, 0.42);
+    assert.equal(next.points[0].hook_weight, 1.2);
+    assert.equal(next.points[0].custom_note, '人工备注');
+    assert.equal(next.provider_id, 'openai/gpt-4o');
+  });
+});
+
 describe('point-store: 点级 IPC', () => {
   it('upsert/delete 两个 handler 落盘且不丢元数据', async () => {
     const { registerProjectRoutes } = require('./ipc/project-routes.cjs');
