@@ -3,7 +3,6 @@ import {
   desktop,
   type LlmProvidersResult,
   type LlmUsageSummaryResult,
-  type TaskProgressEvent,
 } from '../desktop/bridge';
 import { useSelectionStore } from '../stores/selection.store';
 import { runProjectAnalysis } from '../utils/selection-analysis';
@@ -15,7 +14,6 @@ export function useAnalysis() {
   const analyzing = useSelectionStore((state) => state.analyzing);
   const [status, setStatus] = useState<AnalysisStatus>('idle');
   const [error, setError] = useState('');
-  const [progress, setProgress] = useState<Pick<TaskProgressEvent, 'percent' | 'current' | 'total'> | null>(null);
   const [providers, setProviders] = useState<LlmProvidersResult | null>(null);
   const [usage, setUsage] = useState<LlmUsageSummaryResult | null>(null);
   const runningRef = useRef(false);
@@ -37,7 +35,6 @@ export function useAnalysis() {
     phaseRef.current = 'ai-analyze';
     setStatus('running');
     setError('');
-    setProgress({ percent: 0, current: 0, total: 0 });
     useSelectionStore.getState().updateProject({ analyzing: true });
     try {
       const result = await runProjectAnalysis(desktop);
@@ -60,7 +57,6 @@ export function useAnalysis() {
       if (useSelectionStore.getState().projectId === projectId) {
         useSelectionStore.getState().updateProject({ analyzing: false });
       }
-      setProgress(null);
       await refreshMetadata();
     }
   }, [projectId, refreshMetadata]);
@@ -69,7 +65,6 @@ export function useAnalysis() {
     runningRef.current = false;
     setStatus('idle');
     setError('');
-    setProgress(null);
     void refreshMetadata();
     if (!desktop || !projectId) return;
     void desktop.getProjectConfig().then((response) => {
@@ -87,7 +82,6 @@ export function useAnalysis() {
   useEffect(() => desktop?.onProgress((event) => {
     if (!runningRef.current || (event.task !== 'analysis' && event.task !== 'ai-analyze')) return;
     phaseRef.current = event.task;
-    setProgress({ percent: event.percent, current: event.current, total: event.total });
     void desktop?.getAiPoints().then((points) => {
       if (runningRef.current) useSelectionStore.getState().setPoints(points);
     }).catch(() => undefined);
@@ -103,5 +97,5 @@ export function useAnalysis() {
     else await desktop.aiAnalyzeCancel?.();
   }, []);
 
-  return { status, error, progress, providers, usage, start, cancel };
+  return { status, error, providers, usage, start, cancel };
 }

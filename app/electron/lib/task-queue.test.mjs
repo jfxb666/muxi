@@ -8,11 +8,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTaskQueue } from './task-queue.cjs';
 import {
-  deriveTaskRows,
-  TASK_STATUS_LABEL,
-  TASK_STATUS_CLASS,
-} from '../../prototype/src/utils/task-view.ts';
-/** @typedef {ReturnType<typeof import('../../prototype/src/utils/task-view.ts').toRowInput>} TaskRowInput */
+  JOB_STATUS_LABEL,
+  JOB_STATUS_CLASS,
+  sortJobRows,
+  jobSummary,
+  activeJobCount,
+} from '../../prototype/src/utils/job-view.ts';
+/** @typedef {ReturnType<typeof import('../../prototype/src/utils/job-view.ts').toJobRow>} JobRow */
+/** @typedef {import('../../prototype/src/utils/job-view.ts').JobView} JobView */
 
 // tsx 的 node:test 运行器不认 .mjs 里的 inline TS type import;用 JSDoc 代替
 
@@ -71,76 +74,57 @@ test('task-queue:同 kind 排队,不同 kind 不互斥', async () => {
   assert.ok(order.includes('a1') && order.includes('p1') && order.includes('a2'));
 });
 
-// ---------- task-view(前端任务中心视图模型) ----------
+// ---------- job-view(前端任务中心视图模型,PRD I0-B) ----------
 
-/** @param {Partial<TaskRowInput>} patch */
-const row = (patch) => ({
+/** @param {Partial<JobView>} patch */
+const job = (patch) => ({
   id: 't1',
   kind: 'analysis',
+  projectId: 'p1',
   label: '当你抬头时',
-  phase: 'queued',
+  status: 'running',
+  stage: '',
+  stages: ['probe', 'ocr', 'merge'],
+  stagePercents: {},
   percent: 0,
   current: 0,
   total: 0,
-  status: 'running',
+  unit: 'episode',
+  file: '',
+  logs: [],
   updatedAt: 1,
+  startedAt: 1,
   ...patch,
 });
 
-test('队列四态标签:运行中/失败/已取消/排队中(phase=queued)', () => {
-  assert.equal(TASK_STATUS_LABEL.running, '运行中');
-  assert.equal(TASK_STATUS_LABEL.failed, '失败');
-  assert.equal(TASK_STATUS_LABEL.cancelled, '已取消');
-  // phase=queued 的 running 任务显示「排队中」(主进程队列排队时进度事件未到)
-  assert.equal(deriveTaskRows([row({ phase: 'queued' })])[0].statusLabel, '排队中');
-  assert.equal(deriveTaskRows([row({ status: 'failed' })])[0].statusLabel, '失败');
-  assert.equal(deriveTaskRows([row({ status: 'cancelled' })])[0].statusLabel, '已取消');
-  assert.equal(deriveTaskRows([row({ phase: 'ocr' })])[0].statusLabel, '运行中');
+test('任务四态标签:运行中/失败/已取消/中断(事件未到 = 排队中)', () => {
+  assert.equal(JOB_STATUS_LABEL.running, '运行中');
+  assert.equal(JOB_STATUS_LABEL.failed, '失败');
+  assert.equal(JOB_STATUS_LABEL.cancelled, '已取消');
+  assert.equal(JOB_STATUS_LABEL.interrupted, '上次退出时中断');
+  // 事件没到(没有 stage):文案是排队中,不猜阶段
+  assert.match(jobSummary(job({ status: 'queued' }), 2), /排队中/);
+  assert.match(jobSummary(job({ status: 'queued', stage: '' }), 2), /排队中/);
   // 四态徽章都有语义类名
-  for (const cls of Object.values(TASK_STATUS_CLASS)) assert.ok(cls.length > 0);
+  for (const cls of Object.values(JOB_STATUS_CLASS)) assert.ok(cls.length > 0);
 });
 
-test('子任务树:一部剧的排队+运行两条任务聚合成一行,阶段取最靠前的运行中', () => {
-  const tasks = [
-    row({ id: 'a', label: '剧A', phase: 'ocr', percent: 40, current: 3, total: 12, status: 'running', updatedAt: 2 }),
-    row({ id: 'b', label: '剧A', phase: 'queued', status: 'running', updatedAt: 1 }),
-  ];
-  const groups = deriveTaskRows(tasks);
-  assert.equal(groups.length, 1, '同剧聚合为一行');
-  const g = groups[0];
-  assert.equal(g.label, '剧A');
-  assert.equal(g.children.length, 2, '两个子任务');
-  assert.equal(g.head.phase, 'ocr', '行阶段取运行中最新的');
-  assert.equal(g.statusLabel, '运行中');
-  assert.ok(g.childCount === 2);
+test('运行中行:文案带阶段与当前单元,运行中的才可取消', () => {
+  const running = job({ status: 'running', stage: 'ocr', stagePercents: { ocr: 50 }, percent: 50, current: 3, total: 12, file: '03.mp4' });
+  const summary = jobSummary(running, 10_000);
+  assert.match(summary, /识别字幕/);
+  assert.ok(summary.includes('第 3/12 集'), summary);
+  const rows = sortJobRows([running, job({ id: 't2', status: 'failed' })], 10_000);
+  assert.equal(rows[0].id, 't1', '运行中排最前');
+  assert.equal(rows[0].canCancel, true);
+  assert.equal(rows[1].canCancel, false);
+  assert.equal(activeJobCount([running, running]), 2);
 });
 
-test('子任务树:不同剧各自成行,按 updatedAt 新的在前', () => {
-  const tasks = [
-    row({ id: 'a', label: '剧A', updatedAt: 1 }),
-    row({ id: 'b', label: '剧B', updatedAt: 3 }),
-    row({ id: 'c', label: '剧A', updatedAt: 2 }),
-  ];
-  const groups = deriveTaskRows(tasks);
-  assert.equal(groups.length, 2);
-  assert.equal(groups[0].label, '剧B', '最新的剧在前');
-  assert.equal(groups[1].label, '剧A');
-  assert.equal(groups[1].children.length, 2);
-});
-
-test('一键重试/全部取消:动作清单从视图模型推导', () => {
-  const tasks = [
-    row({ id: 'a', label: '剧A', status: 'failed' }),
-    row({ id: 'b', label: '剧B', status: 'running', phase: 'ocr' }),
-    row({ id: 'c', label: '剧C', status: 'running', phase: 'queued' }),
-    row({ id: 'd', label: '剧D', status: 'cancelled' }),
-  ];
-  const groups = deriveTaskRows(tasks);
-  const failed = groups.filter((g) => g.canRetry);
-  assert.deepEqual(failed.map((g) => g.label), ['剧A'], '只有失败行可一键重试');
-  const cancellable = groups.filter((g) => g.canCancel);
-  assert.deepEqual(cancellable.map((g) => g.label).sort(), ['剧B', '剧C'], '运行中+排队中可取消');
-  // 全部取消 = 可取消行数
-  const allCancelTargets = groups.flatMap((g) => g.canCancel ? g.children.map((c) => c.id) : []);
-  assert.deepEqual(allCancelTargets.sort(), ['b', 'c']);
+test('阶段轨道:当前阶段之前已满、当前取自身百分比、之后为空', () => {
+  const rows = sortJobRows([job({ stage: 'ocr', stagePercents: { ocr: 40 }, percent: 36 })], 10);
+  const stages = rows[0].stages;
+  assert.deepEqual(stages.map((s) => s.state), ['past', 'current', 'future']);
+  assert.equal(stages[1].percent, 40);
+  assert.equal(stages[0].percent, 100);
 });

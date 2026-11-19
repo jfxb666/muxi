@@ -82,6 +82,20 @@ def parse_tail_map(s):
     return m
 
 
+def media_path(src_dir, f):
+    """offsets 文件记录 → 素材真实路径:优先用它写的 name(01.mp4/001.mp4 这类命名)。
+
+    按「id + '.mp4'」硬拼在 01.mp4 命名的素材上会读不到文件,音频包络拿到空 PCM,
+    整条素材被判成「无人声」——这是示例素材/真素材都会踩的坑。
+    """
+    name = str(f.get("name") or "")
+    if name:
+        candidate = os.path.join(src_dir, name)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(src_dir, "%d.mp4" % int(f["n"]))
+
+
 def load_plan(path):
     raw = open(path, encoding="utf-8-sig").read()
     delim = "\t" if "\t" in raw.splitlines()[0] else ","
@@ -176,7 +190,18 @@ def group_sentences(runs, pause, bounds=None):
     return out
 
 
+def _utf8_stdio():
+    """I0-C:Windows 上 stdout 可能是 cp936,一打印 emoji/箭头就整步崩;
+    能重配就重配成 utf-8(errors=replace 兜底),重配不了就算了。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main():
+    _utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True)
     ap.add_argument("--offsets", default=None)
@@ -413,7 +438,7 @@ def main():
             du = min(2 * w, f["dur"] - ss)
             rs = []
             if du > 0.1:
-                rs, _base = speech_runs(ff, os.path.join(args.src, "%d.mp4" % f["n"]), ss, du,
+                rs, _base = speech_runs(ff, media_path(args.src, f), ss, du,
                                         args.noise_pct, args.thr_db, args.merge_ms)
                 rs = [[a + f["start"], b + f["start"]] for a, b in rs]
             # 止点贴着本文件起点(刚跨过分片边界):句尾语音多半还在上一文件,
@@ -428,7 +453,7 @@ def main():
                     ss_p = max(0.0, prev["dur"] - w)
                     du_p = prev["dur"] - ss_p
                     if du_p > 0.1:
-                        rs_p, _b2 = speech_runs(ff, os.path.join(args.src, "%d.mp4" % prev["n"]),
+                        rs_p, _b2 = speech_runs(ff, media_path(args.src, prev),
                                                 ss_p, du_p, args.noise_pct, args.thr_db,
                                                 args.merge_ms)
                         rs = [[a + prev["start"], b + prev["start"]] for a, b in rs_p] + rs

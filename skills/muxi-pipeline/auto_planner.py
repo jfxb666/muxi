@@ -132,7 +132,36 @@ def clip_text(s, n=28):
 
 # ---------------------------------------------------------------- 音频包络(真实现,判据复用 04)
 
-def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE_PAUSE_S):
+def _natural_sorted(names, exts):
+    """目录名自然序过滤:media 文件按「数字当数字比」排,与 run_pipeline.media_files 同口径。"""
+    picked = [n for n in names if n.lower().endswith(exts)]
+    return sorted(picked, key=lambda n: [int(p) if p.isdigit() else p
+                                         for p in re.split(r"(\d+)", n)])
+
+
+def media_path_for(src_dir, file_n, name=None):
+    """编号 → 素材文件路径:优先 offsets 记下的真实文件名(name),缺失时按编号猜。
+
+    素材常见命名是 01.mp4/001.mp4(示例素材如此),按「id+'.mp4'」硬拼会找不到文件,
+    音频包络拿到空 PCM → 判成整剧无人声 → plan 为空、validate 13 轮不通过。
+    """
+    if name:
+        candidate = os.path.join(src_dir, str(name))
+        if os.path.exists(candidate):
+            return candidate
+    guess = os.path.join(src_dir, "%d.mp4" % int(file_n))
+    if os.path.exists(guess):
+        return guess
+    try:
+        names = _natural_sorted(os.listdir(src_dir), (".mp4", ".mov", ".mkv"))
+    except OSError:
+        return guess
+    idx = int(file_n)
+    return os.path.join(src_dir, names[idx - 1]) if 0 < idx <= len(names) else guess
+
+
+def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE_PAUSE_S,
+                     name=None):
     """取 [ss, ss+dur] 窗的人声 runs 与句子边界(**秒,ss 起的窗口相对**)。
 
     真实现:04 的 speech_runs(默认 8% 分位/+10dB/160ms 归并,零重写)+
@@ -147,7 +176,7 @@ def voice_for_window(ff, src_dir, file_n, ss, dur, file_dur=None, pause=SENTENCE
         dur = min(dur, float(file_dur) - ss)
     if dur <= 0.05:
         return [], []
-    path = os.path.join(src_dir, "%d.mp4" % int(file_n))
+    path = media_path_for(src_dir, file_n, name)
     runs, _base = speech_runs(ff, path, ss, dur)
     runs = [(max(0.0, float(a) - ss), min(dur, float(b) - ss))
             for a, b in runs if float(b) - ss > 0.0]
@@ -162,10 +191,12 @@ def make_analyze_window(ff, src_dir, files):
     runs=[(a,b)] 文件内相对;sentences=[(a,b,text)],文本由字幕层另行定位(音频无文本)。
     """
     dur_by_n = {int(f["n"]): float(f["dur"]) for f in files}
+    name_by_n = {int(f["n"]): f.get("name") for f in files}
 
     def analyze(file_n, ss, dur):
         runs, sents = voice_for_window(ff, src_dir, file_n, ss, dur,
-                                       file_dur=dur_by_n.get(int(file_n)))
+                                       file_dur=dur_by_n.get(int(file_n)),
+                                       name=name_by_n.get(int(file_n)))
         return {"runs": runs, "sentences": [(a, b, "") for a, b in sents]}
 
     return analyze
@@ -1005,6 +1036,25 @@ def apply_combo_order(rows, corrections):
     return ordered, remap
 
 
+def numbered_pattern(entries, key="n"):
+    """从 [{n, name}] 推「按编号拼文件名」的模式:01.mp4 → {n:02d}.mp4;猜不出 → {n}.mp4。"""
+    widths = []
+    for entry in entries or []:
+        name = str(entry.get("name") or "")
+        num = str(entry.get(key) or "")
+        head = name.split(".")[0] if name else ""
+        # 文件名的数字段必须就是编号(01.mp4→"01"、ep01.mp4 这种别称一律不猜)
+        if head and head.isdigit() and int(head) == int(num or -1):
+            widths.append(len(head))
+    if not widths or len(set(widths)) != 1:
+        return "{n}.mp4"
+    # 只有真出现补零(01.mp4)才换成 ${n:0Nd}:单集素材的 "1.mp4" 不是补零风格,
+    # 主库草稿按字面拼 "01" 反而找不到文件。
+    if widths[0] <= 1:
+        return "{n}.mp4"
+    return "{n:0%dd}.mp4" % widths[0]
+
+
 def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail=None):
     """读 offsets.json + subs_abs.tsv → 写 plan.tsv + spec_draft.json + coverage.json;
     返回 {rows, warnings}(coverage.json 是新增落盘产物,不进返回值)。
@@ -1083,6 +1133,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
     rows, _combo_remap = apply_combo_order(rows, corrections)
     write_plan_tsv(os.path.join(work_dir, "plan.tsv"), rows, with_text=bool(subs))
 
+    # 素材常见命名 01.mp4 / 001.mp4,按「{n}.mp4」拼路径会让建稿侧找不到文件
+    # (真素材与示例素材都会踩)。把 offsets/probe 拿到的最小宽度补成命名模式。
     spec_rows = [{
         "idx": r["no"],
         "start": {"file": r["start_file"], "at_s": round(r["start_at"], 3)},
@@ -1102,8 +1154,8 @@ def build_plan(work_dir, spec, corrections=None, analyze_window=None, probe_tail
         "head_templates": head_templates,
         "tail_templates": tail_templates,
         "video_speed": str(spec.get("video_speed") or "none"),
-        "source_pattern": "{n}.mp4",
-        "ending_pattern": "{n}.mp4",
+        "source_pattern": numbered_pattern(files),
+        "ending_pattern": numbered_pattern([]) or "{n}.mp4",
         "rows": spec_rows,
     }
     # W2.6 黄金 3 秒:开关读 work/project.json(由 run_pipeline 从 spec.projectConfig 落盘;

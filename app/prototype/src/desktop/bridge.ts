@@ -93,14 +93,48 @@ export interface PickResult {
 
 export interface TaskProgressEvent {
   task: string;
-  /** run_pipeline.py 产线阶段用 start/run/done/error,探测类用 probing */
-  phase: 'start' | 'probing' | 'run' | 'done' | 'error';
+  /**
+   * PRD v4.3 §9.1:phase 只表状态(start/running/done/error;旧脚本仍可能发
+   * probing/run,消费方一律按 stage 判阶段、按 phase 判状态)。
+   */
+  phase: 'start' | 'probing' | 'run' | 'running' | 'done' | 'error';
   percent: number;
   current?: number;
   total?: number;
   file?: string;
   /** 产线事件里被 task=pipeline 覆盖前的原始阶段名(ocr/plan/draft…) */
   pipelineTask?: string;
+  /** §9.1 新增:事件所属 Job id;缺省时前端按 kind 回落 */
+  taskId?: string;
+  /** §9.1 新增:阶段名 probe|ocr|merge|plan|validate|draft|verify|template|snapshot|render|llm-batch */
+  stage?: string;
+  /** §9.1 新增:计数的单位 episode|clip|batch */
+  unit?: 'episode' | 'clip' | 'batch';
+  /** §9.1 新增:事件所属工程;界面按它把进度只挂到当前工程 */
+  projectId?: string;
+}
+
+/** desktop:job-list / desktop:job-get 返回的 Job 投影(主进程 job.cjs projectJob) */
+export interface JobViewPayload {
+  id: string;
+  kind: string;
+  projectId?: string;
+  label: string;
+  status: string;
+  stage?: string;
+  stages?: string[];
+  stagePercents?: Record<string, number>;
+  percent: number;
+  current?: number;
+  total?: number;
+  unit?: string;
+  file?: string;
+  message?: string;
+  error?: string;
+  logs?: Array<{ text: string; at: number; stage?: string }>;
+  startedAt?: number;
+  finishedAt?: number;
+  updatedAt: number;
 }
 
 /** 产线切片 spec:必填三项由导入页组装;其余缺省由主进程/契约补齐 */
@@ -896,6 +930,11 @@ export interface DesktopBridge {
   setPage(pageId: string): void;
   appInfo(): Promise<DesktopAppInfo>;
   onProgress(callback: (event: TaskProgressEvent) => void): () => void;
+  /** PRD v4.3 §7.3:落盘 Job 列表(关机重启后仍能看到上次断在哪) */
+  jobList(): Promise<{ ok: boolean; jobs: JobViewPayload[]; enabled?: boolean; error?: string }>;
+  jobGet(id: string): Promise<{ ok: boolean; job?: JobViewPayload; error?: string }>;
+  /** 取消某一条 Job(按 kind 派发到对应链路);fired=false 表示该链路没有进行中的任务 */
+  jobCancel(id: string): Promise<{ ok: boolean; id?: string; fired?: boolean; error?: string }>;
   /** 参数中心：读配置+schema、按 patch 更新、套用预设 */
   getProjectConfig(): Promise<ProjectConfigResponse>;
   setProjectConfig(patch: Record<string, unknown>): Promise<ProjectConfigResponse>;

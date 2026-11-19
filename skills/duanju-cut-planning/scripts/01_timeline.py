@@ -37,9 +37,25 @@ def find_ffprobe(explicit=None):
     sys.exit("找不到 ffprobe：请用 --ffprobe 指定绝对路径")
 
 
+NON_EPISODE_NAME = re.compile(r"^(?:[A-Za-z\u4e00-\u9fa5_\-]*?)(\d+)$")
+
+
 def num_key(name):
-    m = re.search(r"(\d+)", os.path.splitext(name)[0])
-    return (int(m.group(1)) if m else 10 ** 9, name)
+    """文件名 → (剧集序号, 文件名)。
+
+    I0-C:只认「主段是纯数字」(01.mp4 / EP12.mp4) 或主段以数字结尾且带分隔(_03、-7);
+    否则一律当非剧集文件(片尾.wav 里的 f 是十六进制,不能让它变成 15 号集)。
+    非剧集文件排在最后,不参与缺号检查。
+    """
+    stem = os.path.splitext(name)[0]
+    m = re.search(r"(\d+)$", stem)
+    if not m:
+        return (10 ** 9, name)
+    digits = m.group(1)
+    head = stem[: m.start()]
+    if head and not re.search(r"[_\-\s.]$", head):
+        return (10 ** 9, name)
+    return (int(digits), name)
 
 
 def frac(s):
@@ -83,7 +99,18 @@ def fmt_sec(t):
     return "%.2f" % t
 
 
+def _utf8_stdio():
+    """I0-C:Windows 上 stdout 可能是 cp936,一打印 emoji/箭头就整步崩;
+    能重配就重配成 utf-8(errors=replace 兜底),重配不了就算了。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main():
+    _utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True, help="素材目录（含 2.mp4 … 40.mp4）")
     ap.add_argument("--work", default=None, help="工作目录（写 offsets.json）")
@@ -114,10 +141,18 @@ def main():
             n, fmt_sec(info["dur"]), fmt_sec(acc), "%dx%d" % (info["w"], info["h"]), info["fps"],
             info["audio"], f))
         acc += info["dur"]
+        # PRD I0-B:按集发一行 PROGRESS,界面能显示「第几集 + 文件名」
+        print("PROGRESS " + json.dumps(
+            {"stage": "probe", "phase": "running",
+             "percent": int(100.0 * len(rows) / max(len(files), 1)),
+             "current": len(rows), "total": len(files), "unit": "episode", "file": f},
+            ensure_ascii=False), flush=True)
 
     total = round(acc, 2)
-    ns = [r["n"] for r in rows]
-    missing = [x for x in range(min(ns), max(ns) + 1) if x not in ns] if ns else []
+    # 非剧集文件(片尾.wav 之类)的 n 是哨兵值,不能参与缺号区间计算 —— 否则会申请一个天量的 range
+    episode_ns = [r["n"] for r in rows if r["n"] < 10 ** 9]
+    ns = episode_ns
+    missing = [x for x in range(min(episode_ns), max(episode_ns) + 1) if x not in episode_ns] if episode_ns else []
     spec = set((r["w"], r["h"], r["fps"]) for r in rows)
     noaudio = [r["n"] for r in rows if r["audio_n"] == 0]
 
@@ -159,4 +194,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

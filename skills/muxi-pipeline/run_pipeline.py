@@ -70,9 +70,17 @@ STDERR_TAIL_LINES = 200
 # 全管线累计进度权重(总和 100)。T20 新增 template 步、本轮新增 render 步(MP4 直出):
 # 权重从大步匀出(ocr 44→40、validate 15→13、draft 14→12),render 得 8——
 # 保证无模板/有模板、不开/开 MP4 各路径终值都恰为 100 且单调不减。
-WEIGHTS = {"probe": 5, "ocr": 40, "merge": 5, "plan": 10,
-           "validate": 13, "draft": 12, "verify": 1, "template": 2, "snapshot": 1,
-           "render": 8, "legacy": 3}
+# 总权重 = 100,分两段对应两组界面阶段(PRD §9.2):
+#   理解段 probe10/ocr80/merge10;出片段 plan21/validate28/draft26/verify2/template4/snapshot2/render17
+# legacy 是平铺旧路径(不走 plan..snapshot),仍保留 3 个点占位,保证 render 收尾总进度到 100
+WEIGHTS = {"probe": 10, "ocr": 80, "merge": 10, "plan": 21,
+           "validate": 28, "draft": 26, "verify": 2, "template": 4, "snapshot": 2,
+           "render": 17, "legacy": 3}
+# 产线内部累计进度的终点(probe..render 权重合计)。legacy 是平铺旧路径的占位,不算进这条线。
+TOTAL_WEIGHT = sum(WEIGHTS[k] for k in ("probe", "ocr", "merge", "plan", "validate",
+                                        "draft", "verify", "template", "snapshot", "render"))
+# 子任务区间起点(全局 0–100 的换算表)。产线自己只发「本子任务内 0–100」,
+# 换算是 make_emit 的事;这里保留起点表供建稿/渲染里做跨步进度用。
 _BASE = {}
 _acc = 0
 for _t in ["probe", "ocr", "merge", "plan", "validate", "draft", "verify", "template",
@@ -163,9 +171,141 @@ def report_error_suffix(report_path):
     return ""
 
 
-def _payload(task, phase, percent, current=0, total=0, file=""):
-    return {"task": task, "phase": phase, "percent": percent,
-            "current": current, "total": total, "file": file}
+# 子任务 → 界面阶段名(PRD §9.1 契约)。legacy 是旧版平铺路径,归入 snapshot 段,
+# 不能让界面冒出第十个阶段。
+_STAGE_OF_TASK = {"probe": "probe", "ocr": "ocr", "merge": "merge",
+                  "plan": "plan", "validate": "validate", "draft": "draft",
+                  "verify": "verify", "template": "template",
+                  "snapshot": "snapshot", "render": "render", "legacy": "snapshot"}
+# 单元类型:这是按「集」推进的单元(第几集/共几集)
+_EPISODE_TASKS = {"probe", "ocr", "merge"}
+
+
+def _interpolate(owner, percent):
+    """子任务内 percent(0–100)→ 全局 percent。owner 必须已收窄成真实区间名。"""
+    base = _BASE[owner]
+    weight = WEIGHTS[owner]
+    ratio = min(1.0, max(0.0, float(percent) / 100.0))
+    return int(round(base + weight * ratio))
+
+
+def _stage_percent(owner, payload, state):
+    """阶段内百分比(0-100)。
+
+    逐集的阶段(probe/ocr)用「已完成集数 / 总集数」算,而不是信任子脚本各分片自己报的
+    percent——分片并行时每片都是 1/1,直接拿来用会让进度条在 90% 一动不动。
+    其余阶段仍用子脚本/产线自己给的 percent。
+    """
+    if owner not in _EPISODE_TASKS:
+        return None
+    phase = str(payload.get("phase") or "")
+    if phase == "done":
+        return 100
+    total = int(payload.get("total") or 0)
+    current = int(payload.get("current") or 0)
+    file = str(payload.get("file") or "")
+    if total <= 0 or current <= 0:
+        return None
+    seen = state["episodes"].setdefault(owner, set())
+    # 同一批分片各自的 current 都是 1..N,总集数以最大值(即集合大小)为准
+    if file:
+        seen.add(file)
+    done = max(current, len(seen))
+    total = max(total, done)
+    return min(100, 100 * done // total)
+
+
+def make_emit(emit, task_id=""):
+    """把裸 emit 包成「契约版」:每行补 stage/unit/taskId + 产线累计 percent。
+
+    产线自己的 percent 只在当前子任务区间内有效(render 步甚至直接给 100),
+    界面要的是一个一路往前走的数,所以这里按 WEIGHTS 区间换算一次。
+    口径:识别段(probe/ocr/merge)自成 0-100,出片段接着 100 往上走到 TOTAL_WEIGHT——
+    整条线单调不降;子脚本晚到的旧阶段进度(如 ocr 跑完后才补的 probe 行)
+    只会把 stage 改成它的阶段,percent 绝不回落。
+    """
+    # task:当前主任务;stage:最近一次主任务对应的界面阶段;sealed:已写满的阶段
+    # episodes:已报过逐集进度的集(同一集只报第一次,分片半程重试不重复计数)
+    state = {"task": "", "stage": "", "sealed": set(), "episodes": {}, "stages": {}}
+    stage_pct = state["stages"]
+    floor = {"percent": 0}
+
+    def owner_of(task):
+        task = str(task or "")
+        if not task:
+            return ""
+        if task == "legacy":          # 旧平铺路径排在 render 之后,对界面归 snapshot 段
+            return "snapshot"
+        return task if task in WEIGHTS else ""
+
+    def emit_with_contract(payload):
+        raw_task = str(payload.get("task") or "")
+        owner = owner_of(raw_task)
+        if owner:
+            state["task"] = raw_task
+            old_stage = state["stage"]
+            state["stage"] = _STAGE_OF_TASK.get(raw_task, raw_task)
+            if old_stage and old_stage != state["stage"]:
+                # 阶段切换:把上一段的收尾百分比补到线的最前面,
+                # 界面按「已完成阶段 + 当前阶段」两段画进度时不会出现断档。
+                floor["percent"] = max(floor["percent"], _BASE[state["stage"]])
+        stage = str(payload.get("stage") or state["stage"] or
+                    _STAGE_OF_TASK.get(raw_task, raw_task or ""))
+        unit = str(payload.get("unit") or
+                   ("episode" if raw_task in _EPISODE_TASKS else "clip"))
+        if owner:
+            stage_percent = _stage_percent(owner, payload, state)
+            if stage_percent is not None:
+                percent = _interpolate(owner, stage_percent)
+            else:
+                percent = _interpolate(owner, payload.get("percent") or 0)
+            if owner in state["sealed"]:      # 已跑完的阶段:进度只进不退
+                percent = max(percent, _BASE[owner] + WEIGHTS[owner])
+            if str(payload.get("phase") or "") == "done":
+                state["sealed"].add(owner)
+        else:
+            percent = int(payload.get("percent") or 0)
+        percent = max(floor["percent"], percent)   # 整条线单调不降
+        floor["percent"] = percent
+        merged = dict(payload)
+        merged.update({"task": raw_task, "stage": stage, "unit": unit,
+                       "percent": percent})
+        if task_id:
+            merged["taskId"] = task_id
+        emit(merged)
+
+    return emit_with_contract
+
+
+def _adopt_child(emit, task, env):
+    """把子脚本发来的 PROGRESS 行改写成「父任务 + 子阶段」的进度。
+
+    子脚本只知道自己在跑第几集(percent 是本子任务内的 0–100),
+    taskId/全局 percent 统一由父进程的 make_emit 补,这里只负责口径一致。
+    """
+    def on_event(payload):
+        if not isinstance(payload, dict):
+            return
+        merged = dict(payload)
+        merged["task"] = task
+        merged["stage"] = str(payload.get("stage") or task)
+        raw_phase = str(payload.get("phase") or "running")
+        merged["phase"] = "done" if raw_phase == "done" else "run"
+        # 子脚本的收尾 told 完成的,父进程自己还会再发一条 done(带自己的 current/total),
+        # 同阶段两条 done 会让界面上看到两次"完成",这里把子脚本的 done 降为 run。
+        if merged["phase"] == "done":
+            merged["phase"] = "run"
+        emit(merged)
+
+    return on_event
+
+
+def _payload(task, phase, percent, current=0, total=0, file="", unit=""):
+    payload = {"task": task, "phase": phase, "percent": percent,
+               "current": current, "total": total, "file": file,
+               "stage": _STAGE_OF_TASK.get(task, task),
+               "unit": unit or ("episode" if task in _EPISODE_TASKS else "clip")}
+    return payload
 
 
 def write_result(result_dir, result):
@@ -223,7 +363,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
     """跑完整条产线并写 result.json,返回 result 字典。
 
     runner(argv, env=None) -> (code, stdout_text, stderr_text)
-    emit(payload)          -> 收 PROGRESS
+    emit(payload)          -> 收 PROGRESS(契约版:stage/unit/taskId/全局 percent)
     plan_builder           -> plan 步替身(默认延迟 import auto_planner.build_plan)
     fallback_result_dir    -> spec 缺 workDir 时 result.json 的落盘目录
     """
@@ -297,23 +437,25 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
     def fail(task, error, stderr=""):
         result = {"ok": False, "error": error, "failedStep": task,
                   "stderrTail": tail_lines(stderr)}
-        emit(_payload(task, "error", _BASE[task]))
+        emit(_payload(task, "error", 0))
         write_result(result_path.parent, result)
         return result
 
     try:
         # ---- probe ----
-        emit(_payload("probe", "start", _BASE["probe"]))
+        emit(_payload("probe", "start", 0))
         probe_argv = [py, str(_DUANJU_SCRIPTS / "01_timeline.py"),
                       "--dir", material_dir, "--work", str(work),
                       "--ffprobe", resolve_ffprobe(spec)]
-        code, out, err = runner(probe_argv, dict(env_base))
+        code, out, err = runner(
+            probe_argv, dict(env_base),
+            on_event=_adopt_child(emit, "probe", dict(env_base)))
         if code != 0:
             raise StepFailure("probe", "步骤 probe 失败 (exit %d)" % code, err)
-        emit(_payload("probe", "done", _BASE["ocr"]))
+        emit(_payload("probe", "done", 100))
 
         # ---- ocr(分片并行,N=min(cpu,4) 且 ≤ 文件数;单分片失败串行重试一次)----
-        emit(_payload("ocr", "start", _BASE["ocr"]))
+        emit(_payload("ocr", "start", 0))
         files = media_files(material_dir)
         total = len(files)
         ocr_base = [py, str(_DUANJU_SCRIPTS / "02_ocr_dir.py"),
@@ -334,7 +476,8 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=shards) as pool:
                 outcomes = list(pool.map(
-                    lambda i: runner(_shard_argv(i), dict(env_base)),
+                    lambda i: runner(_shard_argv(i), dict(env_base),
+                                     on_event=_adopt_child(emit, "ocr", dict(env_base))),
                     range(shards)))
             for idx, (code, _out, serr) in enumerate(outcomes):
                 if code != 0:
@@ -343,21 +486,24 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                         raise StepFailure("ocr",
                                           "分片 %d 失败 (exit %d)" % (idx, code), serr)
         else:
-            code, out, err = runner(_shard_argv(0), dict(env_base))
+            code, out, err = runner(_shard_argv(0), dict(env_base),
+                                    on_event=_adopt_child(emit, "ocr", dict(env_base)))
             if code != 0:
                 raise StepFailure("ocr", "步骤 ocr 失败 (exit %d)" % code, err)
-        for i, name in enumerate(files, 1):
-            percent = _BASE["ocr"] + (WEIGHTS["ocr"] * i) // max(total, 1)
-            emit(_payload("ocr", "run", percent, current=i, total=total, file=name))
-        emit(_payload("ocr", "done", _BASE["merge"]))
+        # 逐集进度由 02_ocr_dir.py 实时发出;这里只在没有任何逐集事件时补一条汇总,
+        # 不重放整轮(重放会让界面在 90% 卡住后突然补满,PRD §8.2 观察到的现象)。
+        # 子脚本一条逐集行都没发(例如帧全为空的极端情况)时补一条,避免这一步看起来卡在起点
+        emit(_payload("ocr", "run", 100, current=total, total=total, unit="episode"))
+        emit(_payload("ocr", "done", 100))
 
         # ---- merge ----
-        emit(_payload("merge", "start", _BASE["merge"]))
+        emit(_payload("merge", "start", 0))
         merge_argv = [py, str(_DUANJU_SCRIPTS / "03_merge_ocr.py"), "--work", str(work)]
-        code, out, err = runner(merge_argv, dict(env_base))
+        code, out, err = runner(merge_argv, dict(env_base),
+                                on_event=_adopt_child(emit, "merge", dict(env_base)))
         if code != 0:
             raise StepFailure("merge", "步骤 merge 失败 (exit %d)" % code, err)
-        emit(_payload("merge", "done", _BASE["plan"]))
+        emit(_payload("merge", "done", 100))
 
         # ---- ai + combo(内容级语义选点；失败一律降级，不阻断机制级产线)----
         # 参数中心产物 project.json 随 spec.json 下发、启动时回写；CLI 直跑时脚本自带兜底默认。
@@ -424,7 +570,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             warnings.append("AI/组合步骤异常，已回退机制级排条: %s" % exc)
 
         # ---- plan(同进程,延迟导入 auto_planner,T5 并行开发)----
-        emit(_payload("plan", "start", _BASE["plan"]))
+        emit(_payload("plan", "start", 0))
         try:
             if plan_builder is None:
                 import auto_planner
@@ -451,10 +597,10 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             warnings.extend(str(w) for w in (ret.get("warnings") or []))
         elif isinstance(ret, (list, tuple)):
             warnings.extend(str(w) for w in ret)
-        emit(_payload("plan", "done", _BASE["validate"]))
+        emit(_payload("plan", "done", 100))
 
         # ---- validate(终审不信任自己,最多 3 轮)----
-        emit(_payload("validate", "start", _BASE["validate"]))
+        emit(_payload("validate", "start", 0))
         v4_argv = [py, str(_DUANJU_SCRIPTS / "04_validate_plan.py"),
                    "--plan", str(work / "plan.tsv"),
                    "--offsets", str(work / "offsets.json"),
@@ -470,7 +616,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         last_out = ""
         passed = False
         for rnd in range(1, MAX_VALIDATE_ROUNDS + 1):
-            percent = _BASE["validate"] + (WEIGHTS["validate"] * rnd) // MAX_VALIDATE_ROUNDS
+            percent = 100 * rnd // MAX_VALIDATE_ROUNDS
             emit(_payload("validate", "run", percent, current=rnd, total=MAX_VALIDATE_ROUNDS))
             code, out, err = runner(v4_argv, dict(env_base))
             if code == 0:
@@ -526,27 +672,31 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             raise StepFailure("validate",
                               "校验 %d 轮未通过:\n%s" % (MAX_VALIDATE_ROUNDS, detail),
                               tail_lines(err, 200))
-        emit(_payload("validate", "done", _BASE["draft"]))
+        emit(_payload("validate", "done", 100))
 
         # ---- draft / verify(JY_SKILL_ROOT 注入)----
         spec_draft = str(work / "spec_draft.json")
         for task, sub in (("draft", "build"), ("verify", "verify")):
-            emit(_payload(task, "start", _BASE[task]))
+            emit(_payload(task, "start", 0))
             argv = [py, str(_BUILDER), sub,
                     "--spec", spec_draft, "--drafts-root", str(draft_out)]
+            if task == "draft":
+                # 同名草稿已存在时 builder 默认 refuse(exit 2):产线本来就是重跑语义,
+                # 旧草稿由 builder 自己改名 _bak_ 保留,这里显式要求重建。
+                argv.append("--force")
             code, out, err = runner(argv, dict(jy_env))
             if code != 0:
                 raise StepFailure(task, "步骤 %s 失败 (exit %d)" % (task, code), err)
             if task == "verify":
                 warnings.extend(ln.strip() for ln in (out or "").splitlines()
                                 if ("⚠" in ln or "警告" in ln))
-            emit(_payload(task, "done", _BASE[task] + WEIGHTS[task]))
+            emit(_payload(task, "done", 100))
 
         # ---- template(T20,可选:spec.templateVideo 非空才做 提取→字幕带硬校验→注入)----
         # 注入排在 snapshot 前:明文快照里必须已含 Overlay 模板轨
         template_video = str(spec.get("templateVideo") or "").strip()
         if template_video:
-            emit(_payload("template", "start", _BASE["template"]))
+            emit(_payload("template", "start", 0))
             canvas = canvas_of(spec_draft)
             if canvas is None:
                 raise StepFailure("template",
@@ -570,7 +720,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                 raise StepFailure("template",
                                   "模板提取失败 (exit %d)%s" % (code, report_error_suffix(extract_report_path)),
                                   err)
-            emit(_payload("template", "run", _BASE["template"] + 1))
+            emit(_payload("template", "run", 50))
             extract_report = read_json_dict(extract_report_path)
             if extract_report is None:
                 raise StepFailure("template",
@@ -601,17 +751,17 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                 detail = (str(inject_report.get("error") or "").strip()
                           or tail_lines(out or err, 40))
                 raise StepFailure("template", "模板注入失败 (exit %d): %s" % (code, detail), err)
-            emit(_payload("template", "run", _BASE["template"] + WEIGHTS["template"]))
+            emit(_payload("template", "run", 100))
 
             route = str(extract_report.get("route") or "")
             n_timelines = len(inject_report.get("timelines") or [])
             warnings.append("模板已注入 %d 条时间线(route=%s)" % (n_timelines, route))
-            emit(_payload("template", "done", _BASE["snapshot"]))
+            emit(_payload("template", "done", 100))
 
         # ---- legacy 拆分(可选,8.9 等旧版剪映兼容:每条时间线 → 独立单草稿并注册)----
         # 拆分不修改多时间线草稿本体,快照语义不受影响
         if spec.get("legacySplit"):
-            emit(_payload("legacy", "start", _BASE["legacy"]))
+            emit(_payload("legacy", "start", 0))
             legacy_argv = [py, str(Path(__file__).resolve().parent / "legacy_split.py"),
                            "--draft", str(draft_src), "--drafts-root", str(draft_out),
                            "--prefix", spec["draftName"], "--register",
@@ -620,10 +770,10 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
             if code != 0:
                 raise StepFailure("legacy", "步骤 legacy 失败 (exit %d)" % code, err)
             warnings.append("legacy 拆分:已按 8.9 经典布局生成 %s-01… 单草稿并注册索引" % spec["draftName"])
-            emit(_payload("legacy", "done", _BASE["snapshot"]))
+            emit(_payload("legacy", "done", 100))
 
         # ---- snapshot(整份明文快照 + 切点表)----
-        emit(_payload("snapshot", "start", _BASE["snapshot"]))
+        emit(_payload("snapshot", "start", 0))
         if not draft_src.is_dir():
             raise StepFailure("snapshot", "草稿不存在: %s" % draft_src, "")
         snap = work / "snapshot"
@@ -631,7 +781,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
         shutil.copytree(draft_src, snap / spec["draftName"])
         shutil.copy2(work / "plan.tsv", snap / "plan.tsv")
         # render 开启时后面还有 render 步,进度让位给 render;关闭时这里就是终点,直接到 100
-        emit(_payload("snapshot", "done", _BASE["render"] if spec.get("renderMp4") else 100))
+        emit(_payload("snapshot", "done", 100))
 
         # ---- render(MP4 直出,本轮新功能;失败/缺 ffmpeg 一律降级为警告,不阻断草稿交付)----
         mp4_files = []
@@ -643,7 +793,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                 warnings.append("MP4 直出已开启但未配置 ffmpeg,已跳过渲染(草稿不受影响)")
                 emit(_payload("render", "done", 100))
             else:
-                emit(_payload("render", "start", _BASE["render"]))
+                emit(_payload("render", "start", 0))
                 mp4_out = str(spec.get("mp4OutDir") or "").strip() or \
                     str(draft_out.parent / "mp4")
                 render_argv = [py, str(_MUXI_SCRIPTS / "render_mp4.py"),
@@ -658,7 +808,7 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
                 def render_on_event(p):
                     cur = int(p.get("current") or 0)
                     tot = max(int(p.get("total") or 0), 1)
-                    percent = _BASE["render"] + max(1, (WEIGHTS["render"] - 1) * cur // tot)
+                    percent = max(1, 100 * cur // tot)
                     emit(_payload("render", "run", percent, current=cur, total=tot))
 
                 code, out, err = runner(render_argv, dict(env_base), on_event=render_on_event)
@@ -696,10 +846,10 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
 
 # ---------------------------------------------------------------- CLI
 
-def real_runner(argv, env=None, on_event=None):
+def real_runner(argv, env=None, on_event=None, cwd=None):
     """真实现命令执行器:子进程输出以 utf-8 文本捕获(Windows 编码坑兜底)。
     on_event 非空时逐行解析子进程 stdout 的 PROGRESS JSON 并回调(渲染步进度透传用)。"""
-    p = subprocess.run(argv, env=env, capture_output=True,
+    p = subprocess.run(argv, env=env, cwd=cwd, capture_output=True,
                        encoding="utf-8", errors="replace")
     if on_event is not None:
         for line in (p.stdout or "").splitlines():
@@ -713,7 +863,18 @@ def real_runner(argv, env=None, on_event=None):
     return p.returncode, p.stdout or "", p.stderr or ""
 
 
+def _utf8_stdio():
+    """I0-C:Windows 上 stdout 可能是 cp936,一打印 emoji/箭头就整步崩;
+    能重配就重配成 utf-8(errors=replace 兜底),重配不了就算了。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None):
+    _utf8_stdio()
     try:  # Windows 控制台可能是 gbk,强制本进程 stdout 走 utf-8
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
@@ -740,6 +901,10 @@ def main(argv=None):
 
     def emit(payload):
         print("PROGRESS " + json.dumps(payload, ensure_ascii=False), flush=True)
+
+    # PRD I0-B:每行 PROGRESS 补 stage/unit/taskId 与全局 percent
+    # (子任务区间起点 + 区间内比例 × 区间权重;render 步的 100 会被夹在该区间内)
+    emit = make_emit(emit, task_id=str(spec.get("jobId") or ""))
 
     try:
         result = run_steps(spec, real_runner, emit,

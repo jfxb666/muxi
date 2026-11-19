@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { runPipelineProcess } = require('./pyrunner.cjs');
+const { projectProgressEvent, jobPatchFromEvent } = require('./job-events.cjs');
 const { recordPipelineCrash } = require('./crash-report.cjs');
 const { validateSpec, validateResult } = require('./contract.cjs');
 const pyenv = require('./pyenv.cjs');
@@ -67,6 +68,8 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) =>
  *   主进程注入 spec;spec.templateVideo 显式给了则不覆盖;未配置回填空串 = 无模板)
  * @param {string} opts.workRoot - 各任务 workDir 的父目录(如 userData/pipeline)
  * @param {(payload: object) => void} [opts.onProgress] - 进度回调(已映射 task=pipeline)
+ * @param {object} [opts.jobs] - Job 仓库(createJobStore 实例):落盘 + 事件推进
+ * @param {(projectId: string) => string} [opts.getProjectId] - 当前工程 id(事件带出去,界面按它匹配)
  * @param {(state: {lastWorkDir: string, lastResult: object, finishedAt: string}) => void} [opts.persistState]
  *   产线结算持久化注入点:凡 workDir 已建,成功/失败/取消结算前都会调;服务不碰 config 模块,由 main 接线
  * @param {object} [opts.taskQueue] - 批量任务队列(P8 单例,main.cjs 接线);注入后产线排队运行,
@@ -88,6 +91,10 @@ const createPipelineService = ({
   crashDir,
   /** W6.3:崩溃档案补字段(当前工程名等);避免服务反向依赖 registry */
   draftNameOf,
+  /** PRD I0-B:Job 仓库(createJobStore 实例);不注入 = 只发事件不落盘 */
+  jobs,
+  /** PRD I0-B:当前工程 id,随事件带给界面(taskId 之外的第二道匹配) */
+  getProjectId,
 } = {}) => {
   const scriptPath = typeof runPipelineScript === 'string' && runPipelineScript.trim()
     ? runPipelineScript
@@ -122,7 +129,58 @@ const createPipelineService = ({
   };
 
   /** 队列体:契约校验通过后真正 spawn 的部分;signal 由队列(或本地锁)提供 */
-  const execute = async (spec, specPath, childEnv, serviceWarnings, signal) => {
+  const currentProjectId = () => {
+    try {
+      return typeof getProjectId === 'function' ? String(getProjectId() || '') : '';
+    } catch {
+      return '';
+    }
+  };
+
+  /**
+   * 产线阶段序列(§9.2):用来在阶段 done 时知道「下一站是哪个」,
+   * 界面据此把还没跑的阶段显示成待做,而不是猜百分比。
+   */
+  const PIPELINE_STAGES = ['plan', 'validate', 'draft', 'verify', 'template', 'snapshot', 'render'];
+  const nextPipelineStage = (stage) => {
+    const index = PIPELINE_STAGES.indexOf(stage);
+    return index >= 0 && index + 1 < PIPELINE_STAGES.length ? PIPELINE_STAGES[index + 1] : '';
+  };
+
+  /** 建 Job(queued 落盘):开跑就有「排队中」的凭据,等队列期间界面也不空白 */
+  const openJob = (spec) => {
+    if (!jobs || typeof jobs.create !== 'function') return null;
+    try {
+      return jobs.create({
+        id: sanitizeJobId(spec.jobId),
+        kind: 'pipeline',
+        projectId: currentProjectId(),
+        label: `出片·${String(spec.draftName || '未命名剧集')}`,
+        stages: PIPELINE_STAGES,
+        unit: 'clip',
+      });
+    } catch {
+      return null; // Job 落盘失败不挡产线本身
+    }
+  };
+
+  /** 结算 Job:成功 100%,取消记 cancelled,失败记单元级错误 */
+  const settleJob = (job, result) => {
+    if (!jobs || !job) return;
+    try {
+      if (result && result.ok) {
+        jobs.settle(job, { status: 'done', message: `已生成 ${Number(result.timelines) || 0} 条` });
+      } else if (result && result.canceled) {
+        jobs.settle(job, { status: 'cancelled', message: '产线已被取消', canceled: true });
+      } else {
+        jobs.settle(job, { status: 'failed', error: String((result && result.error) || '产线失败') });
+      }
+    } catch {
+      /* Job 落盘失败不改变产线结果 */
+    }
+  };
+
+  const execute = async (spec, specPath, childEnv, serviceWarnings, signal, job) => {
     // ---- d. 建 workDir + 写 spec.json(utf-8,2 空格缩进) ----
     try {
       fs.mkdirSync(spec.workDir, { recursive: true });
@@ -176,8 +234,16 @@ const createPipelineService = ({
       env: childEnv,
       signal,
       onEvent: (payload) => {
+        const event = projectProgressEvent(
+          { ...payload, task: 'pipeline', pipelineTask: payload.stage || payload.task },
+          { kind: 'pipeline', taskId: job ? job.id : '', projectId: currentProjectId() },
+        );
+        if (jobs && job) {
+          job = jobs.update(job, jobPatchFromEvent(event, { nextStage: nextPipelineStage(event.stage) }));
+        }
         if (typeof onProgress === 'function') {
-          onProgress({ ...payload, task: 'pipeline', pipelineTask: payload.task });
+          // 兼容旧渲染层:保留 pipelineTask(压平前的 python 阶段名),新增 stage/taskId 等增量字段
+          onProgress({ ...event, pipelineTask: event.stage || String(payload.task || ''), jobId: job ? job.id : '' });
         }
       },
     });
@@ -303,15 +369,22 @@ const createPipelineService = ({
       // ---- b. 单实例锁:注入了共享队列就走队列(排队 promise 保持 pending,P7/P8);
       //      未注入(部分测试/兜底)维持内部单实例锁,行为与旧版一致 ----
       if (taskQueue) {
-        return taskQueue.enqueue('pipeline', (signal) =>
-          execute(spec, specPath, childEnv, serviceWarnings, signal));
+        // Job 先落盘(queued):等队列期间界面已能显示「排队中」,不靠猜
+        const job = openJob(spec);
+        const result = await taskQueue.enqueue('pipeline', (signal) =>
+          execute(spec, specPath, childEnv, serviceWarnings, signal, job));
+        settleJob(job, result);
+        return result;
       }
       if (controller) {
         return { ok: false, error: '已有产线任务在跑', stage: 'busy' };
       }
       controller = new AbortController();
+      const job = openJob(spec);
       try {
-        return await execute(spec, specPath, childEnv, serviceWarnings, controller.signal);
+        const result = await execute(spec, specPath, childEnv, serviceWarnings, controller.signal, job);
+        settleJob(job, result);
+        return result;
       } finally {
         // ---- 释放单实例锁(成功/失败/异常都要释放) ----
         controller = null;

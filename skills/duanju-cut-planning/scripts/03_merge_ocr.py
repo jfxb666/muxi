@@ -20,7 +20,18 @@ import os
 import sys
 
 
+def _utf8_stdio():
+    """I0-C:Windows 上 stdout 可能是 cp936,一打印 emoji/箭头就整步崩;
+    能重配就重配成 utf-8(errors=replace 兜底),重配不了就算了。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main():
+    _utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
     ap.add_argument("--merge-gap", type=float, default=1.0)
@@ -79,6 +90,11 @@ def main():
             fp.write("%d\t%.2f\t%.2f\t%.2f\t%.2f\t%s\n" % (
                 n, a, b, start.get(n, 0) + a, start.get(n, 0) + b, txt))
 
+    # PRD I0-B:merge 阶段只有两个数(开始 0 / 完成 100),中间事件给出已处理的台词段数
+    print("PROGRESS " + json.dumps(
+        {"stage": "merge", "phase": "done", "percent": 100,
+         "current": len(out), "total": len(out), "unit": "clip"},
+        ensure_ascii=False), flush=True)
     print("字幕段: %d  文件: %d  merge_gap=%.1fs expand=%.2fs" % (len(out), len(set(s[0] for s in out)),
                                                             args.merge_gap, args.expand))
     print("输出: %s\\timeline.txt , subs_abs.tsv" % work)

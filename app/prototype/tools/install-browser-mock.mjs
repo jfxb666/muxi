@@ -500,6 +500,10 @@ export function installBrowserMock() {
       window.addEventListener('desktop:progress', handler);
       return () => window.removeEventListener('desktop:progress', handler);
     },
+    // PRD v4.3 §7.3:浏览器预览没有主进程 Job 落盘,给空表(界面显示"还没有任务"),不伪造进度
+    jobList: async () => ({ ok: true, jobs: [], enabled: false }),
+    jobGet: async (id) => ({ ok: false, error: `浏览器预览没有任务:${id}` }),
+    jobCancel: async (id) => ({ ok: true, id, fired: false }),
     diagnosticsExport: async () => ({ ok: true, path: 'C:/mock/diagnostics/diagnostics-mock.json' }),
   };
 

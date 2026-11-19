@@ -6,10 +6,12 @@ import StartPage from '../pages/start.page';
 import DashboardPage from '../pages/dashboard.page';
 import { SettingsDrawer } from '@components/settings-drawer';
 import { TaskPanel } from '../components/panels/task-panel';
+import { TaskStrip } from '../components/lumen/task-strip';
 import { MaterialPanel } from '../components/panels/material-panel';
 import { SettingsPanel } from '../components/panels/settings-panel';
 import { desktop } from './bridge';
 import { useSelectionStore, type DeskTab } from '../stores/selection.store';
+import { useJobStore } from '../stores/job.store';
 import { Toast, pushToast } from '../components/ui/toast';
 import { ErrorBoundary } from './error-boundary';
 
@@ -89,6 +91,19 @@ function DesktopShell() {
     };
   }, []);
 
+  // 任务可见(PRD I0-B):订阅主进程进度事件并入 Job 表,首屏对一次盘。
+  // 组件卸载时不退订,避免 React 严格模式下重复挂载丢事件。
+  useEffect(() => {
+    void useJobStore.getState().refresh();
+    desktop?.onProgress?.((event) => useJobStore.getState().applyEvent(event));
+  }, []);
+
+  // 当前工程变了,面板按工程过滤 Job
+  const currentProjectId = useSelectionStore((state) => state.projectId);
+  useEffect(() => {
+    useJobStore.getState().setProjectId(currentProjectId || '');
+  }, [currentProjectId]);
+
   useEffect(() => {
     document.title = `MUXI — ${PAGE_LABEL[page]}`;
     desktop?.setPage(page);
@@ -97,6 +112,7 @@ function DesktopShell() {
   const PageComponent = PAGE_COMPONENT[page];
   return (
     <div className="min-h-screen w-full bg-paper text-ink">
+      <TaskStrip onOpen={() => setPanel('tasks')} />
       <ErrorBoundary page={page}><PageComponent key={page} /></ErrorBoundary>
       <SettingsDrawer workbench isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <TaskPanel open={panel === 'tasks'} onClose={() => setPanel(null)} />

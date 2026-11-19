@@ -13,6 +13,7 @@ const {
 const pointStore = require('../point-store.cjs');
 const { buildMaterialTags, parseSubsTsv } = require('../material-tags.cjs');
 const llmMeter = require('../llm-meter.cjs');
+const { projectProgressEvent, jobPatchFromEvent } = require('../job-events.cjs');
 
 // ---------------------------------------------------------------- 域内小工具(自 registerIpc 平移)
 
@@ -71,8 +72,50 @@ const registerProjectRoutes = ({
   readSecret, writeSecret, getRegistry,
   readProviderKey, writeProviderKey,
   sendProgress,
+  jobs,
 }) => {
   const workDirOf = resolveWorkDir;
+
+  /**
+   * PRD I0-B:AI 分析按批推进,整条链路只有一个阶段 llm-batch(§9.2 权重 100)。
+   * Job 先落 queued,界面在等第一批回话期间就有凭据。
+   */
+  const createAiJob = () => {
+    if (!jobs || typeof jobs.create !== 'function') return null;
+    try {
+      const current = typeof getRegistry === 'function' ? getRegistry()?.current?.() : null;
+      return jobs.create({
+        id: `ai-${(current && current.id) || 'project'}-${Date.now()}`,
+        kind: 'ai-analyze',
+        projectId: (current && current.id) || '',
+        label: 'AI 分析',
+        stages: ['llm-batch'],
+        unit: 'batch',
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const advanceAiJob = (job, event) => {
+    if (!jobs || !job) return;
+    try {
+      jobs.update(job, jobPatchFromEvent(event));
+    } catch {
+      /* Job 落盘失败不挡分析 */
+    }
+  };
+
+  const settleAiJob = (job, { ok = false, canceled = false, error = '', reason = '' } = {}) => {
+    if (!jobs || !job) return;
+    try {
+      if (ok) jobs.settle(job, { status: 'done', message: reason });
+      else if (canceled) jobs.settle(job, { status: 'cancelled', message: reason || 'AI 分析已取消', canceled: true });
+      else jobs.settle(job, { status: 'failed', error: error || reason || 'AI 分析失败' });
+    } catch {
+      /* 同上 */
+    }
+  };
 
   // 默认退回旧明文文件；main.cjs 注入 safeStorage 加密读写（PRD F11）
   const readLegacyLlmKey = () => {
@@ -498,25 +541,36 @@ const registerProjectRoutes = ({
     // AI 分析可取消：runPy 的 kill signal 由本 controller 持有，cancel 时杀整棵 python 树
     const controller = new AbortController();
     aiAnalyzeController.current = controller;
+    // PRD I0-B:AI 分析也落 Job(阶段 llm-batch,按批推进),界面能显示「第几批/共几批」
+    const job = createAiJob();
     let result;
     try {
       result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath], {
         signal: controller.signal,
         // 批次级进度：llm_hooks 每完成一批输出一行 JSON，这里转 desktop:progress(task='ai-analyze')
-        onProgress: typeof sendProgress === 'function'
-          ? (payload) => { try { sendProgress(payload); } catch { /* 进度发送失败不影响分析 */ } }
-          : undefined,
+        onProgress: (payload) => {
+          const event = projectProgressEvent(payload, { kind: 'ai-analyze', taskId: job ? job.id : '' });
+          advanceAiJob(job, event);
+          if (typeof sendProgress !== 'function') return;
+          try {
+            sendProgress({ ...payload, ...event });
+          } catch {
+            /* 进度发送失败不影响分析 */
+          }
+        },
       });
     } finally {
       aiAnalyzeController.current = null;
     }
     if (controller.signal.aborted) {
+      settleAiJob(job, { canceled: true, reason: 'AI 分析已取消。' });
       return {
         ok: false, used: false, cacheHit: false, canceled: true, points: readPoints(work),
         reason: 'AI 分析已取消。', warnings: [], ...EMPTY_BATCH_STATS,
       };
     }
     if (result.code !== 0) {
+      settleAiJob(job, { error: `AI 分析未执行（exit ${result.code}）` });
       return {
         ok: false, used: false, cacheHit: false, points: readPoints(work),
         reason: `AI 分析未执行（exit ${result.code}）：${String(result.err || '').slice(0, 300)}`,
@@ -524,6 +578,7 @@ const registerProjectRoutes = ({
       };
     }
     const status = readJsonSafe(path.join(work, 'ai_status.json'), { used: false, reason: '未写出状态' });
+    settleAiJob(job, { ok: true, reason: String(status.reason || 'AI 分析完成') });
     // W4.5 成本仪表盘:本次分析的真实 token/耗时按剧落账(仅 used 时计;坏字段 meter 侧自防御)
     if (status.used) {
       const current = getRegistry()?.current?.();
@@ -552,13 +607,14 @@ const registerProjectRoutes = ({
   });
 
   // 取消进行中的 AI 分析：abort → runPy 杀整棵 python 进程树
-  ipcMain.handle('desktop:ai-analyze-cancel', () => {
+  const cancelAiAnalyze = () => {
     if (aiAnalyzeController.current) {
       aiAnalyzeController.current.abort();
       return true;
     }
     return false;
-  });
+  };
+  ipcMain.handle('desktop:ai-analyze-cancel', cancelAiAnalyze);
 
   ipcMain.handle('desktop:ai-points-get', () => readPoints(workDirOf()));
 
@@ -682,6 +738,8 @@ const registerProjectRoutes = ({
   });
 
   return { readLlmKey, ensureProjectJson };
+  // PRD I0-B:Job 取消按 jobId 找到链路,这里把取消句柄交回 main.cjs
+  return { cancelAiAnalyze };
 };
 
 module.exports = { registerProjectRoutes, comboEstimateArgs };

@@ -124,23 +124,29 @@ class RunStepsTestBase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.events = []
+        # PRD I0-B:run_steps 内部自己包契约层,所以这里同时留一份裸事件做逐步断言
+        self.raw_events = []
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def emit(self, payload):
+        self.raw_events.append(dict(payload))
         self.events.append(dict(payload))
 
     def run_ok(self, spec, runner=None, behavior=None, plan_builder=None,
                ocr_shards=1):
         runner = runner or FakeRunner(behavior=behavior)
-        result = rp.run_steps(spec, runner, self.emit,
+        emit = rp.make_emit(self.emit, task_id=str(spec.get("jobId") or ""))
+        self.events.clear()
+        self.raw_events.clear()
+        result = rp.run_steps(spec, runner, emit,
                               plan_builder=plan_builder or fake_plan_builder,
                               ocr_shards=ocr_shards)
         return runner, result
 
     def task_phases(self):
-        return [(e["task"], e["phase"]) for e in self.events]
+        return [(e["task"], e["phase"]) for e in self.raw_events]
 
 
 class TestStepOrderAndArgv(RunStepsTestBase):
@@ -220,20 +226,20 @@ class TestProgress(RunStepsTestBase):
             self.assertEqual(len(starts), 1, task)
             self.assertEqual(len(dones), 1, task)
             self.assertLess(starts[0], dones[0], task)
+        # 逐集事件由 02_ocr_dir.py 自己发(假 runner 不发),产线只在收尾补一条汇总
         ocr_runs = [e for e in self.events if e["task"] == "ocr" and e["phase"] == "run"]
-        self.assertEqual(len(ocr_runs), 3)
-        self.assertEqual([e["current"] for e in ocr_runs], [1, 2, 3])
-        self.assertEqual([e["total"] for e in ocr_runs], [3, 3, 3])
-        self.assertEqual([os.path.basename(e["file"]) for e in ocr_runs],
-                         ["2.mp4", "3.mp4", "10.mp4"])
+        self.assertEqual(len(ocr_runs), 1)
+        self.assertEqual((ocr_runs[0]["current"], ocr_runs[0]["total"]), (3, 3))
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
         last = self.events[-1]
         # renderMp4 缺省关 → render 步直接跳过,收尾仍是 snapshot done 100
-        self.assertEqual((last["task"], last["phase"], last["percent"]), ("snapshot", "done", 100))
+        self.assertEqual((last["task"], last["phase"]), ("snapshot", "done"))
+        self.assertEqual(last["percent"], rp.TOTAL_WEIGHT - rp.WEIGHTS["render"])
         self.assertNotIn("render", [t for t, _ in self.task_phases()])
         for e in self.events:
-            self.assertEqual(set(e.keys()), {"task", "phase", "percent", "current", "total", "file"})
+            self.assertEqual(set(e.keys()),
+                             {"task", "phase", "percent", "current", "total", "file", "stage", "unit", "taskId"})
 
 
 class TestProbeFailure(RunStepsTestBase):
@@ -485,7 +491,10 @@ class TestTemplateStep(RunStepsTestBase):
 
     def test_weights_sum_100_and_monotonic_with_template(self):
         """权重表:verify 匀出后总和仍 100,_BASE 沿步骤顺序单调不减(render 在 snapshot 后)。"""
-        self.assertEqual(sum(rp.WEIGHTS.values()), 100)
+        # PRD v4.3 §9.2:理解段 10+80+10、出片段 21+28+26+2+4+2+17 = 200(legacy 是旧路径,不占新权重)
+        self.assertEqual(sum(rp.WEIGHTS.values()), rp.TOTAL_WEIGHT + rp.WEIGHTS["legacy"])
+        self.assertEqual(rp.TOTAL_WEIGHT, 200)
+        self.assertEqual(rp.WEIGHTS["probe"] + rp.WEIGHTS["ocr"] + rp.WEIGHTS["merge"], 100)
         ordered = ["probe", "ocr", "merge", "plan", "validate", "draft",
                    "verify", "template", "snapshot", "render", "legacy"]
         self.assertEqual(sorted(rp.WEIGHTS), sorted(ordered))
@@ -542,10 +551,16 @@ class TestTemplateStep(RunStepsTestBase):
                  "verify", "template", "snapshot"]
         self.assertEqual([t for t, p in phases if p == "start"], order)
         tpl = [(e["phase"], e["percent"]) for e in self.events if e["task"] == "template"]
-        self.assertEqual(tpl, [("start", 86), ("run", 87), ("run", 88), ("done", 88)])
+        # 全局进度:template 段落在 snapshot 之前(verify 走完后)
+        tpl_base = rp._BASE["template"]
+        self.assertEqual(len(tpl), 4)
+        self.assertEqual(tpl[0], ("start", tpl_base))
+        self.assertEqual(tpl[-1][0], "done")
+        self.assertEqual([p for _, p in tpl], sorted(p for _, p in tpl))
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
-        self.assertEqual(self.events[-1]["percent"], 100)
+        # 没开 render:line 停在 render 段起点
+        self.assertEqual(self.events[-1]["percent"], rp.TOTAL_WEIGHT - rp.WEIGHTS["render"])
 
     def test_band_conflict_rejected_before_inject(self):
         """② report.bandOk=false → 短路失败,error 含「字幕区」,不注入、不快照。"""
@@ -700,7 +715,7 @@ class TestRenderStep(RunStepsTestBase):
                          [(1, 3), (2, 3), (3, 3)])
         percents = [e["percent"] for e in self.events]
         self.assertEqual(percents, sorted(percents))
-        self.assertEqual(self.events[-1]["percent"], 100)
+        self.assertEqual(self.events[-1]["percent"], rp.TOTAL_WEIGHT)   # 整套权重走完
         self.assertTrue(any("MP4 直出:已渲染 3 个 MP4" in w for w in result["warnings"]))
 
     def test_render_out_dir_defaults_to_draft_sibling_mp4(self):

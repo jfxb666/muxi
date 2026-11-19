@@ -7,6 +7,7 @@ const { createTaskQueue } = require('./lib/task-queue.cjs');
 const { createWindowSaver } = require('./lib/window-state.cjs');
 const { detectFfmpeg } = require('./lib/media.cjs');
 const { createPipelineService, resolvePythonPath } = require('./lib/pipeline-service.cjs');
+const { createJobStore, projectJob } = require('./lib/job.cjs');
 const envcheck = require('./lib/envcheck.cjs');
 const { registerConfigRoutes } = require('./lib/ipc/config-routes.cjs');
 const { registerMediaRoutes } = require('./lib/ipc/media-routes.cjs');
@@ -151,7 +152,16 @@ const registerIpc = () => {
       return systemSpecs().suggested;
     },
   });
+  // PRD I0-B:长任务一律落 Job(userData/jobs/job-<id>.json + index.json),界面按 Job 投影
+  const jobStore = createJobStore({
+    dir: path.join(app.getPath('userData'), 'jobs'),
+    logger: getLogger(),
+  });
+  /** Job 取消:按 job.kind 找到该链路的取消句柄(句柄由各域路由返回,不按 kind 一刀切) */
+  const cancelHandlers = {};
   const pipelineService = createPipelineService({
+    jobs: jobStore,
+    getProjectId: () => getRegistry().current()?.id || '',
     pythonPath: currentPythonPath(),
     getPythonPath: currentPythonPath,
     repoRoot: REPO_ROOT,
@@ -188,10 +198,12 @@ const registerIpc = () => {
     sendProgress: (sender, payload) => { if (sender && !sender.isDestroyed()) sender.send('desktop:progress', payload); } });
   registerSystemRoutes({ ipcMain, app, getMainWindow: () => mainWindow, getStore, shell, repoRoot: REPO_ROOT,
     appName: APP_NAME, devUrl: process.env.ELECTRON_START_URL || '' });
-  registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry(),
+  const projectRoutes = registerProjectRoutes({ ...shared, resolvePythonPath, getRegistry: () => getRegistry(),
     readProviderKey: (id) => getProviderKeyStore().read(id),
     writeProviderKey: (id, key) => getProviderKeyStore().write(id, key),
-    sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); } });
+    sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
+    jobs: jobStore });
+  cancelHandlers['ai-analyze'] = projectRoutes && projectRoutes.cancelAiAnalyze;
   // W4.5 LLM 成本仪表盘:账本落 userData/llm-usage.json(与密钥/日志同层,不进工程目录)
   require('./lib/llm-meter.cjs').setUsageFilePath(path.join(app.getPath('userData'), 'llm-usage.json'));
   // W4.1 平台适配出包:规格校验 + 标题话题模板 + 出包目录落盘
@@ -203,18 +215,36 @@ const registerIpc = () => {
       return require('./lib/media.cjs').probeVideo(filePath, status.ffprobe.path);
     },
   });
-  registerProjectLibraryRoutes({
+  const libraryRoutes = registerProjectLibraryRoutes({
     ipcMain, getStore, repoRoot: REPO_ROOT, registry: getRegistry(),
     resolvePythonPath,
     taskQueue,
     logger: getLogger(),
+    jobs: jobStore,
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
   });
+  cancelHandlers.analysis = libraryRoutes && libraryRoutes.cancelAnalysis;
+  cancelHandlers.pipeline = () => pipelineService.cancel();
   // W4.3 投放回流:平台 CSV 报表解析 + 落盘 + 驾驶舱读取
   registerPerfRoutes({ ipcMain, registry: getRegistry() });
   registerTemplateRoutes({ ipcMain, dialog, repoRoot: REPO_ROOT });
   // 原生确认/提示框:替代渲染进程不可用的 window.confirm/alert(调用即抛异常)
   registerDialogRoutes({ ipcMain, dialog, getMainWindow: () => mainWindow });
+  // PRD I0-B:Job 只读投影 + 取消(界面不自己造进度,只照 Job 显示)
+  ipcMain.handle('desktop:job-list', () => ({ ok: true, jobs: jobStore.list().map(projectJob), enabled: jobStore.enabled }));
+  ipcMain.handle('desktop:job-get', (_event, id) => {
+    const job = jobStore.get(String(id || ''));
+    return job ? { ok: true, job: projectJob(job) } : { ok: false, error: '没有这个任务' };
+  });
+  ipcMain.handle('desktop:job-cancel', async (_event, id) => {
+    const job = jobStore.get(String(id || ''));
+    if (!job) return { ok: false, error: '没有这个任务' };
+    const cancel = cancelHandlers[job.kind];
+    if (typeof cancel !== 'function') return { ok: false, error: '该任务不能取消' };
+    let fired = false;
+    try { fired = Boolean(await cancel()); } catch { fired = false; }
+    return { ok: true, id: job.id, fired };
+  });
   registerPipelineRoutes({ ...shared, pipelineService, taskQueue,
     readLlmKey: readLlmKeyOf,
     setCurrentSender: (sender) => { currentSender = sender; } });
@@ -227,6 +257,8 @@ if (!gotLock) {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
   app.whenReady().then(() => {
     getLogger().installProcessHandlers();
+    // 上次退出时还挂着的 Job 统一改判「上次退出时中断」,不猜它跑没跑完(PRD §8.1)
+    try { require('./lib/job.cjs').createJobStore({ dir: path.join(app.getPath('userData'), 'jobs') }).recover(); } catch { /* 恢复失败不挡启动 */ }
     getLogger().info('app ready', { version: app.getVersion(), packaged: app.isPackaged, encryption: getSecretStore().encryptionAvailable() });
     registerMediaProtocol({ protocol, net, getConfig: () => getStore().get(), collectMediaRoots });
     registerIpc();

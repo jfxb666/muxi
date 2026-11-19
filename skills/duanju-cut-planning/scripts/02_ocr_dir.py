@@ -96,7 +96,18 @@ def clamp_crop(crop, w0, h0):
     return out, out != str(crop)
 
 
+def _utf8_stdio():
+    """I0-C:Windows 上 stdout 可能是 cp936,一打印 emoji/箭头就整步崩;
+    能重配就重配成 utf-8(errors=replace 兜底),重配不了就算了。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main():
+    _utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True, help="素材目录")
     ap.add_argument("--work", required=True, help="工作目录（输出 ocr_part*.txt）")
@@ -129,6 +140,9 @@ def main():
     eng = RapidOCR()
     out_path = os.path.join(work, "ocr_part%d.txt" % args.part)
     n_ok = n_frm = 0
+    # PRD I0-B:按文件发一行 PROGRESS(本分片内 0–100),界面据此显示「第几集 + 文件名」
+    pct_step = 100.0 / max(len(mine), 1)
+    total_files = len(files)          # 整批集数:分片的 current 是片内序号,进度要用整批算
 
     with open(out_path, "w", encoding="utf-8") as out:
         for f in mine:
@@ -172,6 +186,13 @@ def main():
                 n_frm += 1
             n_ok += 1
             print("F%d done  frames=%d" % (n, len(imgs)), flush=True)
+            print("PROGRESS " + json.dumps(
+                {"stage": "ocr", "phase": "running",
+                 # 分片内序号只是"本片跑到第几集",total 用整批集数、percent 留 0:
+                 # 真正的进度由产线按「已完成集数/总集数」统一换算(否则并行分片各自 1/1)
+                 "percent": 0, "current": n_ok, "total": total_files,
+                 "unit": "episode", "file": os.path.basename(f)},
+                ensure_ascii=False), flush=True)
             if not args.keep_frames:
                 shutil.rmtree(d, ignore_errors=True)
 

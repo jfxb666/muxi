@@ -14,6 +14,7 @@ const { detectFfmpeg } = require('../media.cjs');
 const { buildPreviewSegments } = require('../preview-segments.cjs');
 const envcheck = require('../envcheck.cjs');
 const envfix = require('../envfix.cjs');
+const { projectProgressEvent, jobPatchFromEvent } = require('../job-events.cjs');
 
 /** 晚绑定：测试通过替换 pyrunner.runPipelineProcess 注入假进程执行器。 */
 const runPipelineProcess = (...args) => pyrunner.runPipelineProcess(...args);
@@ -40,9 +41,54 @@ const toSummary = (entry, registry) => (entry ? {
 } : null);
 
 const registerProjectLibraryRoutes = ({
-  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue, logger,
+  ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue, logger, jobs,
 }) => {
   const analysisController = { current: null };
+
+  /** 分析阶段的先后:阶段 done 时给 Job 标出下一站(界面据此显示「待做」而不是猜百分比) */
+  const ANALYSIS_STAGES = ['probe', 'ocr', 'merge'];
+  const nextAnalysisStage = (stage) => {
+    const index = ANALYSIS_STAGES.indexOf(stage);
+    return index >= 0 && index + 1 < ANALYSIS_STAGES.length ? ANALYSIS_STAGES[index + 1] : '';
+  };
+
+  /** PRD I0-B:分析开跑前落一份 queued Job(等并发位期间界面已有凭据) */
+  const createAnalysisJob = (projectId) => {
+    if (!jobs || typeof jobs.create !== 'function') return null;
+    try {
+      return jobs.create({
+        id: `analysis-${projectId}-${Date.now()}`,
+        kind: 'analysis',
+        projectId,
+        label: '识别素材',
+        stages: ANALYSIS_STAGES,
+        unit: 'episode',
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const advanceAnalysisJob = (job, payload) => {
+    if (!jobs || !job) return;
+    try {
+      const event = projectProgressEvent(payload, { kind: 'analysis', taskId: job.id, projectId: payload.projectId });
+      jobs.update(job, jobPatchFromEvent(event, { nextStage: nextAnalysisStage(event.stage) }));
+    } catch {
+      /* Job 落盘失败不挡分析 */
+    }
+  };
+
+  const settleAnalysisJob = (job, result) => {
+    if (!jobs || !job) return;
+    try {
+      if (result && result.ok) jobs.settle(job, { status: 'done', message: String(result.reason || '') });
+      else if (result && result.canceled) jobs.settle(job, { status: 'cancelled', message: '分析已取消', canceled: true });
+      else jobs.settle(job, { status: 'failed', error: String((result && result.reason) || '分析失败') });
+    } catch {
+      /* 同上 */
+    }
+  };
   /** 批量队列(P8):注入了共享队列就按 kind='analysis' 排队,与产线生成共享并发度 */
   const enqueueAnalysis = (runFn) => {
     if (taskQueue) return taskQueue.enqueue('analysis', runFn);
@@ -221,21 +267,38 @@ const registerProjectLibraryRoutes = ({
 
     const controller = new AbortController();
     analysisController.current = controller;
-    const emit = (phase, percent, extra = {}) => sendProgress && sendProgress({
-      task: 'analysis', phase, percent, current: extra.current, total: extra.total, file: extra.file,
-    });
+    // PRD I0-B:分析也先落 Job(queued),界面在等并发位时就有凭据;事件带 stage/taskId/projectId
+    const job = createAnalysisJob(current.id);
+    const emit = (phase, percent, extra = {}) => {
+      const payload = {
+        task: 'analysis',
+        stage: extra.stage || phase,
+        phase: phase === 'done' ? 'done' : phase === 'start' ? 'start' : phase === 'probing' ? 'running' : phase,
+        percent,
+        current: extra.current,
+        total: extra.total,
+        file: extra.file,
+        ...(extra.unit ? { unit: extra.unit } : {}),
+        taskId: job ? job.id : '',
+        projectId: current.id,
+      };
+      advanceAnalysisJob(job, payload);
+      if (sendProgress) sendProgress(payload);
+      return payload;
+    };
 
     // 三阶段子流程：队列拿到并发位后才真正开跑（批量导入时多部剧在这里排队）
+    // 返回结果的任务在 try/finally 里结算 Job:完成/失败/取消都落盘,崩溃才留下 running
     const runStages = async (signal) => {
       try {
-        emit('start', 0);
+        emit('start', 0, { stage: 'probe', unit: 'episode' });
         // 1) 探测：offsets.json
         const probe = await runStage({
           scriptName: '01_timeline.py',
           args: ['--dir', sourceDir, '--work', workDir],
           signal,
           stageLabel: 'probe',
-          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'probing', ...p }),
+          onEvent: (p) => emit('probing', typeof p.percent === 'number' ? p.percent : 10, { ...p, stage: 'probe', unit: 'episode' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (probe.code !== 0) {
@@ -243,7 +306,7 @@ const registerProjectLibraryRoutes = ({
           logger && logger.error('素材探测失败', { exitCode: probe.code, detail, stderrTail: probe.stderrTail });
           return { ok: false, reason: `素材探测失败（exit ${probe.code}）：${detail}`, points: [] };
         }
-        emit('run', 50, { total: 1 });
+        emit('start', 0, { stage: 'ocr', unit: 'episode' });
 
         // 2) OCR：整目录单进程分片由 02 脚本内部处理；抽帧 2fps
         const ocr = await runStage({
@@ -251,7 +314,7 @@ const registerProjectLibraryRoutes = ({
           args: ['--dir', sourceDir, '--work', workDir, '--fps', '2'],
           signal,
           stageLabel: 'ocr',
-          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
+          onEvent: (p) => emit('run', typeof p.percent === 'number' ? p.percent : 50, { ...p, stage: 'ocr', unit: 'episode' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (ocr.code !== 0) {
@@ -259,7 +322,7 @@ const registerProjectLibraryRoutes = ({
           logger && logger.error('字幕识别失败', { exitCode: ocr.code, detail, stderrTail: ocr.stderrTail });
           return { ok: false, reason: `字幕识别失败（exit ${ocr.code}）：${detail}`, points: [] };
         }
-        emit('run', 85, { total: 1 });
+        emit('start', 0, { stage: 'merge' });
 
         // 3) 合并 OCR 片段 → subs_abs.tsv
         const merge = await runStage({
@@ -267,7 +330,7 @@ const registerProjectLibraryRoutes = ({
           args: ['--work', workDir],
           signal,
           stageLabel: 'merge',
-          onEvent: (p) => sendProgress && sendProgress({ task: 'analysis', phase: 'run', ...p }),
+          onEvent: (p) => emit('run', typeof p.percent === 'number' ? p.percent : 85, { ...p, stage: 'merge' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
         if (merge.code !== 0) {
@@ -280,7 +343,7 @@ const registerProjectLibraryRoutes = ({
         if (!fs.existsSync(subs)) {
           return { ok: false, reason: '合并完成但未生成 subs_abs.tsv 台词表。', points: [] };
         }
-        emit('done', 100);
+        emit('done', 100, { stage: 'merge' });
         return { ok: true, reason: '素材分析完成，可以进入打点阶段。', workDir };
       } catch (error) {
         return { ok: false, reason: String((error && error.message) || error), points: [] };
@@ -289,13 +352,15 @@ const registerProjectLibraryRoutes = ({
 
     try {
       // 队列化:无队列时立即执行,有队列时排队等并发位(IPC promise 保持 pending,P7)
-      return await enqueueAnalysis((signal) => runStages(signal));
+      const result = await enqueueAnalysis((signal) => runStages(signal));
+      settleAnalysisJob(job, result);
+      return result;
     } finally {
       analysisController.current = null;
     }
   });
 
-  ipcMain.handle('desktop:analysis-cancel', () => {
+  const cancelAnalysis = () => {
     // 队列模式:运行中的走 AbortController,排队中的直接结算取消
     if (taskQueue && taskQueue.cancel('analysis')) return true;
     if (analysisController.current) {
@@ -303,7 +368,8 @@ const registerProjectLibraryRoutes = ({
       return true;
     }
     return false;
-  });
+  };
+  ipcMain.handle('desktop:analysis-cancel', cancelAnalysis);
 
   /**
    * 真实预览（PRD F6）：把组合的绝对毫秒换回「第几集 + 集内秒」。
@@ -345,7 +411,8 @@ const registerProjectLibraryRoutes = ({
     };
   });
 
-  return { currentSourceDir };
+  // PRD I0-B:Job 取消按 jobId 找到链路,这里把取消句柄交回 main.cjs
+  return { currentSourceDir, cancelAnalysis };
 };
 
 module.exports = { registerProjectLibraryRoutes };

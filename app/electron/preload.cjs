@@ -162,6 +162,11 @@ contextBridge.exposeInMainWorld('desktop', {
     return () => ipcRenderer.removeListener('desktop:progress', handler);
   },
 
+  /** PRD v4.3 §7.3:落盘 Job 列表/详情/取消(任务面板与常驻条的数据源) */
+  jobList: () => ipcRenderer.invoke('desktop:job-list'),
+  jobGet: (id) => ipcRenderer.invoke('desktop:job-get', id),
+  jobCancel: (id) => ipcRenderer.invoke('desktop:job-cancel', id),
+
   /** 启动后台体检结果(窗口加载完成后主进程主动推一次) */
   onEnvStatus: (callback) => {
     const handler = (_event, report) => callback(report);

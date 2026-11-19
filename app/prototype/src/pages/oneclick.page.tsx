@@ -119,7 +119,7 @@ export default function OneclickPage() {
       onOpenTasks={() => openGlobalPanel('tasks')}
       onOpenMaterials={() => openGlobalPanel('materials')}
       onOpenSettings={() => openGlobalPanel('settings')}
-      cloudStrip={<CloudStrip status={scanning ? 'connecting' : analysis.status === 'error' || (analysisMode === 'deep' && activeProvider && !activeProvider.keyMasked) ? 'error' : 'ready'} label={cloudLabel} detail={cloudDetail} progress={scanning ? analysis.progress : null} action={scanning ? <Button variant="ghost" className="min-h-8" onClick={() => void analysis.cancel()}>取消扫描</Button> : analysis.status === 'error' ? <Button variant="ghost" className="min-h-8" onClick={() => void analysis.start()}>重试扫描</Button> : undefined} />}
+      cloudStrip={<CloudStrip status={scanning ? 'connecting' : analysis.status === 'error' || (analysisMode === 'deep' && activeProvider && !activeProvider.keyMasked) ? 'error' : 'ready'} label={cloudLabel} detail={cloudDetail} action={analysis.status === 'error' ? <Button variant="ghost" className="min-h-8" onClick={() => void analysis.start()}>重试扫描</Button> : undefined} />}
       workbenchTabs={<WorkbenchTabs activeTab={tab} onChange={setTab} />}
       outputBar={<OutputBar summary={summary} onDeliver={() => setTab('delivery')} />}
     >

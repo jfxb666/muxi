@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   desktop,
   type DesktopEnvCheckReport,
@@ -18,16 +18,9 @@ import { PipelineProgress } from './ui/pipeline-progress';
 import { StatusDot } from './ui/status-dot';
 import { envCheckLabel, pipelineStepPlain, plainJargon, splitErrorCode } from './settings/plain-copy';
 import { useSettingsStore } from '../stores/settings.store';
+import { useJobStore } from '../stores/job.store';
+import { estimateRemaining, jobUnitView, STAGE_LABEL } from '../utils/job-view';
 import { navigateTo } from '../core/navigation';
-
-/** phase → 白话(产线用 start/run/done/error;probing 是探测类事件,兜进来以防串台) */
-const PIPELINE_PHASE_LABEL: Record<string, string> = {
-  start: '刚刚开始',
-  run: '正在做',
-  done: '这一步好了',
-  error: '这一步出了问题',
-  probing: '正在看素材',
-};
 
 /**
  * Python result.json 的扩展字段(snapshotPath / failedStep / minSeconds / maxSeconds /
@@ -48,24 +41,7 @@ const readEnvReport = (value: unknown): DesktopEnvCheckReport | null => {
   return value as DesktopEnvCheckReport;
 };
 
-/** 秒 → 「3 分 20 秒」;不足 5 秒就说「快好了」,不硬凑精度 */
-const formatRemain = (seconds: number): string => {
-  if (seconds < 5) return '快好了';
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
-  return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
-};
-
 type RunPhase = 'idle' | 'running' | 'done' | 'error';
-
-interface ProgressState {
-  percent: number;
-  label: string;
-  current: number;
-  total: number;
-}
-
-const IDLE_PROGRESS: ProgressState = { percent: 0, label: '', current: 0, total: 0 };
 
 /**
  * 导入页「生成切点 → 建稿」真跑区块:
@@ -81,15 +57,9 @@ export function PipelineRun({
   onDone?: (result: DesktopPipelineResult) => void;
 }) {
   /* spec 表单:全部有默认;目录留空 → 主进程用配置兜底 */
-  const [draftName, setDraftName] = useState('未命名剧集');
-  const [endingDir, setEndingDir] = useState('');
-  const [draftOutputDir, setDraftOutputDir] = useState('');
-  const [timelineCount, setTimelineCount] = useState(20);
-
-  /* 运行态与进度(进度只来自 task=pipeline 的产线事件) */
+  /* 运行态:进度不再本地攒,统一由 job.store 从主进程落盘 Job 读(PRD I0-B) */
   const [phase, setPhase] = useState<RunPhase>('idle');
-  const [progress, setProgress] = useState<ProgressState>(IDLE_PROGRESS);
-  const [remainText, setRemainText] = useState('');
+  const [runJobId, setRunJobId] = useState('');
   const [result, setResult] = useState<DesktopPipelineResult | null>(null);
   /* 环境闸门:主进程说没就绪时把体检报告留下来做修复卡 */
   const [envGate, setEnvGate] = useState<DesktopEnvCheckReport | null>(null);
@@ -97,39 +67,20 @@ export function PipelineRun({
   const [envFixMessage, setEnvFixMessage] = useState('');
   /* openPath 打不开目录时的轻提示(不弹窗,组件内消化) */
   const [openError, setOpenError] = useState('');
-  const startedAtRef = useRef(0);
-  const lastProgressRef = useRef<ProgressState | null>(null);
 
-  /* 订阅产线进度事件,组件卸载时退订(与导入页探测订阅同一写法) */
-  useEffect(() => {
-    if (!desktop?.onProgress) return undefined;
-    return desktop.onProgress((event) => {
-      if (event.task !== 'pipeline') return;
-      const next: ProgressState = {
-        percent: event.percent,
-        label: pipelineStepPlain(event.pipelineTask),
-        current: event.current ?? 0,
-        total: event.total ?? 0,
-      };
-      // 产线进度事件很密：值没变就不 setState，避免整页反复重渲染
-      const prev = lastProgressRef.current;
-      if (!prev || prev.percent !== next.percent || prev.label !== next.label
-          || prev.current !== next.current || prev.total !== next.total) {
-        lastProgressRef.current = next;
-        setProgress(next);
-      }
-      /* 剩余时间:有过 8% 才估,估出来的量级按 30 秒取整,不给假精度 */
-      const elapsed = (Date.now() - startedAtRef.current) / 1000;
-      let nextRemain = '';
-      if (event.percent >= 8 && event.percent < 100 && elapsed > 2) {
-        const remain = (elapsed / event.percent) * (100 - event.percent);
-        nextRemain = formatRemain(Math.round(remain / 30) * 30 || Math.round(remain));
-      } else if (event.percent >= 8) {
-        return; // 刚起步或已收尾，沿用上次的估算
-      }
-      setRemainText((current) => (current === nextRemain ? current : nextRemain));
-    });
-  }, []);
+  /* 本页发起的那一个 Job:阶段/单元/剩余时间全部从它读,组件里不再自算百分比 */
+  const job = useJobStore((state) => (runJobId ? state.jobs.find((item) => item.id === runJobId) : undefined));
+  const jobNow = Date.now();
+  const progressPercent = job ? job.percent : 0;
+  const progressLabel = job && job.stage ? STAGE_LABEL[job.stage] ?? job.stage : (job ? '' : '准备开始');
+  const progressUnit = job ? jobUnitView(job) : null;
+  const remainText = job ? (estimateRemaining(job, jobNow) ?? '') : '';
+  const [draftName, setDraftName] = useState('未命名剧集');
+  const [endingDir, setEndingDir] = useState('');
+  const [draftOutputDir, setDraftOutputDir] = useState('');
+  const [timelineCount, setTimelineCount] = useState(20);
+
+
 
   const pickDir = async (title: string, apply: (path: string) => void) => {
     if (!desktop?.pickDirectory) return;
@@ -153,13 +104,12 @@ export function PipelineRun({
     setEnvGate(null);
     setEnvFixMessage('');
     setOpenError('');
-    setRemainText('');
-    startedAtRef.current = Date.now();
-    lastProgressRef.current = null;
-    setProgress({ percent: 0, label: '准备开始', current: 0, total: 0 });
+    setRunJobId(spec.jobId);
     try {
       const runResult = await desktop.pipelineRun(spec);
       setResult(runResult);
+      // 让本页的 Job 立刻对盘(事件可能早于这里返回)
+      void useJobStore.getState().refresh();
       if (runResult.ok) {
         setPhase('done');
         onDone?.(runResult);
@@ -180,9 +130,9 @@ export function PipelineRun({
   };
 
   const cancelRun = async () => {
-    if (!desktop?.pipelineCancel) return;
+    if (!runJobId) return;
     try {
-      await desktop.pipelineCancel();
+      await useJobStore.getState().cancel(runJobId);
     } catch {
       /* 取消失败不弹错,等产线结果自己回来 */
     }
@@ -370,12 +320,15 @@ export function PipelineRun({
       {busy && (
         <div className="bg-surface-base border border-border-subtle rounded-md px-snug py-tight flex flex-col gap-micro">
           <PipelineProgress
-            task={progress.label || '正在准备'}
-            percent={progress.percent}
-            current={progress.total > 0 ? progress.current : undefined}
-            total={progress.total > 0 ? progress.total : undefined}
+            task={progressLabel || '排队中'}
+            percent={progressPercent}
+            current={(job?.total ?? 0) > 0 ? job?.current : undefined}
+            total={(job?.total ?? 0) > 0 ? job?.total : undefined}
             phase="running"
           />
+          {progressUnit?.text ? (
+            <span className="text-micro text-text-secondary truncate">{progressUnit.text}</span>
+          ) : null}
           <span className="text-micro text-text-muted">
             {remainText ? `${remainText}做完；` : '这一步开始后会给个大概时间；'}整个过程不用守着，可以先做别的事。
           </span>
