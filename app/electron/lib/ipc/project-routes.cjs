@@ -14,6 +14,7 @@ const pointStore = require('../point-store.cjs');
 const { buildMaterialTags, parseSubsTsv } = require('../material-tags.cjs');
 const llmMeter = require('../llm-meter.cjs');
 const { projectProgressEvent, jobPatchFromEvent } = require('../job-events.cjs');
+const { openJobLog, jobLogPath } = require('../job-log.cjs');
 
 // ---------------------------------------------------------------- 域内小工具(自 registerIpc 平移)
 
@@ -73,6 +74,8 @@ const registerProjectRoutes = ({
   readProviderKey, writeProviderKey,
   sendProgress,
   jobs,
+  /** PRD P0:Job 日志目录(userData/jobs) */
+  logDir,
 }) => {
   const workDirOf = resolveWorkDir;
 
@@ -84,13 +87,16 @@ const registerProjectRoutes = ({
     if (!jobs || typeof jobs.create !== 'function') return null;
     try {
       const current = typeof getRegistry === 'function' ? getRegistry()?.current?.() : null;
+      const id = `ai-${(current && current.id) || 'project'}-${Date.now()}`;
       return jobs.create({
-        id: `ai-${(current && current.id) || 'project'}-${Date.now()}`,
+        id,
         kind: 'ai-analyze',
         projectId: (current && current.id) || '',
         label: 'AI 分析',
         stages: ['llm-batch'],
         unit: 'batch',
+        // PRD P0:log_path 绝对路径,界面可一键打开
+        logPath: jobLogPath(logDir, id),
       });
     } catch {
       return null;
@@ -191,7 +197,7 @@ const registerProjectRoutes = ({
   /** ai-analyze 早退分支也保持返回体形状一致（评审 Major 1） */
   const EMPTY_BATCH_STATS = { batchesTotal: 0, batchesCached: 0, batchesCalled: 0, episodes: [] };
 
-  const runPy = (scriptName, args, { onProgress, signal } = {}) => new Promise((resolve) => {
+  const runPy = (scriptName, args, { onProgress, signal, onLog } = {}) => new Promise((resolve) => {
     const cfg = getStore().get();
     const py = resolvePythonPath({
       configPythonPath: cfg.pipeline?.pythonPath,
@@ -258,8 +264,14 @@ const registerProjectRoutes = ({
       if (signal.aborted) killTree();
       else signal.addEventListener('abort', killTree, { once: true });
     }
-    proc.stdout.on('data', handleStdoutChunk);
-    proc.stderr.on('data', (chunk) => { err += String(chunk); });
+    proc.stdout.on('data', (chunk) => {
+      if (typeof onLog === 'function') { try { onLog({ stream: 'stdout', chunk }); } catch { /* 落盘失败不挡分析 */ } }
+      handleStdoutChunk(chunk);
+    });
+    proc.stderr.on('data', (chunk) => {
+      if (typeof onLog === 'function') { try { onLog({ stream: 'stderr', chunk }); } catch { /* 同上 */ } }
+      err += String(chunk);
+    });
     proc.on('error', (error) => finish(-1, String((error && error.message) || error)));
     proc.on('close', (code) => finish(code, ''));
   });
@@ -543,10 +555,17 @@ const registerProjectRoutes = ({
     aiAnalyzeController.current = controller;
     // PRD I0-B:AI 分析也落 Job(阶段 llm-batch,按批推进),界面能显示「第几批/共几批」
     const job = createAiJob();
+    // PRD P0:llm_hooks 的原始输出落 <userData>/jobs/<job_id>.log(不含 Key)
+    const log = job ? openJobLog({
+      dir: logDir,
+      jobId: job.id,
+      header: { kind: 'ai-analyze', label: job.label, projectId: job.projectId, workDir: work },
+    }) : null;
     let result;
     try {
       result = await runPy('llm_hooks.py', ['--work', work, '--config', configPath], {
         signal: controller.signal,
+        onLog: log ? (entry) => (entry && entry.stream === 'stderr' ? log.writeStderr(entry.chunk) : log.writeStdout(entry.chunk)) : undefined,
         // 批次级进度：llm_hooks 每完成一批输出一行 JSON，这里转 desktop:progress(task='ai-analyze')
         onProgress: (payload) => {
           const event = projectProgressEvent(payload, { kind: 'ai-analyze', taskId: job ? job.id : '' });
@@ -562,6 +581,7 @@ const registerProjectRoutes = ({
     } finally {
       aiAnalyzeController.current = null;
     }
+    if (log) log.close({ note: `结束 exit=${result && result.code} canceled=${controller.signal.aborted}` });
     if (controller.signal.aborted) {
       settleAiJob(job, { canceled: true, reason: 'AI 分析已取消。' });
       return {

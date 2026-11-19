@@ -5,7 +5,8 @@
  * 数据只来自主进程落盘 Job(job.store);关掉面板不停任务,任务继续在后台跑。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Loader2, X } from 'lucide-react';
+import { ChevronDown, FileText, Loader2, X } from 'lucide-react';
+import { desktop } from '../../desktop/bridge';
 import { useJobStore } from '../../stores/job.store';
 import { sortJobRows, type JobRowView } from '../../utils/job-view';
 import { Badge, Button, Overlay, cx } from '../lumen/ui';
@@ -63,8 +64,53 @@ function StageTrack({ row }: { row: JobRowView }) {
   );
 }
 
+interface LogTailState {
+  loading: boolean;
+  text: string;
+  path: string;
+  truncated: boolean;
+  error: string;
+}
+
+/**
+ * PRD P0:「log_path 可打开」。
+ * 面板里直接读日志尾(不弹外部应用也能看失败现场),另有「用系统程序打开」给要看全文/搜索的场景。
+ * 日志只来自主进程登记过的 Job,浏览器预览下如实返回不可用。
+ */
+function useJobLog(jobId: string, enabled: boolean) {
+  const [tail, setTail] = useState<LogTailState>({ loading: true, text: '', path: '', truncated: false, error: '' });
+
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    setTail((prev) => ({ ...prev, loading: true }));
+    void desktop
+      ?.jobLogTail(jobId, 200)
+      .then((result) => {
+        if (!alive) return;
+        if (!result || !result.ok) {
+          setTail({ loading: false, text: '', path: '', truncated: false, error: (result && result.error) || '读不到日志' });
+          return;
+        }
+        setTail({ loading: false, text: String(result.text || ''), path: String(result.path || ''), truncated: Boolean(result.truncated), error: '' });
+      })
+      .catch((error) => {
+        if (alive) setTail({ loading: false, text: '', path: '', truncated: false, error: String(error && error.message ? error.message : error) });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [jobId, enabled]);
+
+  return tail;
+}
+
 function JobCard({ row, onCancel }: { row: JobRowView; onCancel: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false);
+  const log = useJobLog(row.id, expanded);
+  const openLog = () => {
+    void desktop?.jobLogOpen(row.id);
+  };
   const running = row.status === 'running' || row.status === 'queued';
   const showUnit = running && row.unit.text;
   return (
@@ -118,23 +164,40 @@ function JobCard({ row, onCancel }: { row: JobRowView; onCancel: (id: string) =>
         <p className={cx('text-micro', row.status === 'failed' || row.status === 'interrupted' ? 'text-danger' : 'text-ink-muted')}>{row.message}</p>
       ) : null}
 
+
+
       {expanded ? (
-        <div className="rounded-md border border-paper-muted bg-paper-soft p-2">
-          {row.logs.length === 0 ? (
-            <p className="text-micro text-ink-muted">还没有日志。任务跑起来后这里留最近两条。</p>
+        <div className="flex flex-col gap-2 rounded-md border border-paper-muted bg-paper-soft p-2">
+          {log.loading ? (
+            <p className="text-micro text-ink-muted">正在读日志…</p>
+          ) : log.error ? (
+            <p className="text-micro text-danger">{log.error}</p>
+          ) : log.text ? (
+            <>
+              {log.truncated ? <p className="text-micro text-ink-faint">日志太长,这里只显示结尾部分;全文点「用系统程序打开」。</p> : null}
+              <pre
+                className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-paper p-2 text-micro text-ink-secondary"
+                aria-label={row.label + ' 日志'}
+              >
+                {log.text}
+              </pre>
+            </>
           ) : (
-            <ul className="flex flex-col gap-1" aria-label="最近日志">
-              {row.logs.map((line, index) => (
-                <li key={`${line.at}-${index}`} className="flex items-baseline gap-2 text-micro text-ink-secondary">
-                  <span className="lumen-numeric shrink-0 text-ink-muted">{timeOf(line.at)}</span>
-                  <span className="min-w-0 break-all">{line.text}</span>
-                </li>
-              ))}
-            </ul>
+            <p className="text-micro text-ink-muted">日志还是空的,任务跑起来后这里会实时显示。</p>
           )}
-          <p className="mt-1 text-micro text-ink-faint">
+          {log.path ? (
+            <p className="break-all text-micro text-ink-faint" title={log.path}>
+              日志文件:{log.path}
+            </p>
+          ) : row.logPath ? (
+            <p className="break-all text-micro text-ink-faint" title={row.logPath}>
+              日志文件:{row.logPath}
+            </p>
+          ) : null}
+          <p className="text-micro text-ink-faint">
             {row.startedAt ? `开始 ${timeOf(row.startedAt)}` : ''}
             {row.finishedAt ? ` · 结束 ${timeOf(row.finishedAt)}` : ''}
+            {row.attempt && row.attempt > 1 ? ` · 第 ${row.attempt} 次尝试` : ''}
           </p>
         </div>
       ) : null}
@@ -143,6 +206,10 @@ function JobCard({ row, onCancel }: { row: JobRowView; onCancel: (id: string) =>
         <Button variant="ghost" className="min-h-11" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
           <ChevronDown size={15} strokeWidth={1.75} className={cx(expanded && 'rotate-180')} aria-hidden="true" />
           {expanded ? '收起日志' : '查看日志'}
+        </Button>
+        <Button variant="ghost" className="min-h-11" onClick={openLog} aria-label={`用系统程序打开 ${row.label} 的日志`}>
+          <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
+          打开日志文件
         </Button>
         {row.canCancel ? (
           <Button variant="ghost" className="min-h-11" onClick={() => onCancel(row.id)} aria-label={`取消 ${row.label}`}>
@@ -195,7 +262,10 @@ export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => voi
 
         {rows.length === 0 ? (
           <p className="rounded-md border border-paper-muted bg-paper-soft px-4 py-6 text-center text-caption text-ink-muted">
-            {enabled ? '还没有任务。识别素材或出片后,这里会显示真实进度。' : '浏览器预览没有任务落盘;桌面端运行时会显示真实进度。'}
+            {enabled
+              // PRD P0 验收⑤:没有 Job 只显示「未登记」,绝不显示百分比
+              ? '未登记。识别素材或出片后,这里会出现任务并显示真实进度。'
+              : '未登记。这台机器的任务目录写不进去(或浏览器预览没有任务落盘),所以看不到进度。'}
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-paper-muted" aria-label="任务列表">

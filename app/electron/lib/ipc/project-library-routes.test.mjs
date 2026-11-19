@@ -85,7 +85,7 @@ describe('project-library-routes: 分析脚本参数白名单（素材探测失�
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 
-  const setup = ({ runPipelineProcess, config } = {}) => {
+  const setup = ({ runPipelineProcess, config, jobs } = {}) => {
     const { api, handlers } = fakeIpcMain();
     const logger = makeLogger();
     const materialDir = path.join(tmpRoot, 'material');
@@ -112,6 +112,7 @@ describe('project-library-routes: 分析脚本参数白名单（素材探测失�
       taskQueue: null,
       logger,
       sendProgress: () => {},
+      jobs: jobs || null,
     });
     // 把真实实现替换成可断言的假进程执行器（路由经 pyrunner 晚绑定调用）
     const pyrunner = require('../pyrunner.cjs');
@@ -292,6 +293,71 @@ describe('project-library-routes: 分析脚本参数白名单（素材探测失�
       assert.ok(logger.lines.some(([level, message]) => level === 'info' && String(message).includes('环境自愈')));
     } finally {
       restore();
+    }
+  });
+});
+
+describe('project-library-routes: PRD P0「同一工程不叠加第二条识别」', () => {
+  let tmpRoot;
+  const originals = {};
+
+  beforeEach(() => {
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'muxi-analysis-dup-'));
+    fs.mkdirSync(path.join(tmpRoot, 'tools', 'ffmpeg', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRoot, 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'), 'x');
+    fs.writeFileSync(path.join(tmpRoot, 'tools', 'ffmpeg', 'bin', 'ffprobe.exe'), 'x');
+    originals.runCapture = envcheck._internals.runCapture;
+    originals.detectFfmpeg = envcheck._internals.detectFfmpeg;
+    envcheck._internals.runCapture = makeEnvOkRunCapture();
+    envcheck._internals.detectFfmpeg = () => ({
+      ffmpeg: { found: true, path: 'C:/fake/ffmpeg.exe', version: 'ffmpeg version 6.1.1' },
+      ffprobe: { found: true, path: 'C:/fake/ffprobe.exe', version: 'ffprobe version 6.1.1' },
+      ready: true,
+      source: 'path',
+    });
+  });
+
+  afterEach(() => {
+    envcheck._internals.runCapture = originals.runCapture;
+    envcheck._internals.detectFfmpeg = originals.detectFfmpeg;
+    envcheck.envProvider.invalidate();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  const build = (jobs) => {
+    const { api, handlers } = fakeIpcMain();
+    const materialDir = path.join(tmpRoot, 'material');
+    fs.mkdirSync(materialDir, { recursive: true });
+    const store = { get: () => ({ paths: { materialRoot: materialDir, endingRoot: materialDir, draftOutput: materialDir } }) };
+    const sourceDir = path.join(tmpRoot, 'drama');
+    fs.mkdirSync(sourceDir, { recursive: true });
+    registerProjectLibraryRoutes({
+      ipcMain: api,
+      getStore: () => store,
+      repoRoot: tmpRoot,
+      registry: { current: () => ({ id: 'p1', sourceDir, title: '测试剧', stage: 1 }), workDir: () => path.join(tmpRoot, 'work') },
+      resolvePythonPath: () => 'python',
+      taskQueue: null,
+      logger: makeLogger(),
+      sendProgress: () => {},
+      jobs,
+    });
+    return handlers;
+  };
+
+  it('同工程已有 analyze 在跑:直接拒绝,不 spawn 第二个进程', async () => {
+    const calls = [];
+    const pyrunner = require('../pyrunner.cjs');
+    const original = pyrunner.runPipelineProcess;
+    pyrunner.runPipelineProcess = async (input) => { calls.push(input); return { code: 0, ok: true, stdout: '', stderrTail: '' }; };
+    try {
+      const handlers = build({ findActive: () => ({ id: 'analysis-p1-1', status: 'running' }), create: () => null });
+      const result = await handlers.get('desktop:analysis-run')();
+      assert.equal(result.ok, false);
+      assert.ok(String(result.reason).includes('正在识别素材'), result.reason);
+      assert.equal(calls.length, 0, '拒绝时不能起进程');
+    } finally {
+      pyrunner.runPipelineProcess = original;
     }
   });
 });

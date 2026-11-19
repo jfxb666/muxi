@@ -86,7 +86,10 @@ describe('createJobSnapshot / 文件命名', () => {
     const job = createJobSnapshot({ id: 'j', kind: 'pipeline', stages: ['plan', 'validate'], stage: 'validate', stagePercents: { plan: 100, validate: 50 } });
     const view = projectJob(job);
     assert.equal(view.stage, 'validate');
-    assert.deepEqual(view.stages, ['plan', 'validate']);
+    // PRD P0:stages 是对象数组 {name,status,started_at,ended_at,weight}
+    assert.deepEqual(view.stages.map((item) => item.name), ['plan', 'validate']);
+    assert.deepEqual(view.stages.map((item) => item.weight), [21, 28]);
+    assert.deepEqual(view.stages.map((item) => item.status), ['pending', 'pending'], '还没切过去之前都是 pending');
     assert.equal(view.percent, 35, '21 + 28*0.5 = 35');
     assert.equal(projectJob(null), null);
   });
@@ -119,7 +122,11 @@ describe('createJobStore(Job 落盘)', () => {
       stage: 'ocr', percent: 40, current: 3, total: 12, file: '03.mp4', log: { text: '第 3/12 集', stage: 'ocr' },
     });
     assert.equal(job.percent, 42);
-    assert.deepEqual(job.stages, ['probe', 'ocr']);
+    assert.deepEqual(job.stages.map((item) => item.name), ['probe', 'ocr']);
+    assert.deepEqual(job.stages.map((item) => item.status), ['done', 'running'], '上一段收尾改 done,当前段 running');
+    assert.equal(Boolean(job.stages[0].ended_at), true, '切走的阶段要落 ended_at');
+    assert.equal(job.stages[1].started_at, job.stages[0].ended_at, '上一段结束 = 下一段开始');
+    assert.deepEqual(job.stages.map((item) => item.weight), [10, 80]);
     assert.equal(job.current, 3);
     assert.equal(job.total, 12);
     assert.deepEqual(job.logs.map((l) => l.text), ['开始探测', '第 3/12 集'], '日志只留最近两条');
@@ -168,6 +175,24 @@ describe('createJobStore(Job 落盘)', () => {
     done = store.settle(done, { status: 'done' });
     assert.equal(store.get('finished').status, 'done');
     assert.equal(store.recover().length, 0, '再恢复一次没有可改写的东西');
+  });
+
+  test('PRD P0「磁盘不可写 → 启动即报错」:目录不可写时 enabled=false,不装作在记', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'muxi-job-ro-'));
+    // 用「父级是普通文件」造一个必然建不出来的目录:跨平台稳定,不依赖权限位
+    const blocker = path.join(base, 'blocker');
+    fs.writeFileSync(blocker, 'x', 'utf-8');
+    const warnings = [];
+    const store = createJobStore({
+      dir: path.join(blocker, 'jobs'),
+      logger: { warn: (message) => warnings.push(message) },
+    });
+    assert.equal(store.enabled, false);
+    assert.equal(store.list().length, 0, '不可写时列表为空,界面只显示「未登记」');
+    assert.equal(store.create({ kind: 'pipeline' }).id.length > 0, true, 'create 仍返回快照(内存),但不出盘');
+    assert.equal(fs.existsSync(path.join(blocker, 'jobs')), false);
+    assert.equal(warnings.some((line) => String(line).includes('不可写')), true, '要留一条告警,方便事后查为什么没有任务记录');
+    fs.rmSync(base, { recursive: true, force: true });
   });
 
   test('坏文件/未知 kind 不抛错;get 未知 id → null', () => {

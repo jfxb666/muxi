@@ -32,6 +32,15 @@ export interface JobLogLine {
 }
 
 /** desktop:job-list / desktop:job-get 的投影(主进程 projectJob) */
+/** PRD P0 的阶段记录(落盘形状) */
+export interface JobStageRecord {
+  name: string;
+  status?: string;
+  started_at?: string;
+  ended_at?: string;
+  weight?: number;
+}
+
 export interface JobView {
   id: string;
   kind: JobKind | string;
@@ -39,7 +48,8 @@ export interface JobView {
   label: string;
   status: JobStatus | string;
   stage?: string;
-  stages?: string[];
+  /** PRD P0:stages[]{name,status,started_at,ended_at,weight};旧文件的纯名字数组也兼容 */
+  stages?: Array<string | JobStageRecord>;
   stagePercents?: Record<string, number>;
   percent: number;
   current?: number;
@@ -52,6 +62,9 @@ export interface JobView {
   startedAt?: number;
   finishedAt?: number;
   createdAt?: number;
+  logPath?: string;
+  scope?: { project?: string; episodes?: number[] } | null;
+  attempt?: number;
   updatedAt: number;
 }
 
@@ -91,6 +104,8 @@ export interface JobRowView {
   /** 最近两条日志(旧→新) */
   logs: JobLogLine[];
   message?: string;
+  logPath?: string;
+  attempt?: number;
   canCancel: boolean;
   /** 收起态一句话:谁在跑 + 跑到哪 + 还要多久 */
   summary: string;
@@ -175,8 +190,17 @@ export function basenameOf(path: string | undefined): string {
  * 阶段轨道:当前阶段之前一律视为已过(权重合成的总进度已经越过它们),
  * 当前阶段取它自己的 percent,之后是将来。
  */
+/** stages 可能是 P0 对象数组,也可能是旧文件的纯名字数组,统一取名字 */
+export function stageNames(stages: JobView['stages']): string[] {
+  if (!Array.isArray(stages)) return [];
+  return stages
+    .map((item) => (typeof item === 'string' ? item : String((item && item.name) || '')))
+    .filter(Boolean);
+}
+
 export function jobStageViews(job: Pick<JobView, 'kind' | 'stage' | 'stages' | 'stagePercents' | 'status'>): JobStageView[] {
-  const list = (job.stages && job.stages.length > 0 ? job.stages : defaultStages(job.kind)).filter(Boolean);
+  const names = stageNames(job.stages);
+  const list = (names.length > 0 ? names : defaultStages(job.kind)).filter(Boolean);
   const percents = job.stagePercents ?? {};
   const current = String(job.stage ?? '');
   const currentIndex = current ? list.indexOf(current) : -1;
@@ -294,6 +318,8 @@ export function toJobRow(job: JobView, now: number = Date.now()): JobRowView {
     summary: jobSummary(job, now),
     eta: estimateRemaining(job, now),
     updatedAt: Number(job.updatedAt) || 0,
+    logPath: job.logPath ? String(job.logPath) : '',
+    attempt: Number(job.attempt) > 0 ? Number(job.attempt) : 1,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
   };

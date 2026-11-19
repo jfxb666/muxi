@@ -124,7 +124,8 @@ export interface JobViewPayload {
   label: string;
   status: string;
   stage?: string;
-  stages?: string[];
+  /** PRD P0:stages[]{name,status,started_at,ended_at,weight};旧文件是纯名字数组,读的时候两种都要认 */
+  stages?: Array<string | { name: string; status?: string; started_at?: string; ended_at?: string; weight?: number }>;
   stagePercents?: Record<string, number>;
   percent: number;
   current?: number;
@@ -134,6 +135,12 @@ export interface JobViewPayload {
   message?: string;
   error?: string;
   logs?: Array<{ text: string; at: number; stage?: string }>;
+  /** PRD P0:log_path —— 绝对路径,界面可一键打开 */
+  logPath?: string;
+  /** PRD P0:scope = {project, episodes[]};空数组 = 全量 */
+  scope?: { project?: string; episodes?: number[] } | null;
+  /** PRD P0:第几次尝试(重跑 +1) */
+  attempt?: number;
   startedAt?: number;
   finishedAt?: number;
   updatedAt: number;
@@ -937,6 +944,10 @@ export interface DesktopBridge {
   jobGet(id: string): Promise<{ ok: boolean; job?: JobViewPayload; error?: string }>;
   /** 取消某一条 Job(按 kind 派发到对应链路);fired=false 表示该链路没有进行中的任务 */
   jobCancel(id: string): Promise<{ ok: boolean; id?: string; fired?: boolean; error?: string }>;
+  /** PRD P0:读日志尾(界面内直接看,不弹外部应用) */
+  jobLogTail(id: string, lines?: number): Promise<{ ok: boolean; id?: string; path?: string; text?: string; size?: number; truncated?: boolean; error?: string }>;
+  /** PRD P0:用系统默认程序打开日志文件 */
+  jobLogOpen(id: string): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 参数中心：读配置+schema、按 patch 更新、套用预设 */
   getProjectConfig(): Promise<ProjectConfigResponse>;
   setProjectConfig(patch: Record<string, unknown>): Promise<ProjectConfigResponse>;

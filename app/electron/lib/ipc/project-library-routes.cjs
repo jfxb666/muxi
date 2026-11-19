@@ -15,6 +15,7 @@ const { buildPreviewSegments } = require('../preview-segments.cjs');
 const envcheck = require('../envcheck.cjs');
 const envfix = require('../envfix.cjs');
 const { projectProgressEvent, jobPatchFromEvent } = require('../job-events.cjs');
+const { openJobLog, jobLogPath } = require('../job-log.cjs');
 
 /** 晚绑定：测试通过替换 pyrunner.runPipelineProcess 注入假进程执行器。 */
 const runPipelineProcess = (...args) => pyrunner.runPipelineProcess(...args);
@@ -42,6 +43,8 @@ const toSummary = (entry, registry) => (entry ? {
 
 const registerProjectLibraryRoutes = ({
   ipcMain, getStore, repoRoot, registry, resolvePythonPath, sendProgress, taskQueue, logger, jobs,
+  /** PRD P0:Job 日志目录(userData/jobs);每份 Job 一份 <job_id>.log */
+  logDir,
 }) => {
   const analysisController = { current: null };
 
@@ -56,13 +59,16 @@ const registerProjectLibraryRoutes = ({
   const createAnalysisJob = (projectId) => {
     if (!jobs || typeof jobs.create !== 'function') return null;
     try {
+      const id = `analysis-${projectId}-${Date.now()}`;
       return jobs.create({
-        id: `analysis-${projectId}-${Date.now()}`,
+        id,
         kind: 'analysis',
         projectId,
         label: '识别素材',
         stages: ANALYSIS_STAGES,
         unit: 'episode',
+        // PRD P0:log_path 绝对路径,界面可一键打开
+        logPath: jobLogPath(logDir, id),
       });
     } catch {
       return null;
@@ -145,7 +151,7 @@ const registerProjectLibraryRoutes = ({
   };
 
   /** 跑一个分析子阶段：返回 {code, ok, stdout, stderrTail}，进度/取消走 AbortSignal。 */
-  const runStage = async ({ scriptName, args, signal, stageLabel, onEvent }) => {
+  const runStage = async ({ scriptName, args, signal, stageLabel, onEvent, onLog }) => {
     const cfg = getStore().get();
     const py = resolvePythonPath({
       configPythonPath: cfg.pipeline?.pythonPath,
@@ -157,6 +163,7 @@ const registerProjectLibraryRoutes = ({
       args: [duanjuScript(scriptName), ...buildStageArgs(scriptName, args, ffmpeg)],
       signal,
       onEvent,
+      onLog,
       env: { ...process.env },
     });
     return result;
@@ -257,6 +264,11 @@ const registerProjectLibraryRoutes = ({
   ipcMain.handle('desktop:analysis-run', async () => {
     const current = registry.current();
     if (!current) return { ok: false, reason: '尚未打开工程，请先在项目库新建或选择工程。', points: [] };
+    // PRD P0 规则:同一工程的 analyze 在跑时再点识别 —— 直接拒绝,不叠加第二条
+    // (否则两条识别同时写同一个 workDir,台词表互相覆盖,进度两条打架)
+    if (jobs && typeof jobs.findActive === 'function' && jobs.findActive('analysis', current.id)) {
+      return { ok: false, reason: '这个工程正在识别素材，等它跑完或先在任务里取消。', points: [] };
+    }
     const sourceDir = current.sourceDir;
     const workDir = registry.workDir(current.id);
     fs.mkdirSync(workDir, { recursive: true });
@@ -269,6 +281,25 @@ const registerProjectLibraryRoutes = ({
     analysisController.current = controller;
     // PRD I0-B:分析也先落 Job(queued),界面在等并发位时就有凭据;事件带 stage/taskId/projectId
     const job = createAnalysisJob(current.id);
+    // PRD P0:三阶段的 stdout/stderr 原样落 <userData>/jobs/<job_id>.log;
+    // 失败时界面点「查看日志」看到的就是脚本原话(exit 码 + 尾部行)
+    const log = job ? openJobLog({
+      dir: logDir,
+      jobId: job.id,
+      header: {
+        kind: 'analysis',
+        label: job.label,
+        projectId: current.id,
+        sourceDir,
+        workDir,
+        command: resolvePythonPath({ configPythonPath: getStore().get().pipeline?.pythonPath, repoRoot }),
+      },
+    }) : null;
+    const stageLog = (stage) => (log ? (entry) => {
+      log.mark(`--- 阶段 ${stage} ---`);
+      if (entry && entry.stream === 'stderr') log.writeStderr(entry.chunk);
+      else log.writeStdout(entry.chunk);
+    } : undefined);
     const emit = (phase, percent, extra = {}) => {
       const payload = {
         task: 'analysis',
@@ -298,6 +329,7 @@ const registerProjectLibraryRoutes = ({
           args: ['--dir', sourceDir, '--work', workDir],
           signal,
           stageLabel: 'probe',
+          onLog: stageLog('probe'),
           onEvent: (p) => emit('probing', typeof p.percent === 'number' ? p.percent : 10, { ...p, stage: 'probe', unit: 'episode' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
@@ -314,6 +346,7 @@ const registerProjectLibraryRoutes = ({
           args: ['--dir', sourceDir, '--work', workDir, '--fps', '2'],
           signal,
           stageLabel: 'ocr',
+          onLog: stageLog('ocr'),
           onEvent: (p) => emit('run', typeof p.percent === 'number' ? p.percent : 50, { ...p, stage: 'ocr', unit: 'episode' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
@@ -330,6 +363,7 @@ const registerProjectLibraryRoutes = ({
           args: ['--work', workDir],
           signal,
           stageLabel: 'merge',
+          onLog: stageLog('merge'),
           onEvent: (p) => emit('run', typeof p.percent === 'number' ? p.percent : 85, { ...p, stage: 'merge' }),
         });
         if (signal.aborted) return { ok: false, canceled: true, reason: '分析已取消', points: [] };
@@ -353,6 +387,7 @@ const registerProjectLibraryRoutes = ({
     try {
       // 队列化:无队列时立即执行,有队列时排队等并发位(IPC promise 保持 pending,P7)
       const result = await enqueueAnalysis((signal) => runStages(signal));
+      if (log) log.close({ note: `结束 ok=${result && result.ok === true} canceled=${Boolean(result && result.canceled)}${result && result.reason ? ` reason=${result.reason}` : ''}` });
       settleAnalysisJob(job, result);
       return result;
     } finally {

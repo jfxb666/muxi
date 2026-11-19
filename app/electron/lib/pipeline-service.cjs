@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { openJobLog, jobLogPath } = require('./job-log.cjs');
 const { runPipelineProcess } = require('./pyrunner.cjs');
 const { projectProgressEvent, jobPatchFromEvent } = require('./job-events.cjs');
 const { recordPipelineCrash } = require('./crash-report.cjs');
@@ -68,6 +69,7 @@ const resolvePythonPath = ({ configPythonPath, repoRoot } = {}) =>
  *   主进程注入 spec;spec.templateVideo 显式给了则不覆盖;未配置回填空串 = 无模板)
  * @param {string} opts.workRoot - 各任务 workDir 的父目录(如 userData/pipeline)
  * @param {(payload: object) => void} [opts.onProgress] - 进度回调(已映射 task=pipeline)
+ * @param {string} [opts.logDir] - Job 日志目录(userData/jobs):每个 Job 一份 <job_id>.log,路径写进 Job.logPath
  * @param {object} [opts.jobs] - Job 仓库(createJobStore 实例):落盘 + 事件推进
  * @param {(projectId: string) => string} [opts.getProjectId] - 当前工程 id(事件带出去,界面按它匹配)
  * @param {(state: {lastWorkDir: string, lastResult: object, finishedAt: string}) => void} [opts.persistState]
@@ -93,6 +95,8 @@ const createPipelineService = ({
   draftNameOf,
   /** PRD I0-B:Job 仓库(createJobStore 实例);不注入 = 只发事件不落盘 */
   jobs,
+  /** PRD P0:Job 日志目录(userData/jobs),与 Job 同寿命 */
+  logDir,
   /** PRD I0-B:当前工程 id,随事件带给界面(taskId 之外的第二道匹配) */
   getProjectId,
 } = {}) => {
@@ -151,13 +155,16 @@ const createPipelineService = ({
   const openJob = (spec) => {
     if (!jobs || typeof jobs.create !== 'function') return null;
     try {
+      const jobId = sanitizeJobId(spec.jobId);
       return jobs.create({
-        id: sanitizeJobId(spec.jobId),
+        id: jobId,
         kind: 'pipeline',
         projectId: currentProjectId(),
         label: `出片·${String(spec.draftName || '未命名剧集')}`,
         stages: PIPELINE_STAGES,
         unit: 'clip',
+        // PRD P0:log_path 绝对路径,界面可一键打开
+        logPath: jobLogPath(logDir, jobId),
       });
     } catch {
       return null; // Job 落盘失败不挡产线本身
@@ -188,7 +195,26 @@ const createPipelineService = ({
       return { ok: false, error: `建 workDir 失败: ${messageOf(error)}`, stage: 'prepare' };
     }
     // ---- 从这里起 workDir 已建:之后无论成功/失败/取消,结算前都先经 persistState 落账 ----
+    // PRD P0:整条产线的 stdout/stderr 原样落 <userData>/jobs/<job_id>.log(不写 env/Key)
+    const log = job && job.logPath ? openJobLog({
+      dir: logDir,
+      jobId: job.id,
+      header: {
+        kind: 'pipeline',
+        label: job.label,
+        projectId: job.projectId,
+        workDir: spec.workDir,
+        command: currentPyPath(),
+        args: ['--spec', specPath, '--work', spec.workDir],
+        draftName: String(spec.draftName || ''),
+      },
+    }) : null;
     const settle = (result) => {
+      if (log) {
+        log.close({
+          note: `结束 ok=${result && result.ok === true} canceled=${Boolean(result && result.canceled)} exit=${result && result.code}${result && result.error ? ` error=${result.error}` : ''}`,
+        });
+      }
       if (typeof persistState === 'function') {
         try {
           persistState({
@@ -233,6 +259,7 @@ const createPipelineService = ({
       cwd: path.dirname(spec.workDir),
       env: childEnv,
       signal,
+      onLog: log ? ({ stream, chunk }) => (stream === 'stderr' ? log.writeStderr(chunk) : log.writeStdout(chunk)) : undefined,
       onEvent: (payload) => {
         const event = projectProgressEvent(
           { ...payload, task: 'pipeline', pipelineTask: payload.stage || payload.task },

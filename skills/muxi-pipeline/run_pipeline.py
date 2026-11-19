@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import traceback
 from pathlib import Path
 
@@ -849,21 +850,71 @@ def run_steps(spec, runner, emit, plan_builder=None, fallback_result_dir=None,
 
 # ---------------------------------------------------------------- CLI
 
-def real_runner(argv, env=None, on_event=None, cwd=None):
-    """真实现命令执行器:子进程输出以 utf-8 文本捕获(Windows 编码坑兜底)。
-    on_event 非空时逐行解析子进程 stdout 的 PROGRESS JSON 并回调(渲染步进度透传用)。"""
-    p = subprocess.run(argv, env=env, cwd=cwd, capture_output=True,
-                       encoding="utf-8", errors="replace")
-    if on_event is not None:
-        for line in (p.stdout or "").splitlines():
-            if line.startswith("PROGRESS "):
-                try:
-                    payload = json.loads(line[len("PROGRESS "):])
-                except ValueError:
-                    continue
-                if isinstance(payload, dict):
-                    on_event(payload)
-    return p.returncode, p.stdout or "", p.stderr or ""
+def _stream_lines(stream, name, collect, on_line):
+    """读一路子进程输出:全量收进 collect 列表,同时按行原样回调 on_line(stream, line)。
+
+    stderr 每行补 "[stderr] " 前缀再交出去,否则和 stdout 混在一起分不清来源;
+    收进 collect 的是**不带前缀**的原文,保住返回给上层的 stdout/stderr 语义不变。
+    """
+    for raw in iter(stream.readline, ""):
+        collect.append(raw)
+        if on_line is not None:
+            on_line(name, ("[stderr] " if name == "stderr" else "") + raw)
+
+
+def real_runner(argv, env=None, on_event=None, cwd=None, on_output=None):
+    """真实现命令执行器:子进程输出流式读取(边跑边落日志),跑完再交给上层判断。
+
+    - stdout/stderr 都以 utf-8 文本读(Windows 编码坑兜底),返回 (code, stdout, stderr)
+    - on_event:逐行解析 stdout 的 PROGRESS JSON 并回调(渲染步进度透传)
+    - on_output(stream, line):每一行**原始文本**实时回调,父进程靠它把子步骤的
+      真实打印(含 traceback)写进 jobs/<id>.log —— 失败时日志里必须有现场
+
+    用 Popen 而不是 subprocess.run(capture_output=True):后者要等子进程结束才有输出,
+    30+ 集真跑时日志几十分钟一片空白,失败原因也只能从 result.json 里找。
+    """
+    if on_output is None:
+        proc = subprocess.run(argv, env=env, cwd=cwd, capture_output=True,
+                              encoding="utf-8", errors="replace")
+        if on_event is not None:
+            for line in (proc.stdout or "").splitlines():
+                if line.startswith("PROGRESS "):
+                    try:
+                        payload = json.loads(line[len("PROGRESS "):])
+                    except ValueError:
+                        continue
+                    if isinstance(payload, dict):
+                        on_event(payload)
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+    out_lines, err_lines = [], []
+    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                            bufsize=1)
+    # stderr 放后台线程读:两个管道都在主线程顺序读会互相等死(管道缓冲区写满即阻塞)
+    threads = []
+    if proc.stderr is not None:
+        th = threading.Thread(target=_stream_lines,
+                              args=(proc.stderr, "stderr", err_lines, on_output),
+                              daemon=True)
+        th.start()
+        threads.append(th)
+    def on_stdout_line(_name, line):
+        on_output("stdout", line)
+        if on_event is not None and line.startswith("PROGRESS "):
+            try:
+                payload = json.loads(line[len("PROGRESS "):])
+            except ValueError:
+                return
+            if isinstance(payload, dict):
+                on_event(payload)
+
+    if proc.stdout is not None:
+        _stream_lines(proc.stdout, "stdout", out_lines, on_stdout_line)
+    for th in threads:
+        th.join(timeout=10)
+    proc.wait()
+    return proc.returncode, "".join(out_lines), "".join(err_lines)
 
 
 def _utf8_stdio():
@@ -909,8 +960,21 @@ def main(argv=None):
     # (子任务区间起点 + 区间内比例 × 区间权重;render 步的 100 会被夹在该区间内)
     emit = make_emit(emit, task_id=str(spec.get("jobId") or ""))
 
+    # PRD P0:子步骤(01/02/03/04…)的原始 stdout/stderr 逐行打回本进程 stdout/stderr,
+    # 主进程 tee 进 userData/jobs/<id>.log —— 失败时日志里必须有那个 traceback,
+    # 否则 30+ 集真跑只有一句 "步骤 ocr 失败 (exit 1)",照样定位不了。
+    def log_runner(argv, env=None, on_event=None, cwd=None, on_output=None):
+        def relay(stream, line):
+            if stream == "stderr":
+                sys.stderr.write(line)
+                sys.stderr.flush()
+            else:
+                sys.stdout.write(line if line.endswith("\n") else line + "\n")
+                sys.stdout.flush()
+        return real_runner(argv, env, on_event, cwd, on_output or relay)
+
     try:
-        result = run_steps(spec, real_runner, emit,
+        result = run_steps(spec, log_runner, emit,
                            fallback_result_dir=str(spec_path.parent))
     except Exception as exc:  # 兜底:任何未预期异常也必须落 result.json
         result = {"ok": False, "error": "产线异常退出: %s" % exc,

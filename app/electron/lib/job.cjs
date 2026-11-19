@@ -13,6 +13,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { jobLogPath, readJobLogTail } = require('./job-log.cjs');
 
 /** §9.2 阶段权重。分析链路只有 probe/ocr/merge;出片链路按 run_pipeline 的阶段切。 */
 const STAGE_WEIGHTS = Object.freeze({
@@ -56,6 +57,9 @@ const composePercent = (kind, stagePercents) => {
   sum /= 100;
   return Math.max(0, Math.min(100, Math.round(sum)));
 };
+
+/** 某阶段的权重;权重表里没有的阶段(legacy 等)记 0,不影响合成 */
+const weightOf = (kind, stage) => Number((STAGE_WEIGHTS[kind] || {})[stage]) || 0;
 
 const stageStarts = (kind) => {
   const weights = STAGE_WEIGHTS[kind] || {};
@@ -108,6 +112,40 @@ const normalizeLog = (entry) => {
   return { text, at: Number(entry.at) || now(), stage: entry.stage };
 };
 
+const STAGE_STATUS = Object.freeze({ pending: 'pending', running: 'running', done: 'done', error: 'error', failed: 'error' });
+
+/**
+ * PRD P0:stages[]{name,status,started_at,ended_at,weight}
+ * 旧落盘文件里 stages 是 ["plan","validate",...] 纯名字数组,这里两种都吃,
+ * 统一成对象数组(reading 侧只认 name 列表的地方用 stageNamesOf 取)。
+ */
+const normalizeStages = (kind, raw) => {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const name = String(typeof item === 'string' ? item : (item && item.name) || '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    if (typeof item === 'string') {
+      // 旧格式没带任何状态:名字在列表里说明它属于这条线的轨道,状态交给 stagePercents 推断
+      out.push({ name, status: 'pending', started_at: '', ended_at: '', weight: weightOf(kind, name) });
+      continue;
+    }
+    const status = String((item && item.status) || 'pending');
+    out.push({
+      name,
+      status: STAGE_STATUS[status] || 'pending',
+      started_at: String((item && (item.started_at || item.startedAt)) || ''),
+      ended_at: String((item && (item.ended_at || item.endedAt)) || ''),
+      weight: Number(item && item.weight) > 0 ? Number(item.weight) : weightOf(kind, name),
+    });
+  }
+  return out;
+};
+
+const stageNamesOf = (stages) => (Array.isArray(stages) ? stages : []).map((item) => String(typeof item === 'string' ? item : (item && item.name) || '')).filter(Boolean);
+
 /** 新建一份 queued Job;labels 由调用方给(界面要能读懂的标题) */
 const createJobSnapshot = ({
   id,
@@ -129,6 +167,9 @@ const createJobSnapshot = ({
   startedAt = 0,
   finishedAt = 0,
   canceled = false,
+  logPath = '',
+  scope = null,
+  attempt = 1,
 } = {}) => {
   const createdAt = now();
   const snapshot = {
@@ -138,7 +179,7 @@ const createJobSnapshot = ({
     label: String(label || '').trim(),
     status,
     stage: String(stage || ''),
-    stages: Array.isArray(stages) ? stages.map(String) : [],
+    stages: normalizeStages(kind, stages),
     stagePercents: { ...stagePercents },
     percent: composePercent(kind, stagePercents),
     current: Number(current) || 0,
@@ -152,6 +193,12 @@ const createJobSnapshot = ({
     result: result && typeof result === 'object' ? result : null,
     startedAt: Number(startedAt) || 0,
     finishedAt: Number(finishedAt) || 0,
+    // PRD P0:log_path 是绝对路径,界面可一键打开;同寿命于 Job,不随 workDir 重建消失
+    logPath: String(logPath || ''),
+    // PRD P0:scope = {project, episodes[]},空数组表示全量
+    scope: scope && typeof scope === 'object' ? scope : null,
+    // PRD P0:attempt 从 1 递增,重跑 +1(取消后重启也算新一次)
+    attempt: Number(attempt) > 0 ? Math.floor(Number(attempt)) : 1,
     createdAt,
     updatedAt: createdAt,
   };
@@ -193,13 +240,17 @@ const reviveJob = (raw, { reviveRunning = true } = {}) => {
     kind,
     stagePercents,
     logs: Array.isArray(raw.logs) ? raw.logs : [],
-    stages: Array.isArray(raw.stages) ? raw.stages : Object.keys(STAGE_WEIGHTS[kind] || {}),
+    // 旧文件里是名字数组,新文件是 P0 对象数组;两种都交给 normalizeStages 归一
+    stages: Array.isArray(raw.stages) && raw.stages.length > 0 ? raw.stages : Object.keys(STAGE_WEIGHTS[kind] || {}),
     current: raw.current,
     total: raw.total,
   });
   revived.createdAt = Number(raw.createdAt) || revived.createdAt;
   revived.updatedAt = Number(raw.updatedAt) || revived.updatedAt;
   revived.percent = Number.isFinite(Number(raw.percent)) ? clampPercent(raw.percent) : revived.percent;
+  revived.logPath = String(raw.logPath || '');
+  revived.scope = raw.scope && typeof raw.scope === 'object' ? raw.scope : null;
+  revived.attempt = Number(raw.attempt) > 0 ? Math.floor(Number(raw.attempt)) : 1;
   revived.message = String(raw.message || '');
   revived.error = String(raw.error || '');
   revived.canceled = Boolean(raw.canceled);
@@ -233,16 +284,39 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
   const jobPath = (job) => path.join(root, jobFileName(job.id, job.kind));
 
   const noop = () => undefined;
-  if (!root) {
+  /**
+   * PRD P0 规则:「磁盘不可写 → 启动即报错」,不能装作在记。
+   * 唯一的判定方式就是真写一次 —— 权限位/属性/杀软拦截都看不出来,写失败才是真的不可写。
+   */
+  const writable = (() => {
+    if (!root) return false;
+    const probe = path.join(root, '.write-probe');
+    try {
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(probe, String(now()));
+      fs.unlinkSync(probe);
+      return true;
+    } catch (error) {
+      warn(`Job 目录不可写(${root}): ${(error && error.message) || error}`);
+      return false;
+    }
+  })();
+
+  if (!root || !writable) {
     // 没给目录 = 不出盘(测试/无配置时保持纯内存行为),所有写操作变空操作
     return {
+      // enabled=false 时界面只会显示「未登记」,不会显示假百分比
       enabled: false,
+      dir: root,
       list: () => [],
       get: () => null,
       create: (input) => createJobSnapshot(input),
       update: (job) => job,
       settle: (job, patch) => ({ ...job, ...patch }),
       log: (job) => job,
+      tail: (job) => ({ ok: false, error: '未启用日志' }),
+      findActive: () => null,
+      nextAttempt: () => 1,
       recover: () => [],
       pathOf: () => '',
     };
@@ -256,13 +330,40 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
     label: job.label,
     status: job.status,
     stage: job.stage,
+    stages: job.stages,
+    stagePercents: job.stagePercents,
     percent: job.percent,
     current: job.current,
     total: job.total,
+    message: job.message,
+    error: job.error,
+    logPath: job.logPath,
+    scope: job.scope,
+    attempt: job.attempt,
+    unit: job.unit,
+    file: job.file,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
     updatedAt: job.updatedAt,
   });
 
+  const withLogPath = (job) => (job && job.logPath ? job : { ...job, logPath: jobLogPath(root, job.id) });
+
+  /** 读日志尾(界面「查看日志」):只读文件尾部,30+ 集的日志可能上百 KB */
+  const tail = (job, lines = 200) => readJobLogTail((job && job.logPath) || withLogPath(job).logPath, lines);
+
+  /** 同 kind + 同工程仍在跑/排队的 Job(§P0 规则:同一工程不叠加第二条同类 Job) */
+  const findActive = (kind, projectId = '') => list().find((job) => job.kind === kind
+    && (job.status === 'running' || job.status === 'queued')
+    && (!projectId || job.projectId === projectId)) || null;
+
+  /** 同 kind + 同工程的第几次尝试:重跑 +1,取消后重启不复用 attempt(§P0 规则) */
+  const nextAttempt = (kind, projectId = '') => list()
+    .filter((job) => job.kind === kind && (!projectId || job.projectId === projectId))
+    .reduce((max, job) => Math.max(max, Number(job.attempt) || 1), 0) + 1;
+
   const persist = (job) => {
+    job = withLogPath(job);
     try {
       writeJsonAtomic(jobPath(job), job);
     } catch (error) {
@@ -295,7 +396,13 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
   const create = (input) => {
     seq += 1;
     const id = sanitizeJobId(input && input.id) || `job-${now()}-${seq}`;
-    const job = createJobSnapshot({ ...input, id });
+    const inputProjectId = String((input && input.projectId) || '');
+    const job = createJobSnapshot({
+      ...input,
+      id,
+      // 没显式给 attempt 就按同工程同类 Job 的续号;显式给了就尊重调用方
+      attempt: input && input.attempt ? input.attempt : nextAttempt(input.kind, inputProjectId),
+    });
     persist(job);
     upsertIndex(job);
     return job;
@@ -306,8 +413,30 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
     if (!job || !job.id) return job;
     const next = { ...job };
     if (patch.stage !== undefined && patch.stage !== next.stage) {
+      const at = new Date(now()).toISOString();
+      const previous = next.stage;
       next.stage = String(patch.stage || '');
-      if (next.stage && !next.stages.includes(next.stage)) next.stages = [...next.stages, next.stage];
+      // PRD P0:阶段切换要落 started_at / ended_at —— 只留名字的话,事后看不出每段花了多久
+      const stages = stageNamesOf(next.stages).length > 0 || next.stages.length > 0
+        ? normalizeStages(next.kind, next.stages)
+        : [];
+      if (previous) {
+        const prevEntry = stages.find((item) => item.name === previous);
+        if (prevEntry && !prevEntry.ended_at) {
+          prevEntry.status = 'done';
+          prevEntry.ended_at = at;
+        }
+      }
+      if (next.stage) {
+        let entry = stages.find((item) => item.name === next.stage);
+        if (!entry) {
+          entry = { name: next.stage, status: 'pending', started_at: '', ended_at: '', weight: weightOf(next.kind, next.stage) };
+          stages.push(entry);
+        }
+        if (!entry.started_at) entry.started_at = at;
+        entry.status = 'running';
+      }
+      next.stages = stages;
     }
     if (patch.status !== undefined) next.status = STATUS_LABEL[patch.status] ? patch.status : next.status;
     if (patch.percent !== undefined) {
@@ -324,6 +453,9 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
     if (patch.unit !== undefined) next.unit = String(patch.unit || '');
     if (patch.file !== undefined) next.file = String(patch.file || '');
     if (patch.message !== undefined) next.message = String(patch.message || '');
+    if (patch.logPath !== undefined) next.logPath = String(patch.logPath || '');
+    if (patch.scope !== undefined) next.scope = patch.scope && typeof patch.scope === 'object' ? patch.scope : null;
+    if (patch.attempt !== undefined) next.attempt = Math.max(1, Math.floor(Number(patch.attempt) || 1));
     if (patch.error !== undefined) next.error = String(patch.error || '');
     if (patch.canceled !== undefined) next.canceled = Boolean(patch.canceled);
     if (patch.result !== undefined) next.result = patch.result && typeof patch.result === 'object' ? patch.result : null;
@@ -370,13 +502,13 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
     const direct = readJobFile(path.join(root, `job-${safe}.json`));
     if (direct) return reviveJob(direct, { reviveRunning: false });
     const summary = readIndex().find((item) => item.id === jobId);
-    return summary ? reviveJob({ ...summary, stages: [], stagePercents: {} }) : null;
+    return summary ? reviveJob(summary) : null;
   };
 
   const list = () => readIndex()
     .map((item) => {
       const full = readJobFile(path.join(root, `job-${sanitizeJobId(item.id)}.json`));
-      return full ? reviveJob(full, { reviveRunning: false }) : reviveJob({ ...item, stages: [], stagePercents: {} }, { reviveRunning: false });
+      return full ? reviveJob(full, { reviveRunning: false }) : reviveJob(item, { reviveRunning: false });
     })
     .filter(Boolean)
     .slice(0, maxJobs);
@@ -412,6 +544,9 @@ const createJobStore = ({ dir, logger, maxJobs = 40 } = {}) => {
     update,
     settle,
     log,
+    tail,
+    findActive,
+    nextAttempt,
     recover,
     pathOf: (job) => (job && job.id ? jobPath(job) : ''),
     noop,
@@ -431,6 +566,9 @@ const projectJob = (job) => {
     stage: job.stage,
     stages: job.stages,
     stagePercents: job.stagePercents,
+    logPath: job.logPath,
+    scope: job.scope,
+    attempt: job.attempt,
     percent: job.percent,
     current: job.current,
     total: job.total,

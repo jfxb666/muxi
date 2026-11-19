@@ -153,14 +153,17 @@ const registerIpc = () => {
     },
   });
   // PRD I0-B:长任务一律落 Job(userData/jobs/job-<id>.json + index.json),界面按 Job 投影
+  const jobsDir = path.join(app.getPath('userData'), 'jobs');
   const jobStore = createJobStore({
-    dir: path.join(app.getPath('userData'), 'jobs'),
+    dir: jobsDir,
     logger: getLogger(),
   });
   /** Job 取消:按 job.kind 找到该链路的取消句柄(句柄由各域路由返回,不按 kind 一刀切) */
   const cancelHandlers = {};
   const pipelineService = createPipelineService({
     jobs: jobStore,
+    // PRD P0:整条产线的 stdout/stderr 落 userData/jobs/<job_id>.log,路径写进 Job.logPath
+    logDir: jobsDir,
     getProjectId: () => getRegistry().current()?.id || '',
     pythonPath: currentPythonPath(),
     getPythonPath: currentPythonPath,
@@ -202,7 +205,7 @@ const registerIpc = () => {
     readProviderKey: (id) => getProviderKeyStore().read(id),
     writeProviderKey: (id, key) => getProviderKeyStore().write(id, key),
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
-    jobs: jobStore });
+    jobs: jobStore, logDir: jobsDir });
   cancelHandlers['ai-analyze'] = projectRoutes && projectRoutes.cancelAiAnalyze;
   // W4.5 LLM 成本仪表盘:账本落 userData/llm-usage.json(与密钥/日志同层,不进工程目录)
   require('./lib/llm-meter.cjs').setUsageFilePath(path.join(app.getPath('userData'), 'llm-usage.json'));
@@ -221,6 +224,7 @@ const registerIpc = () => {
     taskQueue,
     logger: getLogger(),
     jobs: jobStore,
+    logDir: jobsDir,
     sendProgress: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:progress', payload); },
   });
   cancelHandlers.analysis = libraryRoutes && libraryRoutes.cancelAnalysis;
@@ -244,6 +248,23 @@ const registerIpc = () => {
     let fired = false;
     try { fired = Boolean(await cancel()); } catch { fired = false; }
     return { ok: true, id: job.id, fired };
+  });
+  // PRD P0:log_path 可一键打开
+  // - job-log-tail:界面内直接看日志尾(不弹外部应用,失败现场更好读)
+  // - job-log-open:用系统默认程序打开日志文件(记事本/编辑器)
+  // 只认 Job 仓库里登记过的路径,渲染层给的任意路径一律不认(不开放任意文件读取)
+  ipcMain.handle('desktop:job-log-tail', (_event, payload = {}) => {
+    const job = jobStore.get(String(payload.id || ''));
+    if (!job) return { ok: false, error: '没有这个任务' };
+    const tail = jobStore.tail(job, Number(payload.lines) || 400);
+    return { ...tail, id: job.id };
+  });
+  ipcMain.handle('desktop:job-log-open', async (_event, id) => {
+    const job = jobStore.get(String(id || ''));
+    if (!job || !job.logPath) return { ok: false, error: '没有日志路径' };
+    if (!fs.existsSync(job.logPath)) return { ok: false, error: '日志文件还不存在(任务还没真正开跑)' };
+    const error = await shell.openPath(job.logPath);
+    return error ? { ok: false, error } : { ok: true, path: job.logPath };
   });
   registerPipelineRoutes({ ...shared, pipelineService, taskQueue,
     readLlmKey: readLlmKeyOf,

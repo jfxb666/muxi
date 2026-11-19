@@ -504,6 +504,10 @@ export function installBrowserMock() {
     jobList: async () => ({ ok: true, jobs: [], enabled: false }),
     jobGet: async (id) => ({ ok: false, error: `浏览器预览没有任务:${id}` }),
     jobCancel: async (id) => ({ ok: true, id, fired: false }),
+    // PRD P0:浏览器预览没有 Job 日志,如实说不存在,不伪造内容
+    jobLogTail: async (id) => ({ ok: false, id, error: '浏览器预览没有任务日志' }),
+    jobLogOpen: async () => ({ ok: false, error: '浏览器预览没有任务日志' }),
+
     diagnosticsExport: async () => ({ ok: true, path: 'C:/mock/diagnostics/diagnostics-mock.json' }),
   };
 

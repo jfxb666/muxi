@@ -91,7 +91,7 @@ export const mergeEventIntoJobs = (
     ...base,
     status: 'running',
     stage: stage || base.stage,
-    stages: base.stages && base.stages.length > 0 ? base.stages : stage ? [stage] : base.stages,
+    stages: base.stages && base.stages.length > 0 ? base.stages : stage ? [{ name: stage, status: 'running' as const }] : base.stages,
     stagePercents,
     // 总进度只按事件给的percent;没给就保留原来的,绝不自己按阶段拼一个假数
     percent: percent === undefined ? base.percent : clamp(percent),

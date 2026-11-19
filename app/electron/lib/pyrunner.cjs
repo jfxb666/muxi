@@ -60,6 +60,8 @@ const createLineSplitter = (onLine) => {
  * - stdout 逐行过 PROGRESS 协议,非空 payload 回调 onEvent;原始行全量累积进 stdout
  * - stderr 逐行累积,可选 onError 实时透出做日志;结束时取末 200 行当 stderrTail
  * - 统一 resolve 不 reject:非零退出 / 中止 / spawn 失败都走结果对象,调用方好接
+ * - onLog({stream, chunk}):原始字节实时旁路(PRD P0 的 log_path 靠它落盘),
+ *   旁路回调异常同样被吞掉,不影响任务结算。
  */
 const runPipelineProcess = ({
   command,
@@ -69,6 +71,7 @@ const runPipelineProcess = ({
   signal,
   onEvent,
   onError,
+  onLog,
 } = {}) =>
   new Promise((resolve) => {
     if (signal && signal.aborted) {
@@ -118,8 +121,11 @@ const runPipelineProcess = ({
       stderrLines.push(line);
       safeInvoke(onError, line);
     });
-    if (child.stdout) child.stdout.on('data', (chunk) => stdoutSplitter.push(chunk));
-    if (child.stderr) child.stderr.on('data', (chunk) => stderrSplitter.push(chunk));
+    const tee = (stream) => (chunk) => {
+      safeInvoke(onLog, { stream, chunk });
+    };
+    if (child.stdout) child.stdout.on('data', (chunk) => { tee('stdout')(chunk); stdoutSplitter.push(chunk); });
+    if (child.stderr) child.stderr.on('data', (chunk) => { tee('stderr')(chunk); stderrSplitter.push(chunk); });
 
     const tail = () => stderrTail(stderrLines);
 

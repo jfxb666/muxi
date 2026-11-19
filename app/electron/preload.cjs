@@ -166,6 +166,9 @@ contextBridge.exposeInMainWorld('desktop', {
   jobList: () => ipcRenderer.invoke('desktop:job-list'),
   jobGet: (id) => ipcRenderer.invoke('desktop:job-get', id),
   jobCancel: (id) => ipcRenderer.invoke('desktop:job-cancel', id),
+  // PRD P0:log_path 可打开(读尾部 / 系统程序打开)
+  jobLogTail: (id, lines) => ipcRenderer.invoke('desktop:job-log-tail', { id, lines }),
+  jobLogOpen: (id) => ipcRenderer.invoke('desktop:job-log-open', id),
 
   /** 启动后台体检结果(窗口加载完成后主进程主动推一次) */
   onEnvStatus: (callback) => {
