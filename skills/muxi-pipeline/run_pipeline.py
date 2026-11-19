@@ -253,12 +253,12 @@ def make_emit(emit, task_id=""):
                     _STAGE_OF_TASK.get(raw_task, raw_task or ""))
         unit = str(payload.get("unit") or
                    ("episode" if raw_task in _EPISODE_TASKS else "clip"))
+        stage_percent = None
         if owner:
             stage_percent = _stage_percent(owner, payload, state)
-            if stage_percent is not None:
-                percent = _interpolate(owner, stage_percent)
-            else:
-                percent = _interpolate(owner, payload.get("percent") or 0)
+            if stage_percent is None:
+                stage_percent = max(0, min(100, int(payload.get("percent") or 0)))
+            percent = _interpolate(owner, stage_percent)
             if owner in state["sealed"]:      # 已跑完的阶段:进度只进不退
                 percent = max(percent, _BASE[owner] + WEIGHTS[owner])
             if str(payload.get("phase") or "") == "done":
@@ -270,6 +270,9 @@ def make_emit(emit, task_id=""):
         merged = dict(payload)
         merged.update({"task": raw_task, "stage": stage, "unit": unit,
                        "percent": percent})
+        if stage_percent is not None:
+            # percent 是整条线的进度;stagePercent 是本阶段自己的进度(面板「本阶段 x%」)
+            merged["stagePercent"] = int(stage_percent)
         if task_id:
             merged["taskId"] = task_id
         emit(merged)

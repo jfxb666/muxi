@@ -35,6 +35,19 @@ describe('projectProgressEvent(§9.1 契约)', () => {
     assert.equal(event.phase, 'running');
   });
 
+  test('stagePercent 原样透传并夹在 0–100(percent 是整条线)', () => {
+    const event = projectProgressEvent(
+      { task: 'pipeline', pipelineTask: 'ocr', phase: 'run', percent: 41, stagePercent: 62.4 },
+      { kind: 'pipeline' },
+    );
+    assert.equal(event.percent, 41);
+    assert.equal(event.stagePercent, 62.4);
+    const clamped = projectProgressEvent({ task: 'pipeline', stage: 'ocr', phase: 'run', percent: 1, stagePercent: 240 }, { kind: 'pipeline' });
+    assert.equal(clamped.stagePercent, 100);
+    const missing = projectProgressEvent({ task: 'pipeline', stage: 'ocr', phase: 'run', percent: 1 }, { kind: 'pipeline' });
+    assert.equal(missing.stagePercent, undefined);
+  });
+
   test('新字段 stage/unit 优先;ai → llm-batch 归一并带单位', () => {
     const event = projectProgressEvent(
       { task: 'ai-analyze', stage: 'ai', unit: 'batch', phase: 'running', percent: 30, current: 2, total: 8 },

@@ -45,6 +45,10 @@ const clamp = (value: unknown): number => {
 /**
  * 事件兜底合并:主进程快照还没到(或 Job 尚未登记)时,把这一条事件并到内存行里。
  * 只更新事件真有的字段;stage 优先 stage / pipelineTask,不使用 task(task 是链路名)。
+ * §9.1「taskId 缺省回落该 kind 第一条 running」的前提是工程对得上 —— 两个工程同时在跑
+ * 同类任务时,不带 taskId 的事件只能落到 projectId 相同的那条,否则宁可不挂(等刷新)。
+ * 事件里的 percent 按主进程约定是**整条线**的百分比,所以这里直接写 percent;
+ * stagePercents 只在事件确实给了阶段内百分比时才更新。
  */
 export const mergeEventIntoJobs = (
   jobs: readonly JobViewPayload[],
@@ -55,14 +59,14 @@ export const mergeEventIntoJobs = (
   const kind = kindOfTask(event.task);
   const stage = stageFromEvent(event);
   const id = String(event.taskId ?? '');
-  // 老事件可能不带 projectId:那就只比对 kind + 运行中;带了就同时比对工程,避免串台
+  // 老事件可能不带 projectId:那就只比对 kind + 运行中;带了就必须工程相同,避免串台
   const projectId = String(event.projectId ?? '');
   const index = id
     ? jobs.findIndex((job) => job.id === id)
     : jobs.findIndex((job) => job.kind === kind && job.status === 'running'
-        && (!projectId || !job.projectId || job.projectId === projectId));
+        && (!projectId || job.projectId === projectId));
   const phase = normalizePhase(event.phase);
-  if (!id && index < 0) return [...jobs];   // 没有 taskId 也没有运行中同 kind 行:等刷新,不在前端造假行
+  if (!id && index < 0) return [...jobs];   // 没有 taskId 也没有同工程运行行:等刷新,不在前端造假行
   const base: JobViewPayload = index >= 0
     ? { ...jobs[index] }
     : {
@@ -75,20 +79,22 @@ export const mergeEventIntoJobs = (
         updatedAt: now,
       };
   const stagePercents = { ...(base.stagePercents ?? {}) };
-  if (stage) {
-    // 阶段内百分比:事件给的 percent 是它自己区间内的值(主进程换算前),
-    // 已经带 stagePercents 的快照以主进程为准,这里只补缺。
-    if (stagePercents[stage] === undefined) stagePercents[stage] = clamp(event.percent);
-    stagePercents[stage] = phase === 'done' ? 100 : clamp(stagePercents[stage]);
+  if (stage && Number.isFinite(Number(event.stagePercent))) {
+    stagePercents[stage] = phase === 'done' ? 100 : clamp(event.stagePercent);
+  } else if (stage && phase === 'done') {
+    stagePercents[stage] = 100;
   }
   const count = (value: number | undefined): number | undefined =>
     value === undefined || value === null || !Number.isFinite(Number(value)) ? undefined : Number(value);
+  const percent = count(event.percent);
   const next: JobViewPayload = {
     ...base,
     status: 'running',
     stage: stage || base.stage,
     stages: base.stages && base.stages.length > 0 ? base.stages : stage ? [stage] : base.stages,
     stagePercents,
+    // 总进度只按事件给的percent;没给就保留原来的,绝不自己按阶段拼一个假数
+    percent: percent === undefined ? base.percent : clamp(percent),
     current: count(event.current) ?? base.current,
     total: count(event.total) ?? base.total,
     unit: event.unit ?? base.unit,

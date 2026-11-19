@@ -89,6 +89,11 @@ const projectProgressEvent = (payload, ctx = {}) => {
     if (unit) event.unit = unit;
   }
   if (typeof source.file === 'string' && source.file) event.file = source.file;
+  // 契约里 percent 一直是「整条线」的进度(界面按它算总条),阶段自身百分比另开字段,
+  // 这样面板的「本阶段 x%」不会拿总进度去冒充。
+  if (typeof source.stagePercent === 'number' && Number.isFinite(source.stagePercent)) {
+    event.stagePercent = Math.max(0, Math.min(100, Number(source.stagePercent)));
+  }
   return event;
 };
 
@@ -103,12 +108,14 @@ const jobPatchFromEvent = (event, { nextStage = '' } = {}) => {
   const patch = {};
   if (!event) return patch;
   if (event.stage) patch.stage = event.stage;
+  // stagePercent 是本阶段自己的 0–100;老事件没有这个字段时才回落到 percent
+  const stagePercentOf = () => (typeof event.stagePercent === 'number' ? event.stagePercent : event.percent);
   if (event.phase === 'start') {
     patch.status = 'running';
-    patch.stagePercent = event.percent;
+    patch.stagePercent = stagePercentOf();
   } else if (event.phase === 'running') {
     patch.status = 'running';
-    patch.stagePercent = event.percent;
+    patch.stagePercent = stagePercentOf();
   } else if (event.phase === 'done') {
     patch.status = 'running';
     patch.stagePercent = 100;

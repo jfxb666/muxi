@@ -238,8 +238,9 @@ class TestProgress(RunStepsTestBase):
         self.assertEqual(last["percent"], rp.TOTAL_WEIGHT - rp.WEIGHTS["render"])
         self.assertNotIn("render", [t for t, _ in self.task_phases()])
         for e in self.events:
+            # stagePercent 是本阶段自己的 0–100(界面「本阶段 x%」),percent 是整条线
             self.assertEqual(set(e.keys()),
-                             {"task", "phase", "percent", "current", "total", "file", "stage", "unit", "taskId"})
+                             {"task", "phase", "percent", "stagePercent", "current", "total", "file", "stage", "unit", "taskId"})
 
 
 class TestProbeFailure(RunStepsTestBase):

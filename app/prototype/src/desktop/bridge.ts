@@ -112,6 +112,8 @@ export interface TaskProgressEvent {
   unit?: 'episode' | 'clip' | 'batch';
   /** §9.1 新增:事件所属工程;界面按它把进度只挂到当前工程 */
   projectId?: string;
+  /** 当前阶段自己的百分比(0–100);percent 是整条线的进度 */
+  stagePercent?: number;
 }
 
 /** desktop:job-list / desktop:job-get 返回的 Job 投影(主进程 job.cjs projectJob) */

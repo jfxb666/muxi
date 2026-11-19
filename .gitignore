@@ -24,3 +24,6 @@ work/
 .worktrees/
 *.log
 app/release-muxi/
+
+# 真跑冒烟测试的临时工作目录(I0 诊断)
+.tmp-work/
